@@ -5,6 +5,7 @@ pub mod collected_usage;
 pub mod credential_kinds;
 pub mod handle_messages;
 pub mod list_models;
+pub mod muse_video;
 
 pub use admin::{
     CompleteAnthropicOAuth, CompleteMuseLogin, CompleteOpenAiOAuth, GetAccountUsage, GetConfig,
@@ -17,3 +18,4 @@ pub use handle_messages::{
     CountTokensInput, CountTokensOutput, HandleMessages, HandleMessagesInput, HandleMessagesOutput,
 };
 pub use list_models::{ListModels, ModelEntry};
+pub use muse_video::{JobState, JobView, MuseVideoJobs, StartVideo};

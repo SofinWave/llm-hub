@@ -77,6 +77,12 @@ const settingsRoute = createRoute({
   ),
 });
 
+const museRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/muse",
+  component: lazyRouteComponent(() => import("./routes/muse"), "MuseScreen"),
+});
+
 const requestsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/requests",
@@ -136,6 +142,7 @@ const appRoutes = appRoute.addChildren([
   localUsageRoute,
   accountRoute,
   settingsRoute,
+  museRoute,
   keysRoute,
   usersRoute,
 ]);
