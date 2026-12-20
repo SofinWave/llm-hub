@@ -74,9 +74,10 @@ The TUI (`llm-hub-tui`) asks for the server URL and your username/password on fi
 
 ### OpenAI (Codex) OAuth
 
-The hub reads OpenAI tokens from a `codex login` token file (`auth.json`) and does not
-refresh them itself yet: it re-reads the file. Run `codex login` on your own machine, copy the
-file, and make it readable by the hub's user (uid 10001):
+The hub imports the initial OpenAI tokens from a `codex login` token file (`auth.json`)
+once, then refreshes them itself against `https://auth.openai.com/oauth/token` and keeps
+the rotated tokens in Postgres. Run `codex login` on your own machine, copy the file,
+and make it readable by the hub's user (uid 10001):
 
 ```bash
 scp ~/.codex/auth.json user@vps:~/llm-hub/codex/auth.json
@@ -85,13 +86,15 @@ ssh user@vps 'chmod 644 ~/llm-hub/codex/auth.json'   # ~/llm-hub itself stays pr
 
 Then complete the OpenAI login for the credential in the web UI.
 
-Limits until the hub refreshes OpenAI tokens on its own:
+Keep a separate login for the hub:
 
-- When the access token in the copy expires, OpenAI/Codex requests fail with 401. Copy a fresh
-  `auth.json` again (after running any `codex` command locally, which refreshes it).
-- Codex rotates the refresh token on use, so a copy shared with your laptop goes stale whenever
-  the laptop refreshes. Prefer a separate `codex login` (e.g. `CODEX_HOME=/tmp/hub-codex codex
-  login`) for the hub's file.
+- Codex rotates the refresh token on use, so a copy shared with your laptop goes stale
+  whenever either side refreshes (OpenAI then rejects the reused token). Prefer a
+  separate `codex login` (e.g. `CODEX_HOME=/tmp/hub-codex codex login`) for the hub's
+  file.
+- If OpenAI revokes or invalidates the refresh token (the hub logs a terminal refresh
+  failure and pauses refresh for that credential), copy a fresh `auth.json` and complete
+  the OpenAI login again in the web UI.
 
 ## 4. Cutover from the local cli-router stack (once)
 

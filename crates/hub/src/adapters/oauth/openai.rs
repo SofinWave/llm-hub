@@ -1,20 +1,28 @@
-//! OpenAI Codex auth — reads the cached token from `codex login`.
+//! OpenAI Codex auth — imports the initial token from `codex login` and
+//! refreshes it directly against OpenAI's OAuth token endpoint.
 //!
-//! Codex CLI (`codex login`) handles authentication via browser or device
-//! code flow and caches tokens at `~/.codex/auth.json`. We read that file
-//! directly instead of implementing our own OAuth flow, because OpenAI's
-//! Codex auth uses a device-code flow (not a standard PKCE web redirect)
-//! and the client_id is tied to the Codex CLI binary.
+//! Codex CLI (`codex login`) handles the interactive login (browser or device
+//! code flow) and caches tokens at `~/.codex/auth.json`. The hub reads that
+//! file once to import the initial access + refresh tokens, then refreshes
+//! them itself via `POST https://auth.openai.com/oauth/token` using Codex
+//! CLI's public `client_id` and persists the rotated tokens in Postgres.
+//!
+//! Risk: like Anthropic's OAuth integration, the `client_id` belongs to Codex
+//! CLI. OpenAI may rotate or restrict it without notice.
 //!
 //! Usage:
 //! 1. User runs `codex login` once to authenticate with ChatGPT
-//! 2. The proxy reads `~/.codex/auth.json` to get the access token
+//! 2. The hub reads `~/.codex/auth.json` to import the initial tokens
 //! 3. Token is used as `Authorization: Bearer <token>` for API calls
-//! 4. Codex CLI handles background token refresh automatically
+//! 4. Background task (`token_refresh.rs`) refreshes the token via OAuth and
+//!    persists the rotated refresh token to the database
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use thiserror::Error;
+
+pub const CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
+pub const TOKEN_URL: &str = "https://auth.openai.com/oauth/token";
 
 /// Auth JSON structure as produced by `codex login`.
 #[derive(Debug, Deserialize)]
@@ -46,6 +54,21 @@ pub enum OAuthError {
     MissingToken,
     #[error("JWT decode: {0}")]
     JwtDecode(String),
+    #[error("token refresh transport: {0}")]
+    Transport(String),
+    #[error("token refresh status {0}: {1}")]
+    Upstream(u16, String),
+    #[error("token refresh response decode: {0}")]
+    Decode(String),
+}
+
+#[derive(Deserialize)]
+struct TokenResponse {
+    access_token: String,
+    #[serde(default)]
+    refresh_token: Option<String>,
+    #[serde(default)]
+    expires_in: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -116,15 +139,9 @@ fn decode_jwt_exp(jwt: &str) -> Result<u64, OAuthError> {
         .nth(1)
         .ok_or_else(|| OAuthError::JwtDecode("not a JWT (no segments)".into()))?;
 
-    // Add padding if needed for base64 decoding.
-    let padded = match payload.len() % 4 {
-        0 => payload.to_string(),
-        n => format!("{}{}", payload, "=".repeat(4 - n)),
-    };
-
     use base64::Engine;
     let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(&padded)
+        .decode(payload.trim_end_matches('='))
         .map_err(|e| OAuthError::JwtDecode(format!("base64: {e}")))?;
 
     let claims: serde_json::Value = serde_json::from_slice(&decoded)
@@ -167,29 +184,93 @@ pub async fn exchange_code(
     read_auth_json()
 }
 
-/// Refresh is handled by `codex` CLI updating auth.json. We just re-read.
+/// Refresh an expired OpenAI/Codex access token directly against
+/// [`TOKEN_URL`]. If the response omits `refresh_token` (or sends an empty
+/// string), the previous refresh token is kept. If `expires_in` is omitted,
+/// it is derived from the returned JWT's `exp` claim when present.
 pub async fn refresh_token(
-    _http: &reqwest::Client,
-    _old_refresh_token: &str,
+    http: &reqwest::Client,
+    old_refresh_token: &str,
 ) -> Result<OAuthTokens, OAuthError> {
-    read_auth_json()
+    refresh_token_at(http, TOKEN_URL, old_refresh_token).await
+}
+
+/// Same as [`refresh_token`] against a caller-chosen endpoint (used by tests).
+pub async fn refresh_token_at(
+    http: &reqwest::Client,
+    token_url: &str,
+    old_refresh_token: &str,
+) -> Result<OAuthTokens, OAuthError> {
+    let body = serde_json::json!({
+        "client_id": CLIENT_ID,
+        "grant_type": "refresh_token",
+        "refresh_token": old_refresh_token,
+    });
+    let resp = http
+        .post(token_url)
+        .header("content-type", "application/json")
+        .body(body.to_string())
+        .send()
+        .await
+        .map_err(|e| OAuthError::Transport(e.to_string()))?;
+    let status = resp.status().as_u16();
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| OAuthError::Transport(e.to_string()))?;
+    if !(200..300).contains(&status) {
+        let msg = String::from_utf8_lossy(&bytes).to_string();
+        return Err(OAuthError::Upstream(status, msg));
+    }
+    let parsed: TokenResponse =
+        serde_json::from_slice(&bytes).map_err(|e| OAuthError::Decode(e.to_string()))?;
+    if parsed.access_token.is_empty() {
+        return Err(OAuthError::Decode("empty access_token".into()));
+    }
+    let expires_in = parsed
+        .expires_in
+        .or_else(|| decode_jwt_exp(&parsed.access_token).ok());
+    Ok(OAuthTokens {
+        access_token: parsed.access_token,
+        refresh_token: parsed
+            .refresh_token
+            .filter(|s| !s.is_empty())
+            .or_else(|| Some(old_refresh_token.to_string())),
+        expires_in,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use base64::Engine;
+    use wiremock::matchers::{body_json, header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn make_jwt(payload: &[u8]) -> String {
+        let header = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"alg":"RS256"}"#);
+        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload);
+        format!("{header}.{payload}.sig")
+    }
 
     #[test]
     fn decode_exp_from_valid_jwt() {
         // A JWT with exp=2000000000 (roughly May 2033)
-        let header = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"alg":"RS256"}"#);
-        let payload =
-            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"exp":2000000000}"#);
-        let jwt = format!("{}.{}.sig", header, payload);
+        let jwt = make_jwt(br#"{"exp":2000000000}"#);
         let result = decode_jwt_exp(&jwt);
         assert!(result.is_ok());
         assert!(result.unwrap() > 0); // exp is in the future
+    }
+
+    #[test]
+    fn decode_exp_handles_unaligned_base64_payload() {
+        // 25 bytes -> base64url length 34 (needs 2 '=' pad chars if padded).
+        let jwt = make_jwt(br#"{"ab":1,"exp":2000000000}"#);
+        let payload_len = jwt.split('.').nth(1).unwrap().len();
+        assert_ne!(payload_len % 4, 0);
+        let result = decode_jwt_exp(&jwt);
+        assert!(result.is_ok());
+        assert!(result.unwrap() > 0);
     }
 
     #[test]
@@ -200,9 +281,7 @@ mod tests {
 
     #[test]
     fn decode_exp_no_exp_claim() {
-        let header = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"alg":"RS256"}"#);
-        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"sub":"user"}"#);
-        let jwt = format!("{}.{}.sig", header, payload);
+        let jwt = make_jwt(br#"{"sub":"user"}"#);
         let result = decode_jwt_exp(&jwt);
         assert!(result.is_err());
     }
@@ -213,5 +292,112 @@ mod tests {
         // No-ops — kept for API compatibility
         s.insert(generate_pkce());
         assert!(s.take("any").is_none());
+    }
+
+    #[tokio::test]
+    async fn refresh_posts_expected_body_and_rotates_tokens() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/oauth/token"))
+            .and(header("content-type", "application/json"))
+            .and(body_json(serde_json::json!({
+                "client_id": CLIENT_ID,
+                "grant_type": "refresh_token",
+                "refresh_token": "rt-old",
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "access_token": "at-new",
+                "refresh_token": "rt-new",
+                "expires_in": 3600,
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let url = format!("{}/oauth/token", server.uri());
+        let tokens = refresh_token_at(&reqwest::Client::new(), &url, "rt-old")
+            .await
+            .unwrap();
+        assert_eq!(tokens.access_token, "at-new");
+        assert_eq!(tokens.refresh_token.as_deref(), Some("rt-new"));
+        assert_eq!(tokens.expires_in, Some(3600));
+    }
+
+    #[tokio::test]
+    async fn refresh_keeps_old_refresh_token_when_omitted_or_empty() {
+        for body in [
+            serde_json::json!({"access_token": "at-new", "expires_in": 60}),
+            serde_json::json!({"access_token": "at-new", "refresh_token": "", "expires_in": 60}),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/oauth/token"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(body))
+                .mount(&server)
+                .await;
+
+            let url = format!("{}/oauth/token", server.uri());
+            let tokens = refresh_token_at(&reqwest::Client::new(), &url, "rt-old")
+                .await
+                .unwrap();
+            assert_eq!(tokens.refresh_token.as_deref(), Some("rt-old"));
+        }
+    }
+
+    #[tokio::test]
+    async fn refresh_derives_expires_in_from_jwt_when_missing() {
+        let server = MockServer::start().await;
+        let jwt = make_jwt(br#"{"a":1,"exp":2000000000}"#);
+        Mock::given(method("POST"))
+            .and(path("/oauth/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "access_token": jwt,
+            })))
+            .mount(&server)
+            .await;
+
+        let url = format!("{}/oauth/token", server.uri());
+        let tokens = refresh_token_at(&reqwest::Client::new(), &url, "rt-old")
+            .await
+            .unwrap();
+        assert!(tokens.expires_in.is_some_and(|s| s > 0));
+    }
+
+    #[tokio::test]
+    async fn refresh_surfaces_upstream_error_status() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/oauth/token"))
+            .respond_with(ResponseTemplate::new(401).set_body_json(serde_json::json!({
+                "error": { "code": "refresh_token_reused" }
+            })))
+            .mount(&server)
+            .await;
+
+        let url = format!("{}/oauth/token", server.uri());
+        let err = refresh_token_at(&reqwest::Client::new(), &url, "rt-old")
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, OAuthError::Upstream(401, ref body) if body.contains("refresh_token_reused"))
+        );
+    }
+
+    #[tokio::test]
+    async fn refresh_rejects_malformed_or_empty_token_response() {
+        for body in ["not-json", r#"{"access_token":""}"#] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/oauth/token"))
+                .respond_with(ResponseTemplate::new(200).set_body_string(body))
+                .mount(&server)
+                .await;
+
+            let url = format!("{}/oauth/token", server.uri());
+            let err = refresh_token_at(&reqwest::Client::new(), &url, "rt-old")
+                .await
+                .unwrap_err();
+            assert!(matches!(err, OAuthError::Decode(_)));
+        }
     }
 }
