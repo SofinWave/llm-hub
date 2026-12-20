@@ -175,6 +175,20 @@ fn classify_anthropic(e: &crate::adapters::oauth::anthropic::OAuthError) -> Fail
     }
 }
 
+/// Classify an OpenAI OAuth refresh error. A `400`/`401` (such as
+/// `invalid_grant`, `refresh_token_expired`, `refresh_token_reused`, or
+/// `refresh_token_invalidated`) means the refresh token is permanently dead;
+/// everything else (rate limits, 5xx, transport, decode) is transient.
+fn classify_openai(e: &crate::adapters::oauth::openai::OAuthError) -> FailKind {
+    use crate::adapters::oauth::openai::OAuthError;
+    match e {
+        OAuthError::Upstream(status, body) if matches!(status, 400 | 401) => {
+            FailKind::Terminal(format!("status {status}: {body}"))
+        }
+        other => FailKind::Transient(other.to_string()),
+    }
+}
+
 async fn refresh_expiring(
     config: &Arc<RwLock<crate::config::Config>>,
     config_repo: &Arc<dyn ConfigRepository>,
@@ -237,9 +251,7 @@ async fn refresh_expiring(
             OAuthKind::OpenAi => {
                 match crate::adapters::oauth::openai::refresh_token(http, &old_rt).await {
                     Ok(t) => Ok((t.access_token, t.refresh_token, t.expires_in)),
-                    // The OpenAI/OAuth refresh path reads local state; treat
-                    // failures as transient (file may briefly be missing).
-                    Err(e) => Err(FailKind::Transient(e.to_string())),
+                    Err(e) => Err(classify_openai(&e)),
                 }
             }
         };
@@ -504,6 +516,33 @@ mod tests {
     fn transport_error_is_transient() {
         let e = OAuthError::Transport("connection reset".into());
         assert!(matches!(classify_anthropic(&e), FailKind::Transient(_)));
+    }
+
+    #[test]
+    fn openai_rejected_refresh_token_is_terminal() {
+        use crate::adapters::oauth::openai::OAuthError as OpenAiOAuthError;
+        for (status, body) in [
+            (400, r#"{"error":"invalid_grant"}"#),
+            (401, r#"{"error":{"code":"refresh_token_reused"}}"#),
+            (401, r#"{"error":{"code":"refresh_token_invalidated"}}"#),
+            (401, r#"{"error":{"code":"refresh_token_expired"}}"#),
+        ] {
+            let e = OpenAiOAuthError::Upstream(status, body.into());
+            assert!(matches!(classify_openai(&e), FailKind::Terminal(_)));
+        }
+    }
+
+    #[test]
+    fn openai_temporary_errors_are_transient() {
+        use crate::adapters::oauth::openai::OAuthError as OpenAiOAuthError;
+        for e in [
+            OpenAiOAuthError::Upstream(429, "rate limited".into()),
+            OpenAiOAuthError::Upstream(503, "unavailable".into()),
+            OpenAiOAuthError::Transport("connection reset".into()),
+            OpenAiOAuthError::Decode("bad json".into()),
+        ] {
+            assert!(matches!(classify_openai(&e), FailKind::Transient(_)));
+        }
     }
 
     #[test]
