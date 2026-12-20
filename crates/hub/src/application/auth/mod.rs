@@ -7,7 +7,8 @@ pub mod use_cases;
 
 pub use permissions::{CATALOGUE, INVOKE_PREFIX, PermissionSet, is_valid_permission};
 pub use ports::{
-    AuthRepository, Authenticator, PasswordHasher, Principal, RbacRepository, TokenService,
+    AuthRepository, Authenticator, PasswordHasher, Principal, RbacRepository, SessionAuth,
+    TokenService,
 };
 pub use service::AuthService;
 pub use use_cases::{

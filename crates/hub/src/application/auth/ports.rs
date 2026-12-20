@@ -16,6 +16,14 @@ pub struct Principal {
     pub permissions: PermissionSet,
 }
 
+/// Result of authenticating a login session. `extended` is true on the
+/// request that slid the session's expiry forward in storage.
+#[derive(Debug, Clone)]
+pub struct SessionAuth {
+    pub principal: Principal,
+    pub extended: bool,
+}
+
 /// Turns a raw credential into a `Principal`, or `Unauthorized`.
 #[async_trait]
 pub trait Authenticator: Send + Sync {
@@ -23,6 +31,13 @@ pub trait Authenticator: Send + Sync {
     async fn by_api_key(&self, raw: Option<&str>) -> Result<Principal, ProxyError>;
     /// A login session token from the cookie or a bearer header.
     async fn by_session(&self, token: Option<&str>) -> Result<Principal, ProxyError>;
+    /// Same as [`Self::by_session`], also reporting whether the session was extended.
+    async fn by_session_checked(&self, token: Option<&str>) -> Result<SessionAuth, ProxyError> {
+        Ok(SessionAuth {
+            principal: self.by_session(token).await?,
+            extended: false,
+        })
+    }
 }
 
 /// Users, sessions and API keys.

@@ -435,7 +435,7 @@
             "description": "Revoked"
           },
           "404": {
-            "description": "No live key of the caller with this id"
+            "description": "No live key with this id (or owned by another user without users.manage)"
           }
         }
       }

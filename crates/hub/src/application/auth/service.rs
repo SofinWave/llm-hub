@@ -13,7 +13,7 @@ use shared::application::ports::Clock;
 
 use crate::application::auth::{
     AuthRepository, Authenticator, PasswordHasher, PermissionSet, Principal, RbacRepository,
-    TokenService,
+    SessionAuth, TokenService,
 };
 use crate::application::errors::ProxyError;
 use crate::domain::auth::{SubjectRef, UserRecord};
@@ -218,13 +218,20 @@ impl Authenticator for AuthService {
     }
 
     async fn by_session(&self, token: Option<&str>) -> Result<Principal, ProxyError> {
+        self.by_session_checked(token).await.map(|s| s.principal)
+    }
+
+    async fn by_session_checked(&self, token: Option<&str>) -> Result<SessionAuth, ProxyError> {
         let token = token
             .filter(|t| !t.is_empty())
             .ok_or_else(|| ProxyError::Unauthorized("not signed in".into()))?;
         let now = self.clock.now_ms();
         let digest = format!("session:{}", self.digest(token));
-        if let Some(p) = self.cached(&digest, now) {
-            return Ok(p);
+        if let Some(principal) = self.cached(&digest, now) {
+            return Ok(SessionAuth {
+                principal,
+                extended: false,
+            });
         }
         let session = self
             .auth
@@ -234,12 +241,17 @@ impl Authenticator for AuthService {
             .ok_or_else(|| ProxyError::Unauthorized("session expired".into()))?;
         let user = self.active_user(session.user_id, "session").await?;
         let mut expires = session.expires_at_ms;
+        let mut extended = false;
         if now - session.last_seen_at_ms >= SESSION_SLIDE_EVERY_MS {
             expires = now + SESSION_TTL_MS;
             self.auth.extend_session(session.id, now, expires).await?;
+            extended = true;
         }
         let principal = self.principal(&user, None).await?;
         self.remember(digest, &principal, now, Some(expires));
-        Ok(principal)
+        Ok(SessionAuth {
+            principal,
+            extended,
+        })
     }
 }

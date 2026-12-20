@@ -254,14 +254,12 @@ impl RevokeApiKey {
         }
     }
 
-    /// Revokes one of the caller's live keys; any other id is `NotFound`.
+    /// Revokes one of the caller's live keys, or any user's live key when the
+    /// caller holds `users.manage`. Any other id is `NotFound`.
     pub async fn execute(&self, caller: &Principal, id: i64) -> Result<(), ProxyError> {
         let now = self.clock.now_ms();
-        if !self
-            .auth
-            .revoke_api_key(id, Some(caller.user_id), now)
-            .await?
-        {
+        let owner = (!caller.permissions.has("users.manage")).then_some(caller.user_id);
+        if !self.auth.revoke_api_key(id, owner, now).await? {
             return Err(ProxyError::NotFound(format!("no live key {id}")));
         }
         self.service.invalidate();
