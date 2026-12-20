@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::extract::{ConnectInfo, Path, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header::SET_COOKIE};
+use axum::http::{HeaderMap, StatusCode, header::SET_COOKIE};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
@@ -24,7 +24,7 @@ use crate::application::auth::{
     RevokeApiKey, TokenService, UserUpdate, UserView,
 };
 use crate::application::errors::ProxyError;
-use crate::frameworks::auth::{SESSION_COOKIE, require_session, session_token, with_permissions};
+use crate::frameworks::auth::{require_session, session_cookie, session_token, with_permissions};
 
 const MAX_FAILURES: usize = 5;
 const FAILURE_WINDOW_MS: i64 = 15 * 60_000;
@@ -175,13 +175,6 @@ fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>) -> String {
         .unwrap_or_else(|| "unknown".into())
 }
 
-fn session_cookie(token: &str, max_age_secs: i64) -> HeaderValue {
-    HeaderValue::from_str(&format!(
-        "{SESSION_COOKIE}={token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age={max_age_secs}"
-    ))
-    .expect("token is base62")
-}
-
 #[utoipa::path(
     post,
     path = "/auth/login",
@@ -316,7 +309,7 @@ pub async fn create_key_handler(
     params(("id" = i64, Path, description = "Key id")),
     responses(
         (status = 204, description = "Revoked"),
-        (status = 404, description = "No live key of the caller with this id"),
+        (status = 404, description = "No live key with this id (or owned by another user without users.manage)"),
     ),
     tag = "Access"
 )]
@@ -575,7 +568,7 @@ mod tests {
         let mut h = HeaderMap::new();
         h.insert(
             "x-forwarded-for",
-            HeaderValue::from_static("1.1.1.1, 2.2.2.2"),
+            axum::http::HeaderValue::from_static("1.1.1.1, 2.2.2.2"),
         );
         assert_eq!(client_ip(&h, None), "2.2.2.2");
         let peer: SocketAddr = "9.9.9.9:1".parse().unwrap();

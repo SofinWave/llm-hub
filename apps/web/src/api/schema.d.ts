@@ -1797,7 +1797,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description No live key of the caller with this id */
+            /** @description No live key with this id (or owned by another user without users.manage) */
             404: {
                 headers: {
                     [name: string]: unknown;

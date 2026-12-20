@@ -240,6 +240,23 @@ async fn revoking_another_users_key_is_not_found() {
 }
 
 #[tokio::test]
+async fn user_manager_can_revoke_another_users_key() {
+    let h = hub();
+    let admin = h.user("root", &["admin"], &[]).await;
+    let alice = h.user("alice", &[], &["llm.invoke:*"]).await;
+    let key = h.key(&alice, &["llm.invoke:*"]).await;
+    let id = h
+        .service
+        .by_api_key(Some(&key))
+        .await
+        .unwrap()
+        .api_key_id
+        .unwrap();
+    h.revoke_key.execute(&admin, id).await.unwrap();
+    unauthorized(h.service.by_api_key(Some(&key)).await);
+}
+
+#[tokio::test]
 async fn deactivated_owner_rejects_key() {
     let h = hub();
     let admin = h.user("root", &["admin"], &[]).await;
