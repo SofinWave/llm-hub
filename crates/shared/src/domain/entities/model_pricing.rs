@@ -13,6 +13,9 @@ pub struct ModelPricing {
     pub input_rate: PricePerToken,
     pub output_rate: PricePerToken,
     pub cache_read_rate: Option<PricePerToken>,
+    /// 5-minute (or default) cache write rate per token.
     pub cache_write_rate: Option<PricePerToken>,
+    /// 1-hour TTL cache write rate per token (`cache_creation_input_token_cost_above_1hr`).
+    pub cache_write_1h_rate: Option<PricePerToken>,
     pub last_synced: NaiveDate,
 }

@@ -41,6 +41,7 @@ fn wire(r: &CollectedRow) -> IngestRow {
         reasoning_tokens: r.tokens.reasoning.value(),
         cache_read_tokens: r.tokens.cache_read.value(),
         cache_write_tokens: r.tokens.cache_write.value(),
+        cache_write_1h_tokens: r.tokens.cache_write_1h.value(),
         source_cost_usd: r.source_cost_usd,
     }
 }

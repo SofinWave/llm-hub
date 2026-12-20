@@ -122,10 +122,15 @@ pub(super) fn parse_usage_json(body: &[u8]) -> Result<UsageRecord, String> {
         serde_json::from_slice(body).map_err(|e| format!("invalid json: {e}"))?;
     let usage = value.get("usage").ok_or("missing 'usage' field")?;
     let get = |k: &str| usage.get(k).and_then(|v| v.as_u64());
+    let cache_creation_1h = usage
+        .get("cache_creation")
+        .and_then(|c| c.get("ephemeral_1h_input_tokens"))
+        .and_then(|v| v.as_u64());
     Ok(UsageRecord {
         input_tokens: get("input_tokens"),
         output_tokens: get("output_tokens"),
         cache_creation_tokens: get("cache_creation_input_tokens"),
+        cache_creation_1h_tokens: cache_creation_1h,
         cache_read_tokens: get("cache_read_input_tokens"),
     })
 }
@@ -158,6 +163,7 @@ pub(super) fn parse_openai_usage_json(body: &[u8]) -> Result<UsageRecord, String
         input_tokens: get("prompt_tokens"),
         output_tokens: get("completion_tokens"),
         cache_creation_tokens: None,
+        cache_creation_1h_tokens: None,
         cache_read_tokens: cached,
     })
 }
@@ -389,6 +395,10 @@ mod tests {
                 "input_tokens": 100,
                 "output_tokens": 200,
                 "cache_creation_input_tokens": 50,
+                "cache_creation": {
+                    "ephemeral_5m_input_tokens": 10,
+                    "ephemeral_1h_input_tokens": 40
+                },
                 "cache_read_input_tokens": 25
             }
         }"#;
@@ -396,6 +406,7 @@ mod tests {
         assert_eq!(u.input_tokens, Some(100));
         assert_eq!(u.output_tokens, Some(200));
         assert_eq!(u.cache_creation_tokens, Some(50));
+        assert_eq!(u.cache_creation_1h_tokens, Some(40));
         assert_eq!(u.cache_read_tokens, Some(25));
     }
 

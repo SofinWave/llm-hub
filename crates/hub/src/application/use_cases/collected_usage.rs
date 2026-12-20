@@ -104,6 +104,7 @@ impl CollectedUsage {
             r.output_tokens.saturating_add(r.reasoning_tokens),
             r.cache_read_tokens,
             r.cache_write_tokens,
+            r.cache_write_1h_tokens,
         );
         Ok(CollectedRow {
             machine_name: machine.to_string(),

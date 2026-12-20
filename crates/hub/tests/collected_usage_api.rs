@@ -117,6 +117,7 @@ async fn setup() -> Setup {
         output_rate: PricePerToken::new(0.002).unwrap(),
         cache_read_rate: None,
         cache_write_rate: None,
+        cache_write_1h_rate: None,
         last_synced: NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
     };
     let svc = Arc::new(CollectedUsage::new(

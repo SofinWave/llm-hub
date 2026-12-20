@@ -96,6 +96,12 @@ fn parse_jsonl_into(path: &Path, out: &mut Vec<CollectedRow>) -> Result<(), Adap
                 reasoning: TokenCount::default(),
                 cache_read: TokenCount::new(usage.cache_read_input_tokens.unwrap_or(0)),
                 cache_write: TokenCount::new(usage.cache_creation_input_tokens.unwrap_or(0)),
+                cache_write_1h: TokenCount::new(
+                    usage
+                        .cache_creation
+                        .and_then(|c| c.ephemeral_1h_input_tokens)
+                        .unwrap_or(0),
+                ),
             },
             source_cost_usd: None,
         });
@@ -170,6 +176,14 @@ struct TranscriptUsage {
     output_tokens: Option<u64>,
     cache_read_input_tokens: Option<u64>,
     cache_creation_input_tokens: Option<u64>,
+    #[serde(default)]
+    cache_creation: Option<CacheCreationBreakdown>,
+}
+
+#[derive(Deserialize)]
+struct CacheCreationBreakdown {
+    #[serde(default)]
+    ephemeral_1h_input_tokens: Option<u64>,
 }
 
 #[cfg(test)]
@@ -332,5 +346,18 @@ mod tests {
         let got = rows(tmp.path(), since);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].source_message_id, "new");
+    }
+
+    #[test]
+    fn parses_1h_cache_creation_tokens() {
+        let tmp = TestRoot::new("cache-1h");
+        let lines = [
+            r#"{"type":"assistant","uuid":"u1","timestamp":"2026-04-23T09:00:00Z","sessionId":"s","cwd":"/p","message":{"id":"m1","model":"claude-opus-4-7","usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":3,"cache_creation_input_tokens":1000,"cache_creation":{"ephemeral_5m_input_tokens":20,"ephemeral_1h_input_tokens":980}}}}"#,
+        ];
+        write_jsonl(&tmp.path().join("-p"), "a.jsonl", &lines);
+        let got = rows(tmp.path(), 0);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].tokens.cache_write.value(), 1000);
+        assert_eq!(got[0].tokens.cache_write_1h.value(), 980);
     }
 }

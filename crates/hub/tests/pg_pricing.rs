@@ -27,6 +27,7 @@ fn row(
         output_rate: PricePerToken::new(input * 5.0).unwrap(),
         cache_read_rate: cache_read.map(|v| PricePerToken::new(v).unwrap()),
         cache_write_rate: None,
+        cache_write_1h_rate: None,
         last_synced: synced,
     }
 }
@@ -60,6 +61,7 @@ async fn upsert_then_load_all_keeps_two_keys(pool: PgPool) {
     assert_eq!(loaded[1].input_rate.value(), 0.000_015);
     assert_eq!(loaded[1].cache_read_rate.unwrap().value(), 0.000_001_5);
     assert_eq!(loaded[1].cache_write_rate, None);
+    assert_eq!(loaded[1].cache_write_1h_rate, None);
     assert_eq!(loaded[1].last_synced, day(19));
     assert_eq!(store.last_sync().await.unwrap(), Some(day(19)));
 }
@@ -111,4 +113,24 @@ async fn upsert_tolerates_duplicate_keys_in_one_batch(pool: PgPool) {
     let loaded = store.load_all().await.unwrap();
     assert_eq!(loaded.len(), 1);
     assert_eq!(loaded[0].input_rate.value(), 0.000_002);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn upsert_round_trips_cache_write_1h_rate(pool: PgPool) {
+    let store = PgPricingStore::new(pool);
+    let mut r = row(
+        "claude-opus-4-6",
+        "claude-opus-4-6",
+        0.000_005,
+        Some(0.000_000_5),
+        day(20),
+    );
+    r.cache_write_rate = Some(PricePerToken::new(0.000_006_25).unwrap());
+    r.cache_write_1h_rate = Some(PricePerToken::new(0.000_01).unwrap());
+    store.upsert_many(&[r]).await.unwrap();
+
+    let loaded = store.load_all().await.unwrap();
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].cache_write_rate.unwrap().value(), 0.000_006_25);
+    assert_eq!(loaded[0].cache_write_1h_rate.unwrap().value(), 0.000_01);
 }

@@ -24,6 +24,14 @@ struct MessageStartUsage {
     cache_creation_input_tokens: Option<u64>,
     #[serde(default)]
     cache_read_input_tokens: Option<u64>,
+    #[serde(default)]
+    cache_creation: Option<CacheCreationUsage>,
+}
+
+#[derive(Deserialize)]
+struct CacheCreationUsage {
+    #[serde(default)]
+    ephemeral_1h_input_tokens: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -97,6 +105,11 @@ impl AnthropicSseParser {
         self.state.input_tokens = ev.message.usage.input_tokens;
         self.state.output_tokens = ev.message.usage.output_tokens;
         self.state.cache_creation_tokens = ev.message.usage.cache_creation_input_tokens;
+        self.state.cache_creation_1h_tokens = ev
+            .message
+            .usage
+            .cache_creation
+            .and_then(|c| c.ephemeral_1h_input_tokens);
         self.state.cache_read_tokens = ev.message.usage.cache_read_input_tokens;
     }
 
@@ -154,6 +167,14 @@ mod tests {
         }
         assert_eq!(p.state.input_tokens, Some(100));
         assert_eq!(p.state.output_tokens, Some(42));
+    }
+
+    #[test]
+    fn parses_1h_cache_creation_breakdown() {
+        let mut p = AnthropicSseParser::new();
+        p.feed(b"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"x\",\"usage\":{\"input_tokens\":10,\"cache_creation_input_tokens\":1000,\"cache_creation\":{\"ephemeral_5m_input_tokens\":200,\"ephemeral_1h_input_tokens\":800},\"output_tokens\":1}}}\n\n");
+        assert_eq!(p.state.cache_creation_tokens, Some(1000));
+        assert_eq!(p.state.cache_creation_1h_tokens, Some(800));
     }
 
     #[test]

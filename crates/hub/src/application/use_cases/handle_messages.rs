@@ -478,6 +478,7 @@ fn compute_cost(
         usage.output_tokens.unwrap_or(0),
         usage.cache_read_tokens.unwrap_or(0),
         usage.cache_creation_tokens.unwrap_or(0),
+        usage.cache_creation_1h_tokens.unwrap_or(0),
     )
 }
 
@@ -490,6 +491,7 @@ pub(crate) fn price_tokens(
     output: u64,
     cache_read: u64,
     cache_write: u64,
+    cache_write_1h: u64,
 ) -> Option<f64> {
     if let Err(e) = ModelId::new(model.to_string()) {
         tracing::warn!(model = %model, error = %e, "invalid model id; cost will be NULL");
@@ -535,6 +537,7 @@ pub(crate) fn price_tokens(
         reasoning: TokenCount::new(0),
         cache_read: TokenCount::new(cache_read),
         cache_write: TokenCount::new(cache_write),
+        cache_write_1h: TokenCount::new(cache_write_1h),
     };
     Some(calculate_cost(&tokens, p).value())
 }
@@ -792,6 +795,7 @@ mod tests {
             output_rate: PricePerToken::new(output).unwrap(),
             cache_read_rate: None,
             cache_write_rate: None,
+            cache_write_1h_rate: None,
             last_synced: NaiveDate::from_ymd_opt(2026, 5, 24).unwrap(),
         }
     }
@@ -808,11 +812,33 @@ mod tests {
             output_tokens: Some(10),
             cache_read_tokens: Some(20),
             cache_creation_tokens: Some(30),
+            cache_creation_1h_tokens: None,
         };
 
         let cost = compute_cost(&repo_dyn, "m", &usage).unwrap();
         // input 100 * .00001 + output 10 * .00003 + cache 50 * .00001
         assert!((cost - 0.0018).abs() < 1e-12);
+    }
+
+    #[test]
+    fn compute_cost_prices_1h_cache_write_subset_separately() {
+        let repo = Arc::new(FakePricingRepository::default());
+        let mut row = pricing_row("m", 0.00001, 0.00003);
+        row.cache_write_rate = Some(PricePerToken::new(0.0000125).unwrap());
+        row.cache_write_1h_rate = Some(PricePerToken::new(0.00002).unwrap());
+        repo.upsert_many(&[row]).unwrap();
+        let repo_dyn: Arc<dyn PricingRepository> = repo;
+
+        let usage = UsageRecord {
+            input_tokens: Some(0),
+            output_tokens: Some(0),
+            cache_read_tokens: Some(0),
+            cache_creation_tokens: Some(1000),
+            cache_creation_1h_tokens: Some(980),
+        };
+        let cost = compute_cost(&repo_dyn, "m", &usage).unwrap();
+        // 20 * 0.0000125 + 980 * 0.00002 = 0.00025 + 0.0196 = 0.01985
+        assert!((cost - 0.01985).abs() < 1e-12, "got {cost}");
     }
 
     #[test]
@@ -827,6 +853,7 @@ mod tests {
             output_tokens: Some(100),
             cache_read_tokens: None,
             cache_creation_tokens: None,
+            cache_creation_1h_tokens: None,
         };
 
         let cost = compute_cost(&repo_dyn, "openai/gpt-5.1-codex-latest", &usage).unwrap();
@@ -841,6 +868,7 @@ mod tests {
             output_tokens: Some(100),
             cache_read_tokens: None,
             cache_creation_tokens: None,
+            cache_creation_1h_tokens: None,
         };
 
         assert_eq!(
@@ -953,6 +981,7 @@ mod tests {
             output_tokens: Some(0),
             cache_read_tokens: None,
             cache_creation_tokens: None,
+            cache_creation_1h_tokens: None,
         };
         let pricing = Arc::new(FakePricingRepository::default());
         pricing

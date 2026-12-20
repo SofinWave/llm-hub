@@ -98,6 +98,7 @@ fn read(conn: &Connection, since_ms: i64) -> Result<Vec<CollectedRow>, AdapterEr
                 reasoning: n(8)?,
                 cache_read: n(9)?,
                 cache_write: n(10)?,
+                cache_write_1h: TokenCount::default(),
             },
             source_cost_usd: r
                 .get::<_, Option<f64>>(11)?
