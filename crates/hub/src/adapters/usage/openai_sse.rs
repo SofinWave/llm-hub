@@ -44,6 +44,7 @@ impl From<OpenAiSseState> for UsageRecord {
             output_tokens: s.completion_tokens,
             cache_read_tokens: s.cached_tokens,
             cache_creation_tokens: None,
+            cache_creation_1h_tokens: None,
         }
     }
 }

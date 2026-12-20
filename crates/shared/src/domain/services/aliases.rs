@@ -287,6 +287,10 @@ pub fn canonical_pricing(today: NaiveDate) -> Vec<ModelPricing> {
             cache_write_rate: a
                 .cache_write_per_token
                 .map(|v| PricePerToken::new(v).expect("alias cache_write rate must be valid")),
+            cache_write_1h_rate: a.cache_write_per_token.map(|_| {
+                PricePerToken::new(a.input_per_token * 2.0)
+                    .expect("alias 1h cache_write rate must be valid")
+            }),
             last_synced: today,
         })
         .collect()

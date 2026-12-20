@@ -24,6 +24,8 @@ struct RawEntry {
     #[serde(default)]
     cache_creation_input_token_cost: Option<f64>,
     #[serde(default)]
+    cache_creation_input_token_cost_above_1hr: Option<f64>,
+    #[serde(default)]
     litellm_provider: Option<String>,
 }
 
@@ -80,6 +82,9 @@ impl LiteLlmPricingSource {
             let cache_write_rate = entry
                 .cache_creation_input_token_cost
                 .and_then(|v| PricePerToken::new(v).ok());
+            let cache_write_1h_rate = entry
+                .cache_creation_input_token_cost_above_1hr
+                .and_then(|v| PricePerToken::new(v).ok());
             let model = match ModelId::new(key.clone()) {
                 Ok(m) => m,
                 Err(_) => continue,
@@ -94,6 +99,7 @@ impl LiteLlmPricingSource {
                 output_rate,
                 cache_read_rate,
                 cache_write_rate,
+                cache_write_1h_rate,
                 last_synced: today,
             });
             // Provider-composed key row, unless raw already has '/'.
@@ -107,6 +113,7 @@ impl LiteLlmPricingSource {
                     output_rate,
                     cache_read_rate,
                     cache_write_rate,
+                    cache_write_1h_rate,
                     last_synced: today,
                 });
             }
@@ -203,6 +210,7 @@ mod tests {
             .unwrap();
         assert!(opus.cache_read_rate.is_some());
         assert!(opus.cache_write_rate.is_some());
+        assert_eq!(opus.cache_write_1h_rate.map(|r| r.value()), Some(0.00003));
     }
 
     #[test]

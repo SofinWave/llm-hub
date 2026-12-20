@@ -932,6 +932,11 @@ export interface components {
         IngestRow: {
             /** Format: int64 */
             cache_read_tokens: number;
+            /**
+             * Format: int64
+             * @description Subset of `cache_write_tokens` billed at the 1-hour TTL rate.
+             */
+            cache_write_1h_tokens?: number;
             /** Format: int64 */
             cache_write_tokens: number;
             /** Format: int64 */

@@ -2341,6 +2341,12 @@
             "format": "int64",
             "minimum": 0
           },
+          "cache_write_1h_tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Subset of `cache_write_tokens` billed at the 1-hour TTL rate.",
+            "minimum": 0
+          },
           "cache_write_tokens": {
             "type": "integer",
             "format": "int64",

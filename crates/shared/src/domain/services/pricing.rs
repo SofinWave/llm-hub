@@ -7,7 +7,9 @@ use crate::domain::value_objects::{Cost, TokenBreakdown};
 /// from `output`, not a subset of it.
 ///
 /// When `cache_read_rate` or `cache_write_rate` is `None`, cache tokens are
-/// priced at `input_rate` — the neutral assumption.
+/// priced at `input_rate` — the neutral assumption. When `cache_write_1h_rate`
+/// is `None`, 1-hour cache writes fall back to `cache_write_rate` (or
+/// `input_rate`). `tokens.cache_write_1h` is a subset of `tokens.cache_write`.
 pub fn calculate_cost(tokens: &TokenBreakdown, pricing: &ModelPricing) -> Cost {
     let input = tokens.input.value() as f64 * pricing.input_rate.value();
     // Reasoning is a disjoint bucket from `output` in every source that reports
@@ -21,12 +23,20 @@ pub fn calculate_cost(tokens: &TokenBreakdown, pricing: &ModelPricing) -> Cost {
             .as_ref()
             .map(|r| r.value())
             .unwrap_or(pricing.input_rate.value());
-    let cache_write = tokens.cache_write.value() as f64
-        * pricing
-            .cache_write_rate
-            .as_ref()
-            .map(|r| r.value())
-            .unwrap_or(pricing.input_rate.value());
+    let total_cache_write = tokens.cache_write.value();
+    let cache_write_1h = tokens.cache_write_1h.value().min(total_cache_write);
+    let cache_write_5m = total_cache_write - cache_write_1h;
+    let rate_5m = pricing
+        .cache_write_rate
+        .as_ref()
+        .map(|r| r.value())
+        .unwrap_or(pricing.input_rate.value());
+    let rate_1h = pricing
+        .cache_write_1h_rate
+        .as_ref()
+        .map(|r| r.value())
+        .unwrap_or(rate_5m);
+    let cache_write = cache_write_5m as f64 * rate_5m + cache_write_1h as f64 * rate_1h;
     Cost::new(input + output + cache_read + cache_write).unwrap_or(Cost::zero())
 }
 
@@ -50,6 +60,7 @@ mod tests {
             output_rate: PricePerToken::new(output).unwrap(),
             cache_read_rate: cache_read.map(|v| PricePerToken::new(v).unwrap()),
             cache_write_rate: cache_write.map(|v| PricePerToken::new(v).unwrap()),
+            cache_write_1h_rate: None,
             last_synced: NaiveDate::from_ymd_opt(2026, 4, 23).unwrap(),
         }
     }
@@ -61,6 +72,7 @@ mod tests {
             reasoning: TokenCount::new(0),
             cache_read: TokenCount::new(cache_read),
             cache_write: TokenCount::new(cache_write),
+            cache_write_1h: TokenCount::new(0),
         }
     }
 
@@ -100,6 +112,37 @@ mod tests {
             &pricing(0.00001, 0.00003, None, Some(0.0000125)),
         );
         assert!((c.value() - 0.00125).abs() < 1e-9);
+    }
+
+    #[test]
+    fn cache_write_uses_1h_rate_for_1h_subset() {
+        let mut p = pricing(0.00001, 0.00003, None, Some(0.0000125));
+        p.cache_write_1h_rate = Some(PricePerToken::new(0.00002).unwrap());
+        let mut t = tokens(0, 0, 0, 1000);
+        t.cache_write_1h = TokenCount::new(800);
+        // 200 * 0.0000125 + 800 * 0.00002 = 0.0025 + 0.016 = 0.0185
+        let c = calculate_cost(&t, &p);
+        assert!((c.value() - 0.0185).abs() < 1e-9, "got {}", c.value());
+    }
+
+    #[test]
+    fn cache_write_1h_falls_back_to_5m_rate_when_1h_rate_missing() {
+        let p = pricing(0.00001, 0.00003, None, Some(0.0000125));
+        let mut t = tokens(0, 0, 0, 1000);
+        t.cache_write_1h = TokenCount::new(800);
+        let c = calculate_cost(&t, &p);
+        assert!((c.value() - 0.0125).abs() < 1e-9, "got {}", c.value());
+    }
+
+    #[test]
+    fn cache_write_1h_is_clamped_to_total_cache_write() {
+        let mut p = pricing(0.00001, 0.00003, None, Some(0.0000125));
+        p.cache_write_1h_rate = Some(PricePerToken::new(0.00002).unwrap());
+        let mut t = tokens(0, 0, 0, 100);
+        t.cache_write_1h = TokenCount::new(500);
+        // Clamped to 100 * 0.00002 = 0.002
+        let c = calculate_cost(&t, &p);
+        assert!((c.value() - 0.002).abs() < 1e-9, "got {}", c.value());
     }
 
     #[test]

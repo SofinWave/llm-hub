@@ -90,6 +90,7 @@ mod tests {
             output_rate: PricePerToken::new(input * 5.0).unwrap(),
             cache_read_rate: None,
             cache_write_rate: None,
+            cache_write_1h_rate: None,
             last_synced: NaiveDate::from_ymd_opt(2026, 4, 23).unwrap(),
         }
     }

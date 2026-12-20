@@ -475,6 +475,9 @@ pub struct IngestRow {
     pub reasoning_tokens: u64,
     pub cache_read_tokens: u64,
     pub cache_write_tokens: u64,
+    /// Subset of `cache_write_tokens` billed at the 1-hour TTL rate.
+    #[serde(default)]
+    pub cache_write_1h_tokens: u64,
     /// Cost the source tool recorded, if any; used when the server has no
     /// price for the model.
     pub source_cost_usd: Option<f64>,

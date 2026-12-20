@@ -30,7 +30,8 @@ impl PricingStore for PgPricingStore {
     async fn load_all(&self) -> Result<Vec<ModelPricing>, ProxyError> {
         let rows = sqlx::query!(
             "SELECT lookup_key, model_id, provider_id, input_per_token, output_per_token, \
-                    cache_read_per_token, cache_write_per_token, last_synced_at \
+                    cache_read_per_token, cache_write_per_token, cache_write_1h_per_token, \
+                    last_synced_at \
              FROM pricing"
         )
         .fetch_all(&self.pool)
@@ -53,6 +54,7 @@ impl PricingStore for PgPricingStore {
                 output_rate,
                 cache_read_rate: r.cache_read_per_token.and_then(rate),
                 cache_write_rate: r.cache_write_per_token.and_then(rate),
+                cache_write_1h_rate: r.cache_write_1h_per_token.and_then(rate),
                 last_synced: r.last_synced_at,
             });
         }
@@ -83,15 +85,20 @@ impl PricingStore for PgPricingStore {
             .iter()
             .map(|r| r.cache_write_rate.map(|v| v.value()))
             .collect();
+        let cache_writes_1h: Vec<Option<f64>> = rows
+            .iter()
+            .map(|r| r.cache_write_1h_rate.map(|v| v.value()))
+            .collect();
         let synced: Vec<NaiveDate> = rows.iter().map(|r| r.last_synced).collect();
 
         let done = sqlx::query!(
             r#"INSERT INTO pricing
                    (lookup_key, model_id, provider_id, input_per_token, output_per_token,
-                    cache_read_per_token, cache_write_per_token, last_synced_at)
+                    cache_read_per_token, cache_write_per_token, cache_write_1h_per_token,
+                    last_synced_at)
                SELECT * FROM UNNEST(
                    $1::text[], $2::text[], $3::text[], $4::float8[], $5::float8[],
-                   $6::float8[], $7::float8[], $8::date[])
+                   $6::float8[], $7::float8[], $8::float8[], $9::date[])
                ON CONFLICT (lookup_key) DO UPDATE SET
                    model_id = EXCLUDED.model_id,
                    provider_id = EXCLUDED.provider_id,
@@ -99,6 +106,7 @@ impl PricingStore for PgPricingStore {
                    output_per_token = EXCLUDED.output_per_token,
                    cache_read_per_token = EXCLUDED.cache_read_per_token,
                    cache_write_per_token = EXCLUDED.cache_write_per_token,
+                   cache_write_1h_per_token = EXCLUDED.cache_write_1h_per_token,
                    last_synced_at = EXCLUDED.last_synced_at"#,
             &keys,
             &models,
@@ -107,6 +115,7 @@ impl PricingStore for PgPricingStore {
             &outputs,
             &cache_reads as &[Option<f64>],
             &cache_writes as &[Option<f64>],
+            &cache_writes_1h as &[Option<f64>],
             &synced,
         )
         .execute(&self.pool)

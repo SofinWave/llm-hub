@@ -72,6 +72,7 @@ fn row_to_pricing(row: &rusqlite::Row) -> Result<ModelPricing, AdapterError> {
             .map(PricePerToken::new)
             .transpose()
             .map_err(AdapterError::from)?,
+        cache_write_1h_rate: None,
         last_synced: from_epoch_days(last_synced_days)?,
     })
 }
@@ -208,6 +209,7 @@ mod tests {
             output_rate: PricePerToken::new(0.00003).unwrap(),
             cache_read_rate: cache_read.map(|v| PricePerToken::new(v).unwrap()),
             cache_write_rate: None,
+            cache_write_1h_rate: None,
             last_synced: NaiveDate::from_ymd_opt(date.0, date.1, date.2).unwrap(),
         }
     }

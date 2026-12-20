@@ -89,6 +89,7 @@ fn to_breakdown(u: &TokenUsage) -> TokenBreakdown {
         reasoning: TokenCount::default(),
         cache_read: TokenCount::new(cached),
         cache_write: TokenCount::new(written),
+        cache_write_1h: TokenCount::default(),
     }
 }
 

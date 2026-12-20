@@ -6,6 +6,8 @@ pub struct UsageRecord {
     pub output_tokens: Option<u64>,
     pub cache_read_tokens: Option<u64>,
     pub cache_creation_tokens: Option<u64>,
+    /// Subset of `cache_creation_tokens` billed at the 1-hour TTL rate.
+    pub cache_creation_1h_tokens: Option<u64>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -14,6 +16,8 @@ pub struct UsageState {
     pub output_tokens: Option<u64>,
     pub cache_read_tokens: Option<u64>,
     pub cache_creation_tokens: Option<u64>,
+    /// Subset of `cache_creation_tokens` billed at the 1-hour TTL rate.
+    pub cache_creation_1h_tokens: Option<u64>,
 }
 
 impl From<UsageState> for UsageRecord {
@@ -23,6 +27,7 @@ impl From<UsageState> for UsageRecord {
             output_tokens: s.output_tokens,
             cache_read_tokens: s.cache_read_tokens,
             cache_creation_tokens: s.cache_creation_tokens,
+            cache_creation_1h_tokens: s.cache_creation_1h_tokens,
         }
     }
 }

@@ -6,7 +6,10 @@ pub struct TokenBreakdown {
     pub output: TokenCount,
     pub reasoning: TokenCount,
     pub cache_read: TokenCount,
+    /// Total cache write tokens (5m + 1h).
     pub cache_write: TokenCount,
+    /// Subset of `cache_write` written with a 1-hour TTL. Not added again in `total()`.
+    pub cache_write_1h: TokenCount,
 }
 
 impl TokenBreakdown {
@@ -24,6 +27,7 @@ impl std::ops::Add for TokenBreakdown {
             reasoning: self.reasoning + rhs.reasoning,
             cache_read: self.cache_read + rhs.cache_read,
             cache_write: self.cache_write + rhs.cache_write,
+            cache_write_1h: self.cache_write_1h + rhs.cache_write_1h,
         }
     }
 }
@@ -35,6 +39,7 @@ impl std::ops::AddAssign for TokenBreakdown {
         self.reasoning += rhs.reasoning;
         self.cache_read += rhs.cache_read;
         self.cache_write += rhs.cache_write;
+        self.cache_write_1h += rhs.cache_write_1h;
     }
 }
 
@@ -49,13 +54,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn total_sums_all_five_categories() {
+    fn total_sums_all_five_categories_without_double_counting_1h_cache() {
         let tb = TokenBreakdown {
             input: TokenCount::new(1),
             output: TokenCount::new(2),
             reasoning: TokenCount::new(4),
             cache_read: TokenCount::new(8),
             cache_write: TokenCount::new(16),
+            cache_write_1h: TokenCount::new(12),
         };
         assert_eq!(tb.total().value(), 31);
     }
@@ -68,6 +74,7 @@ mod tests {
             reasoning: TokenCount::new(3),
             cache_read: TokenCount::new(4),
             cache_write: TokenCount::new(5),
+            cache_write_1h: TokenCount::new(3),
         };
         let b = TokenBreakdown {
             input: TokenCount::new(10),
@@ -75,6 +82,7 @@ mod tests {
             reasoning: TokenCount::new(30),
             cache_read: TokenCount::new(40),
             cache_write: TokenCount::new(50),
+            cache_write_1h: TokenCount::new(40),
         };
         let sum = a + b;
         assert_eq!(sum.input.value(), 11);
@@ -82,5 +90,6 @@ mod tests {
         assert_eq!(sum.reasoning.value(), 33);
         assert_eq!(sum.cache_read.value(), 44);
         assert_eq!(sum.cache_write.value(), 55);
+        assert_eq!(sum.cache_write_1h.value(), 43);
     }
 }
