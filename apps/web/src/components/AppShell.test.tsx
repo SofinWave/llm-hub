@@ -33,6 +33,7 @@ describe("App shell", () => {
       "Models",
       "Quota",
       "Settings",
+      "Muse video",
     ]);
     expect(within(nav).getByRole("link", { name: "Settings" })).toHaveAttribute(
       "aria-current",

@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod collected_usage;
 pub mod config;
+pub mod muse_bridge;
 pub mod pricing;
 pub mod request_log;
 

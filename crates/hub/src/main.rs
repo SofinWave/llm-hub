@@ -4,6 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
+use hub::adapters::bridge::BridgeHub;
 use hub::adapters::import_sqlite::import_sqlite;
 use hub::adapters::oauth::OAuthSessionStore;
 use hub::adapters::oauth::muse::{MuseEndpoints, MuseSessionStore};
@@ -11,21 +12,24 @@ use hub::adapters::oauth::openai::OAuthSessionStore as OpenAiOAuthSessionStore;
 use hub::adapters::pricing::{PricingSnapshot, PricingStore, run_pricing_sync};
 use hub::adapters::providers::{LiveProvider, build_from_config};
 use hub::adapters::quota::InMemoryQuota;
-use hub::adapters::storage::AsyncRequestLog;
 use hub::adapters::storage::pg::{
-    self, config::PgConfigRepository, pricing::PgPricingStore, request_log::PgRequestLog,
+    self, config::PgConfigRepository, muse_bridge::PgMuseBridgeStore, pricing::PgPricingStore,
+    request_log::PgRequestLog,
 };
 use hub::adapters::storage::secrets::SecretBox;
+use hub::adapters::storage::{AsyncRequestLog, FsVideoFiles};
 use hub::application::ports::{
-    ConfigRepository, Provider, QuotaPort, RequestLogPort, RequestLogReadPort, RequestLogWriter,
+    ConfigRepository, MuseBridgeSettings, Provider, QuotaPort, RequestLogPort, RequestLogReadPort,
+    RequestLogWriter, VideoFiles,
 };
 use hub::application::use_cases::{
     CompleteAnthropicOAuth, CompleteMuseLogin, CompleteOpenAiOAuth, GetConfig, GetCredentialKinds,
-    GetQuotaStatus, GetRecentRequests, GetStatus, GetUsageSummary, HandleMessages, PatchConfig,
-    StartAnthropicOAuth, StartMuseLogin, StartOpenAiOAuth, TestCredential, UpdateConfig,
+    GetQuotaStatus, GetRecentRequests, GetStatus, GetUsageSummary, HandleMessages, MuseVideoJobs,
+    PatchConfig, StartAnthropicOAuth, StartMuseLogin, StartOpenAiOAuth, TestCredential,
+    UpdateConfig,
 };
-use hub::frameworks::AdminState;
 use hub::frameworks::listen::{resolve_listen_addr, running_in_container};
+use hub::frameworks::{AdminState, MuseState};
 use shared::adapters::clock::SystemClock;
 use shared::adapters::gateways::CompositePricingRepository;
 use shared::adapters::gateways::http::LiteLlmPricingSource;
@@ -362,7 +366,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         start_openai_oauth: Arc::new(StartOpenAiOAuth::new(openai_oauth_sessions.clone())),
         complete_openai_oauth: Arc::new(CompleteOpenAiOAuth::new(
             openai_oauth_sessions,
-            http,
+            http.clone(),
             cfg_lock,
             config_repo,
             live,
@@ -385,8 +389,42 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let addr = resolve_listen_addr(cli_router_bind.as_deref(), cli_router_port.as_deref(), port)?;
+    // muse.ai video bridge (Chrome extension + MCP tools).
+    let muse_settings: Arc<dyn MuseBridgeSettings> = Arc::new(PgMuseBridgeStore::new(pool.clone()));
+    let muse_data_dir = std::env::var_os("LLM_HUB_DATA_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            if managed_by_container {
+                PathBuf::from("/tmp/llm-hub")
+            } else {
+                std::env::var_os("XDG_DATA_HOME")
+                    .filter(|v| !v.is_empty())
+                    .map(PathBuf::from)
+                    .or_else(|| {
+                        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share"))
+                    })
+                    .unwrap_or_else(|| PathBuf::from("."))
+                    .join("llm-hub")
+            }
+        });
+    let muse_files: Arc<dyn VideoFiles> = Arc::new(FsVideoFiles::new(muse_data_dir));
+    let muse_hub = Arc::new(BridgeHub::new());
+    let muse = MuseState {
+        hub: muse_hub.clone(),
+        jobs: Arc::new(MuseVideoJobs::new(
+            muse_hub,
+            muse_files,
+            muse_settings.clone(),
+            http,
+            50,
+        )),
+        settings: muse_settings,
+        authenticator: admin.authenticator.clone(),
+        generate_wait: std::time::Duration::from_secs(45),
+    };
     tracing::info!(address = %addr, "proxy listening on {addr}");
-    let served = hub::serve(addr, use_case, admin).await;
+    let served = hub::serve(addr, use_case, admin, muse).await;
     // Requests finished during graceful shutdown queued their final log
     // events; write them before exiting (inside docker's 10 s stop grace).
     if !log_drain.shutdown(std::time::Duration::from_secs(5)).await {
