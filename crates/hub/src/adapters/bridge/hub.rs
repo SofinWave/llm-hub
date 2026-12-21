@@ -295,7 +295,7 @@ impl BridgeHub {
 fn unavailable() -> RenderFailure {
     RenderFailure::new(
         "bridge_unavailable",
-        "the cli-router Muse Chrome extension is not connected",
+        "the LLM Hub Chrome extension is not connected",
     )
 }
 

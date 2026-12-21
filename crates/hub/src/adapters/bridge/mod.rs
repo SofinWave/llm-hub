@@ -1,4 +1,4 @@
-//! Bridge to the cli-router Muse Chrome extension (muse.ai video renders).
+//! Bridge to the LLM Hub Chrome extension (currently used for muse.ai video renders).
 
 pub mod hub;
 pub mod protocol;

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "muse-bridge-extension",
+      "name": "llm-hub-extension",
       "devDependencies": {
         "happy-dom": "^20.0.0",
       },

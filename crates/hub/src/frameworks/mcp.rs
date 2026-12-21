@@ -272,7 +272,7 @@ fn one_line(j: &JobView, host: &str) -> String {
 fn guidance(code: &str) -> &'static str {
     match code {
         "bridge_unavailable" | "bridge_disconnected" => {
-            "The llm-hub Muse Chrome extension is not connected. Open Chrome with the extension installed and signed in to muse.ai, then try again."
+            "The LLM Hub Chrome extension is not connected. Open Chrome with the extension installed and signed in to muse.ai, then try again."
         }
         "bridge_replaced" => "Another Chrome extension session connected and took over. Try again.",
         "signed_out" => "muse.ai is signed out. Sign in to muse.ai in Chrome, then try again.",

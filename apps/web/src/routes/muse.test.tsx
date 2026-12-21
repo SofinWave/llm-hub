@@ -100,7 +100,7 @@ describe("Muse video screen", () => {
     );
     expect(await screen.findByText("Not connected")).toBeInTheDocument();
     expect(
-      screen.getByText(/Open Chrome with the llm-hub Muse bridge/),
+      screen.getByText(/Open Chrome with the LLM Hub extension/),
     ).toBeInTheDocument();
   });
 

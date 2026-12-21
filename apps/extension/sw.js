@@ -1,4 +1,4 @@
-// Service worker: keeps the WebSocket to cli-router, owns the dedicated
+// Service worker: keeps the WebSocket to LLM Hub, owns the dedicated
 // muse.ai tab, and relays jobs and results between the proxy and the page.
 
 const VERSION = chrome.runtime.getManifest().version;

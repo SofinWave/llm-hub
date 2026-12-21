@@ -80,7 +80,7 @@ function StatusSection({ info }: { info: Info }) {
       </div>
       {!s.connected && (
         <p className="text-muted-foreground text-sm">
-          Open Chrome with the llm-hub Muse bridge extension installed and its
+          Open Chrome with the LLM Hub extension installed and its
           bridge token set.
         </p>
       )}
@@ -150,7 +150,7 @@ function ExtensionSection({ info }: { info: Info }) {
         <li>
           In Chrome, open <code>chrome://extensions</code>, turn on Developer
           mode, choose <em>Load unpacked</em> and pick the{" "}
-          <code>apps/muse-bridge-extension</code> folder of llm-hub.
+          <code>apps/extension</code> folder of llm-hub.
         </li>
         <li>
           In the extension's settings, set the proxy URL to{" "}
@@ -327,7 +327,7 @@ export function MuseScreen() {
     <div className="space-y-6">
       <PageHeader
         title="Muse video"
-        description="Claude Desktop makes videos with muse.ai through MCP tools; the renders run in your signed-in Chrome via the llm-hub Muse bridge extension."
+        description="Claude Desktop makes videos with muse.ai through MCP tools; the renders run in your signed-in Chrome via the LLM Hub extension."
       />
       {bridge.error != null && !bridge.data && (
         <ErrorBanner error={bridge.error} onRetry={() => bridge.refetch()} />

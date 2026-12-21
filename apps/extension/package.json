@@ -1,0 +1,11 @@
+{
+  "name": "llm-hub-extension",
+  "private": true,
+  "description": "LLM Hub browser extension (load unpacked; no build step)",
+  "scripts": {
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "happy-dom": "^20.0.0"
+  }
+}
