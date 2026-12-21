@@ -31,11 +31,11 @@ export const queryKeys = {
 export const STATUS_REFRESH_MS = 5_000;
 export const ACCOUNT_REFRESH_MS = 60_000;
 
-export function useStatus() {
+export function useStatus(live = true) {
   return useQuery({
     queryKey: queryKeys.status,
     queryFn: async () => unwrap(await api.GET("/admin/status")),
-    refetchInterval: STATUS_REFRESH_MS,
+    refetchInterval: live ? STATUS_REFRESH_MS : false,
   });
 }
 
@@ -215,7 +215,12 @@ export const useUpdateSettings = () =>
     unwrap(await api.PUT("/admin/settings", { body })),
   );
 
-export function useRecentRequests(limit: number, offset: number, key?: number) {
+export function useRecentRequests(
+  limit: number,
+  offset: number,
+  key?: number,
+  options?: { enabled?: boolean; refetchInterval?: number | false },
+) {
   return useQuery({
     queryKey: queryKeys.requests(limit, offset, key),
     queryFn: async () =>
@@ -228,10 +233,16 @@ export function useRecentRequests(limit: number, offset: number, key?: number) {
         }),
       ),
     placeholderData: keepPreviousData,
+    enabled: options?.enabled,
+    refetchInterval: options?.refetchInterval,
   });
 }
 
-export function useUsageSummary(from: number, to: number) {
+export function useUsageSummary(
+  from: number,
+  to: number,
+  options?: { enabled?: boolean; refetchInterval?: number | false },
+) {
   return useQuery({
     queryKey: queryKeys.usage(from, to),
     queryFn: async () =>
@@ -241,6 +252,8 @@ export function useUsageSummary(from: number, to: number) {
         }),
       ),
     placeholderData: keepPreviousData,
+    enabled: options?.enabled,
+    refetchInterval: options?.refetchInterval,
   });
 }
 
