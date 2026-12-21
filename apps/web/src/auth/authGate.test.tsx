@@ -22,6 +22,8 @@ describe("Auth gate", () => {
   it("sends the user to the login page when a request answers 401", async () => {
     const { router } = renderApp("/ui/status", {
       "GET /admin/status": unauthorized,
+      "GET /admin/usage/summary": unauthorized,
+      "GET /admin/requests/recent": unauthorized,
     });
     await waitFor(() =>
       expect(router.history.location.pathname).toBe("/ui/login"),
@@ -33,6 +35,9 @@ describe("Auth gate", () => {
     let calls = 0;
     const { router } = renderApp("/ui/status", {
       "GET /admin/status": () => json({}),
+      "GET /admin/usage/summary": () =>
+        json({ from_ms: 0, to_ms: 0, daily: [], models: [] }),
+      "GET /admin/requests/recent": () => json({ items: [], total_count: 0 }),
       "POST /auth/logout": () => {
         calls += 1;
         return new Response(null, { status: 204 });
