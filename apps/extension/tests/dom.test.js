@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 
-const D = require("../dom.js");
+const D = require("../public/dom.js");
 
 const page = (body, path = "/thread/new") => {
   const win = new Window({ url: `https://muse.ai${path}` });

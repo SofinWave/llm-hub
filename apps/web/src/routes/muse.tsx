@@ -80,8 +80,8 @@ function StatusSection({ info }: { info: Info }) {
       </div>
       {!s.connected && (
         <p className="text-muted-foreground text-sm">
-          Open Chrome with the LLM Hub extension installed and its
-          bridge token set.
+          Open Chrome with the LLM Hub extension installed and its bridge token
+          set.
         </p>
       )}
       {s.extension_version && (
@@ -148,9 +148,10 @@ function ExtensionSection({ info }: { info: Info }) {
     >
       <ol className="list-decimal space-y-1 pl-5 text-sm">
         <li>
-          In Chrome, open <code>chrome://extensions</code>, turn on Developer
-          mode, choose <em>Load unpacked</em> and pick the{" "}
-          <code>apps/extension</code> folder of llm-hub.
+          Run <code>bun install &amp;&amp; bun run build</code> in{" "}
+          <code>apps/extension</code>, then in Chrome open{" "}
+          <code>chrome://extensions</code>, turn on Developer mode, choose{" "}
+          <em>Load unpacked</em> and pick <code>apps/extension/dist</code>.
         </li>
         <li>
           In the extension's settings, set the proxy URL to{" "}
