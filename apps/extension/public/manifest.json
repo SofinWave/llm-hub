@@ -4,6 +4,12 @@
   "version": "0.1.0",
   "description": "Connects your signed-in browser sessions to LLM Hub.",
   "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": ["storage", "tabs", "scripting", "alarms"],
   "host_permissions": ["https://muse.ai/*", "http://127.0.0.1/*", "http://localhost/*"],
   "background": { "service_worker": "sw.js" },
@@ -15,5 +21,14 @@
     }
   ],
   "options_page": "options.html",
-  "action": { "default_title": "LLM Hub", "default_popup": "popup.html" }
+  "action": {
+    "default_title": "LLM Hub",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  }
 }

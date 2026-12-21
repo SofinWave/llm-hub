@@ -64,10 +64,15 @@ export function OptionsApp() {
     <main className="mx-auto flex min-h-screen max-w-lg items-start px-4 py-12">
       <Card className="w-full">
         <CardHeader>
-          <CardTitle>LLM Hub</CardTitle>
-          <CardDescription>
-            Connects your signed-in browser sessions to LLM Hub.
-          </CardDescription>
+          <div className="flex items-center gap-3">
+            <img src="./icon.svg" alt="" className="size-7 shrink-0" />
+            <div>
+              <CardTitle>LLM Hub</CardTitle>
+              <CardDescription>
+                Connects your signed-in browser sessions to LLM Hub.
+              </CardDescription>
+            </div>
+          </div>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-5">

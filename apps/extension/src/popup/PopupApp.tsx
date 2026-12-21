@@ -59,7 +59,10 @@ export function PopupApp() {
   return (
     <main className="w-[320px] space-y-4 bg-background p-4 text-foreground">
       <header className="flex items-center justify-between gap-2">
-        <h1 className="font-heading text-sm font-semibold">LLM Hub</h1>
+        <div className="flex items-center gap-2">
+          <img src="./icon.svg" alt="" className="size-5 shrink-0" />
+          <h1 className="font-heading text-sm font-semibold">LLM Hub</h1>
+        </div>
         <Badge variant={connectionVariant(state.connection)}>
           {labelFor(state.connection)}
         </Badge>
