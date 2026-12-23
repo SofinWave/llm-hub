@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Checks the values the VPS deploy needs in <dir>/apps/hub/.env (what
+vps:env:pull wrote; <dir> defaults to the current directory). Run by vps:deploy
+before it pulls images. Never prints values: tools/env/vps-values [dir]"""
+import base64, binascii, os, re, sys
+from pathlib import Path
+
+FILE = "apps/hub/.env"
+raw = {}
+for line in Path(sys.argv[1] if len(sys.argv) > 1 else ".", FILE).read_text().splitlines():
+    m = re.match(r"^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$", line)
+    if m:
+        raw[m.group(1)] = m.group(2).strip()
+env = {k: v.strip("'\"") for k, v in raw.items()}
+
+problems = [f"{k} is empty" for k in ("LLM_HUB_DOMAIN", "LLM_HUB_MASTER_KEY", "POSTGRES_PASSWORD") if not env.get(k)]
+
+domain = env.get("LLM_HUB_DOMAIN", "")
+if domain and (not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?", domain) or "." not in domain):
+    problems.append("LLM_HUB_DOMAIN must be a public hostname, without https:// or a path")
+elif domain.endswith(".localhost") or re.fullmatch(r"[0-9.]+", domain):
+    problems.append("LLM_HUB_DOMAIN must be a public hostname")
+
+if env.get("LLM_HUB_MASTER_KEY"):
+    try:
+        size = len(base64.b64decode(env["LLM_HUB_MASTER_KEY"], validate=True))
+    except (binascii.Error, ValueError):
+        size = 0
+    if size != 32:
+        problems.append("LLM_HUB_MASTER_KEY must be base64 of 32 bytes (openssl rand -base64 32)")
+
+# It becomes part of the hub's database URL.
+if not re.fullmatch(r"[A-Za-z0-9._~-]*", env.get("POSTGRES_PASSWORD", "")):
+    problems.append("POSTGRES_PASSWORD may only hold letters, digits and . _ ~ - (openssl rand -hex 24)")
+
+admin = env.get("LLM_HUB_ADMIN_PASSWORD", "")
+if admin and len(admin) < 8:
+    problems.append("LLM_HUB_ADMIN_PASSWORD needs at least 8 characters")
+
+# Compose expands $ except inside single quotes; the pull double-quotes a
+# value only when it holds a single quote.
+problems += [f"{k} holds both ' and $, which compose would change" for k, v in raw.items() if v.startswith('"') and "$" in v]
+
+if problems:
+    print("✗ deploy values")
+    print("\n".join(f"    - {FILE}: {p}" for p in problems))
+    sys.exit(1)
+print("✓ deploy values")

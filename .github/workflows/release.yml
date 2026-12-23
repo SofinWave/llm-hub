@@ -1,8 +1,8 @@
 name: release
 
 # Builds the hub and web (Caddy + UI) images for linux/amd64 and linux/arm64
-# on native runners and pushes them to GHCR. The VPS compose file in deploy/
-# pulls these tags. Also builds the collector for each desktop platform; a v*
+# on native runners and pushes them to GHCR. The deploy kit
+# (deploy/vps) carries the compose file that runs them. Also builds the collector for each desktop platform; a v*
 # tag attaches the archives to a GitHub release (a manual run only builds them).
 on:
   push:
@@ -107,6 +107,39 @@ jobs:
       - name: Inspect
         run: docker buildx imagetools inspect "${IMAGE}:sha-${GITHUB_SHA::7}"
 
+  # The VPS deploy kit (deploy/vps): files only, published once the images it
+  # names exist. /kit/VERSION is their tag.
+  deploy-kit:
+    needs: merge
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Version
+        id: kit
+        run: |
+          version="sha-${GITHUB_SHA::7}"
+          [ "$GITHUB_REF_TYPE" != tag ] || version="$GITHUB_REF_NAME"
+          {
+            echo "version=$version"
+            echo "image=${REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}/llm-hub-deploy:$version"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/vps/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          build-args: KIT_VERSION=${{ steps.kit.outputs.version }}
+          push: true
+          tags: ${{ steps.kit.outputs.image }}
+          # Links the package to the repository, so it inherits its access.
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+
   collector:
     strategy:
       fail-fast: false
@@ -143,7 +176,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [merge, collector]
+    needs: [merge, deploy-kit, collector]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

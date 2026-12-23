@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+#MISE description="On the VPS: deploy a release (arg: tag, required, e.g. v0.1.0) — kit, env, images, database dump, then switch current and install the edge site"
+set -euo pipefail
+
+ROOT="${MISE_PROJECT_ROOT:-$PWD}"
+# shellcheck source=tools/deploy/vps.sh
+. "$ROOT/tools/deploy/vps.sh"
+
+# No default: there is no `latest` kit, and guessing the newest tag from a host
+# with no git would deploy the wrong one.
+if [ $# -ne 1 ] || [ -z "$1" ]; then
+  echo "usage: mise run vps:deploy -- vX.Y.Z   (the release tag; on disk now: $(deploy_release_versions | paste -sd' ' -))" >&2
+  exit 2
+fi
+TAG="$1"
+HOME_DIR="$(deploy_home)"
+ENV_OUT_ROOT="$(deploy_env_dir)"
+export ENV_OUT_ROOT
+
+# 1. The kit. Fails clean: nothing half-extracted is left in releases/.
+VERSION="$(deploy_fetch_kit "$TAG")"
+NEW="$HOME_DIR/releases/$VERSION"
+echo "deploy: kit $TAG → releases/$VERSION"
+
+# 2. Env, checked against the NEW kit's .env.example files: a release that adds
+# a key must find it on Infisical before anything switches. The pull only
+# reports a key missing on Infisical, so the check runs after it too.
+if [ "${SKIP_ENV_PULL:-0}" = "1" ]; then
+  echo "env: pull skipped (SKIP_ENV_PULL=1) — checking the files already in $ENV_OUT_ROOT"
+else
+  ENV_ROOT="$NEW" "$ROOT/tools/env/pull" prod
+fi
+ENV_ROOT="$NEW" "$ROOT/tools/env/check" prod --pulled
+"$ROOT/tools/env/vps-values" "$ENV_OUT_ROOT"
+deploy_hosts
+
+# 3. Images, pulled before the switch, so a missing tag or an expired token
+# leaves the running release untouched.
+deploy_compose_at "$NEW" pull
+
+# 4. A dump of the database: the new hub migrates it when it starts, and the
+# old one refuses a newer schema.
+if [ "${SKIP_BACKUP:-0}" = "1" ]; then
+  echo "backup: skipped (SKIP_BACKUP=1)"
+else
+  deploy_backup
+fi
+
+# 5. Switch and start. Everything above may fail with the old release still
+# `current` and running. `up` waits until the hub is healthy.
+deploy_switch "$VERSION"
+if ! deploy_compose up -d --remove-orphans; then
+  echo "deploy: $VERSION did not start — see: mise run vps:logs -- proxy" >&2
+  echo "  back to $(deploy_previous 2>/dev/null || echo 'no earlier release'): mise run vps:rollback" >&2
+  exit 1
+fi
+deploy_edge_install "$NEW"
+deploy_prune 5
+# Images of every release still on disk stay, so a rollback to any of them
+# needs no download; images of releases pruned above are removed.
+mapfile -t KEEP_TAGS < <(deploy_release_versions)
+images_prune "${KEEP_TAGS[@]}" || true
+
+echo
+echo "deploy: done — running $VERSION"
+echo "  rollback: mise run vps:rollback   (to $(deploy_previous 2>/dev/null || echo '—'))"

@@ -102,11 +102,13 @@ the real service (host port 8787). `prod:docker:up` refuses to run (before any d
 call) unless `LLM_HUB_MASTER_KEY` and `DATABASE_URL` are set, so the SQLite-era prod stack
 keeps running untouched until the VPS stack replaces it.
 
-**VPS (production).** `deploy/compose.yml` (+ `deploy/.env.example`, `deploy/backup.sh`, `deploy/edge-install.sh`) runs
-the real service on a VPS from GHCR images built by `.github/workflows/release.yml`: no
-service publishes a port. Caddy (`.docker/caddy/Caddyfile.vps`, plain HTTP) joins the server's
+**VPS (production).** The VPS uses the same deploy kit as the sibling projects: `.github/workflows/release.yml`
+builds the GHCR images plus `llm-hub-deploy` (`deploy/vps/Dockerfile`: `deploy/compose.yml`, the edge site, the `vps:*`
+tasks), and on the server `mise run vps:deploy -- <tag>` extracts it into `/app/llm-hub/releases/<tag>`, pulls the env
+from Infisical (`tools/env`, keys in `deploy/vps/apps/hub/.env.example`), dumps the database and switches `current`.
+`tools/env/*` and `tools/deploy/vps.sh` are ported from those projects; keep them close. No service publishes a port. Caddy (`.docker/caddy/Caddyfile.vps`, plain HTTP) joins the server's
 external `edge` network as `llm-hub-gateway`; the shared edge proxy there terminates TLS, and
-`deploy/edge-install.sh` publishes `LLM_HUB_DOMAIN` on it. The
+`vps:deploy` publishes `LLM_HUB_DOMAIN` on it. The
 hub (service `proxy`) is non-root with a read-only root FS; Postgres and `backup` sit on an
 internal network. Guide and cutover: `docs/deploy-vps.md`. A `v*` tag also attaches collector binaries
 (macOS, static Linux; packed with `scripts/collector-schedule.sh`) and `llm-hub-server.tar.gz` (the compose files, set to run

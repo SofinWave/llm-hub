@@ -35,7 +35,6 @@ assert "no service builds an image" "$(grep -c '^\s*build:' "$DEPLOY/compose.yml
 # --- compose shape (needs docker) -----------------------------------
 full_env() {
     cat <<'ENV'
-LLM_HUB_DOMAIN=hub.example.com
 LLM_HUB_MASTER_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
 POSTGRES_PASSWORD=pw
 ENV
@@ -68,7 +67,7 @@ PY
         assert "the edge network is the server's shared one" "$(line edge_external)" "True"
         assert "only caddy joins the edge network" "$(line on_edge)" "caddy"
         assert "the edge site points at caddy's alias" \
-            "$(grep -c "reverse_proxy $(line edge_alias):80" "$DEPLOY/edge-site.caddy")" "1"
+            "$(grep -c "reverse_proxy $(line edge_alias):80" "$DEPLOY/vps/edge-site.caddy")" "1"
         assert "hub root FS is read-only" "$(line proxy_read_only)" "True"
         assert "hub drops all capabilities" "$(line proxy_cap_drop)" "ALL"
         assert "postgres is only on the internal network" "$(line postgres_nets)" "internal"
@@ -96,38 +95,6 @@ PY
 else
     printf '  skip - docker not found\n'
 fi
-
-# --- edge-install.sh -------------------------------------------------
-E="$WORK/edge"
-SITE="$E/sites/llm-hub.caddy"
-mkdir -p "$E/sites" "$WORK/stack"
-cp "$DEPLOY/edge-install.sh" "$DEPLOY/edge-site.caddy" "$WORK/stack/"
-cat > "$E/reload.sh" <<'SH'
-#!/usr/bin/env bash
-echo reload >> "$(dirname "$0")/reloads"
-[ "${FAKE_RELOAD_FAIL:-}" != 1 ]
-SH
-chmod +x "$E/reload.sh"
-publish() {
-    printf 'LLM_HUB_DOMAIN=%s\n' "$1" > "$WORK/stack/.env"
-    EDGE_HOME="$E" bash "$WORK/stack/edge-install.sh" >/dev/null 2>&1
-    echo $?
-}
-FAKE_RELOAD_FAIL=1; export FAKE_RELOAD_FAIL
-assert "a rejected first site fails" "$(publish hub.example.com)" "1"
-assert "... and leaves no site behind" "$(ls "$E/sites")" ""
-unset FAKE_RELOAD_FAIL
-assert "the site is published" "$(publish hub.example.com)" "0"
-assert "... for the domain in .env" "$(grep -c '^hub.example.com {' "$SITE")" "1"
-FAKE_RELOAD_FAIL=1; export FAKE_RELOAD_FAIL
-assert "a rejected change fails" "$(publish other.example.com)" "1"
-assert "... and the previous site is restored" "$(grep -c '^hub.example.com {' "$SITE")" "1"
-unset FAKE_RELOAD_FAIL
-rm -f "$E/reloads"
-assert "a domain that is not a hostname is refused" "$(publish 'a.com { respond x }')" "1"
-assert "an empty domain is refused" "$(publish '')" "1"
-assert "... before the edge is touched" "$([ -f "$E/reloads" ] && echo reloaded || echo untouched)" "untouched"
-assert "only the site file is left in sites/" "$(ls "$E/sites")" "llm-hub.caddy"
 
 # --- backup.sh ------------------------------------------------------
 mkdir -p "$WORK/bin" "$WORK/backups"
@@ -193,6 +160,8 @@ done
 commands() { awk '/<pre>/{p=1} p; /<\/pre>/{p=0}' "$ROOT/apps/site/$1"; }
 assert "both languages give the same commands" "$(commands vi/index.html)" "$(commands index.html)"
 
+assert "the deploy kit carries the version it is tagged with" \
+    "$(grep -c 'KIT_VERSION=\${{ steps.kit.outputs.version }}' "$REL")" "1"
 assert "images are tagged with the git tag itself (LLM_HUB_VERSION uses it)" \
     "$(grep -c '^ *type=ref,event=tag$' "$REL")" "1"
 assert "latest is not moved by pre-release tags (v1.2.0-rc.1)" \

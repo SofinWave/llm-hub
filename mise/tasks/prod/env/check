@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Compare the VPS's .env.example keys with deploy/vps/apps/hub/.env.prod (default) or Infisical env 'prod' (--remote): [--remote]"
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+export ENV_ROOT="$ROOT/deploy/vps"
+exec "$ROOT/tools/env/check" prod "$@"

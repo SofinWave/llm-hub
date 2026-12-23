@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#MISE description="On the VPS: follow the logs of the current release (args: services, e.g. -- proxy)"
+set -euo pipefail
+
+ROOT="${MISE_PROJECT_ROOT:-$PWD}"
+# shellcheck source=tools/deploy/vps.sh
+. "$ROOT/tools/deploy/vps.sh"
+
+deploy_compose logs -f --tail 200 "$@"

@@ -1,0 +1,23 @@
+# mise config of the deploy kit, at /app/llm-hub/current/mise.toml on the VPS.
+# Deliberately minimal: the host runs containers, so it needs the infisical
+# CLI and jq (tools/env, for vps:env:pull) and nothing the repo's own
+# mise.toml installs for development — no node or pnpm. python3 (the values
+# check) comes from the host's Ubuntu.
+#
+# Every release directory carries a copy, and mise refuses an untrusted config:
+# the host bootstrap (infrastructure repo) sets MISE_TRUSTED_CONFIG_PATHS=/app
+# once, for every project on the VPS.
+
+[env]
+# The VPS's read-only machine identity on Infisical prod, written once by
+# deploy/vps/bootstrap.sh (mode 0600). tools/env logs in with it.
+_.file = "{{env.HOME}}/.config/llm-hub/infisical.env"
+LLM_HUB_HOME = "/app/llm-hub"
+# Pulled .env files live outside the release directory, which changes on
+# every deploy (tools/env/lib.sh: ENV_OUT_ROOT).
+ENV_OUT_ROOT = "/app/llm-hub/shared/env"
+
+[tools]
+# Pinned: a release must pull its env with the CLI it was checked with.
+infisical = { version = "0.44.9", asset_pattern = "cli_{{ version }}_{{ os(macos='darwin') }}_{{ arch(x64='amd64') }}.tar.gz" }
+jq = "1.8"

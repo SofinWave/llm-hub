@@ -1,5 +1,5 @@
 # VPS: plain HTTP behind the server's shared edge proxy, which owns 80/443,
-# terminates TLS and routes by hostname (deploy/edge-site.caddy).
+# terminates TLS and routes by hostname (deploy/vps/edge-site.caddy).
 {
     auto_https off
     admin off

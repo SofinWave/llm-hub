@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#MISE description="On the VPS: the backup service, and the dumps on disk"
+set -euo pipefail
+
+ROOT="${MISE_PROJECT_ROOT:-$PWD}"
+# shellcheck source=tools/deploy/vps.sh
+. "$ROOT/tools/deploy/vps.sh"
+
+deploy_compose ps backup
+echo
+echo "Dumps in $(deploy_home)/shared/backups/db:"
+find "$(deploy_home)/shared/backups/db" -maxdepth 1 -name 'llm-hub-*.dump' -printf '  %f  %s bytes\n' | sort
