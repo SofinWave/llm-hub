@@ -4,12 +4,9 @@
 @assets path /admin/assets/*
 @not_assets not path /admin/assets/*
 @file path_regexp ^/admin/.+\.[^/]+$
-@old_ui path_regexp old_ui ^/ui(/.*)?$
 
 redir /admin /admin/ 308
 redir /vi /vi/ 308
-# The web UI used to live at /ui.
-redir @old_ui /admin{re.old_ui.1} 308
 
 # The homepage (apps/site): English at /, Vietnamese at /vi/.
 @site path / /vi/ /site/*
