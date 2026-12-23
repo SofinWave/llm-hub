@@ -87,6 +87,18 @@ export function FieldHelpProvider({
                           <span className="whitespace-pre-line break-words text-muted-foreground text-xs">
                             {o.description}
                           </span>
+                          {o.details && (
+                            <dl className="mt-1 grid gap-2 text-xs">
+                              {o.details.map((d) => (
+                                <div key={d.label}>
+                                  <dt className="font-medium">{d.label}</dt>
+                                  <dd className="break-words text-muted-foreground">
+                                    {d.text}
+                                  </dd>
+                                </div>
+                              ))}
+                            </dl>
+                          )}
                         </li>
                       );
                     })}

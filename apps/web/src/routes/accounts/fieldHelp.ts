@@ -24,6 +24,8 @@ export type HelpOption = {
   value: string;
   label: string;
   description: string;
+  /** Labelled facts below the description. */
+  details?: { label: string; text: string }[];
 };
 
 export type FieldHelp = {
@@ -35,7 +37,7 @@ export type FieldHelp = {
   selected?: string;
 };
 
-type OptionText = { label: string; description: string };
+type OptionText = Omit<HelpOption, "value">;
 
 const MODES: Record<CredentialMode, OptionText> = {
   enabled: {
@@ -59,26 +61,122 @@ const MODES: Record<CredentialMode, OptionText> = {
 const AUTH_TYPES: Record<string, OptionText> = {
   api_key: {
     label: t("API key"),
-    description: t(
-      "Sent as the x-api-key header. OpenAI-compatible endpoints get it as Authorization: Bearer instead. The usual choice for a key from the provider's console.",
-    ),
+    description: t("A long-lived key you create at the provider."),
+    details: [
+      {
+        label: t("When to use"),
+        text: t("Most providers. Pick this one if you are not sure."),
+      },
+      {
+        label: t("Where to get it"),
+        text: t(
+          "The API keys page of the provider's console. Usage is billed to that account.",
+        ),
+      },
+      {
+        label: t("How it is sent"),
+        text: t(
+          "As the x-api-key header to the Anthropic base URL, and as Authorization: Bearer to the OpenAI base URL.",
+        ),
+      },
+      {
+        label: t("Good to know"),
+        text: t(
+          "It works until you revoke it at the provider; the hub never renews it.",
+        ),
+      },
+    ],
   },
   bearer: {
     label: t("Bearer token"),
-    description: t("Always sent as Authorization: Bearer."),
+    description: t(
+      "A key or token that must always travel as Authorization: Bearer.",
+    ),
+    details: [
+      {
+        label: t("When to use"),
+        text: t(
+          "The provider's Anthropic endpoint rejects x-api-key, or its docs ask for a Bearer token.",
+        ),
+      },
+      {
+        label: t("How it is sent"),
+        text: t(
+          "As Authorization: Bearer to both base URLs. On the OpenAI base URL this is the same as API key.",
+        ),
+      },
+      {
+        label: t("Good to know"),
+        text: t(
+          "Enter only the token, without the word Bearer. The hub does not renew it, so a short-lived token stops working when it expires.",
+        ),
+      },
+    ],
   },
   anthropic_oauth: {
     label: t("Anthropic OAuth"),
-    description: t(
-      "Sign in with a Claude account. Save first, then use Sign in; the hub refreshes the tokens by itself.",
-    ),
+    description: t("Signs in with a Claude account instead of a key."),
+    details: [
+      {
+        label: t("When to use"),
+        text: t(
+          "You want requests to use your Claude subscription rather than API credit.",
+        ),
+      },
+      {
+        label: t("Where to get it"),
+        text: t(
+          "Save the credential, then press Sign in on its row. Approve access in the page that opens and paste the code it shows.",
+        ),
+      },
+      {
+        label: t("Good to know"),
+        text: t(
+          "The hub renews the token shortly before it expires. If you revoke access, sign in again. This sign-in is made for Anthropic's own apps, so it may change or be restricted without notice.",
+        ),
+      },
+    ],
   },
   openai_oauth: {
     label: t("OpenAI OAuth"),
-    description: t(
-      "Sign in with a ChatGPT account. Save first, then use Sign in; the hub refreshes the tokens by itself.",
-    ),
+    description: t("Uses the ChatGPT account signed in to the Codex CLI."),
+    details: [
+      {
+        label: t("When to use"),
+        text: t(
+          "You want requests to use your ChatGPT subscription, with the Codex kind.",
+        ),
+      },
+      {
+        label: t("Where to get it"),
+        text: t(
+          "Run codex login where the hub runs, save the credential, then press Sign in on its row. The hub imports the token from ~/.codex/auth.json.",
+        ),
+      },
+      {
+        label: t("Good to know"),
+        text: t(
+          "The hub renews the token shortly before it expires. This sign-in is made for the Codex CLI, so it may change or be restricted without notice.",
+        ),
+      },
+    ],
   },
+};
+
+/** Which auth type to pick for kinds where the answer is not just "API key". */
+const AUTH_ADVICE: Record<string, string> = {
+  anthropic: t(
+    "For Anthropic: choose API key for a key from the Claude Console, or Anthropic OAuth to use a Claude subscription.",
+  ),
+  openai: t(
+    "For OpenAI: choose API key with a key from the OpenAI platform. To use a ChatGPT subscription, pick the Codex kind instead.",
+  ),
+  codex: t(
+    "For Codex: choose OpenAI OAuth. Codex runs on a ChatGPT account; a key from the OpenAI platform belongs to the OpenAI kind.",
+  ),
+  muse: t(
+    "For Muse Code: to use a Meta subscription, enter any text as the key, save, then press Sign in on its row. The hub replaces it with the key Meta issues.",
+  ),
 };
 
 const FORMATS: Record<(typeof FORMAT_MODES)[number], OptionText> = {
@@ -193,6 +291,17 @@ export function fieldHelp(
           t(
             "How the hub signs in to the provider. This is separate from the virtual key your clients use to call the hub.",
           ),
+          ...(kind
+            ? [
+                AUTH_ADVICE[kind.kind] ??
+                  t(
+                    "For {label}: choose API key and paste the key from its console.",
+                    {
+                      label: kind.label,
+                    },
+                  ),
+              ]
+            : []),
         ],
         options: (kind?.auth_types ?? []).map((value) => ({
           value,

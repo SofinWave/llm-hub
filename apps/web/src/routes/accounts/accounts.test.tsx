@@ -519,7 +519,7 @@ describe("Credentials screen", () => {
     await user.click(form.getByRole("button", { name: "Help: Auth type" }));
     expect(
       await screen.findByRole("dialog", { name: "Auth type" }),
-    ).toHaveTextContent("Anthropic OAuth");
+    ).toHaveTextContent(/For Anthropic: .*Anthropic OAuth.*When to use/);
     expect(
       screen.queryByRole("dialog", { name: "Mode" }),
     ).not.toBeInTheDocument();
