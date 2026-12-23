@@ -15,6 +15,21 @@ const BACKOFF_BASE: Duration = Duration::from_secs(60);
 /// hour even during a prolonged upstream outage.
 const BACKOFF_MAX: Duration = Duration::from_secs(1800);
 
+/// Token endpoint of each OAuth provider.
+struct TokenUrls {
+    anthropic: String,
+    openai: String,
+}
+
+impl Default for TokenUrls {
+    fn default() -> Self {
+        Self {
+            anthropic: crate::adapters::oauth::anthropic::TOKEN_URL.to_string(),
+            openai: crate::adapters::oauth::openai::TOKEN_URL.to_string(),
+        }
+    }
+}
+
 /// Spawn a background task that checks OAuth token expiry every 60 seconds
 /// and refreshes any that are within 5 minutes of expiring. Refreshed tokens
 /// are written back to the config DB and the live provider tree is rebuilt.
@@ -27,9 +42,10 @@ pub fn spawn(
     tokio::spawn(async move {
         let mut interval = time::interval(Duration::from_secs(60));
         let mut state = RefreshState::default();
+        let urls = TokenUrls::default();
         loop {
             interval.tick().await;
-            refresh_expiring(&config, &config_repo, &http, &live, &mut state).await;
+            refresh_expiring(&config, &config_repo, &http, &live, &urls, &mut state).await;
         }
     })
 }
@@ -194,6 +210,7 @@ async fn refresh_expiring(
     config_repo: &Arc<dyn ConfigRepository>,
     http: &reqwest::Client,
     live: &Arc<super::LiveProvider>,
+    urls: &TokenUrls,
     state: &mut RefreshState,
 ) {
     // Collect providers that need refresh (name + old refresh token + kind).
@@ -243,13 +260,21 @@ async fn refresh_expiring(
 
         let refreshed = match kind {
             OAuthKind::Anthropic => {
-                match crate::adapters::oauth::anthropic::refresh_token(http, &old_rt).await {
+                match crate::adapters::oauth::anthropic::refresh_token_at(
+                    http,
+                    &urls.anthropic,
+                    &old_rt,
+                )
+                .await
+                {
                     Ok(t) => Ok((t.access_token, t.refresh_token, t.expires_in)),
                     Err(e) => Err(classify_anthropic(&e)),
                 }
             }
             OAuthKind::OpenAi => {
-                match crate::adapters::oauth::openai::refresh_token(http, &old_rt).await {
+                match crate::adapters::oauth::openai::refresh_token_at(http, &urls.openai, &old_rt)
+                    .await
+                {
                     Ok(t) => Ok((t.access_token, t.refresh_token, t.expires_in)),
                     Err(e) => Err(classify_openai(&e)),
                 }
@@ -583,5 +608,164 @@ mod tests {
         assert_eq!(backoff_delay(2), BACKOFF_BASE * 4);
         // Large failure counts saturate at the cap rather than overflowing.
         assert_eq!(backoff_delay(64), BACKOFF_MAX);
+    }
+
+    // --- a whole sweep, against a mock token endpoint ------------------------
+
+    use crate::adapters::providers::{LiveProvider, build_from_config};
+    use crate::adapters::quota::NoopQuota;
+    use crate::adapters::storage::memory::InMemoryConfigRepository;
+    use serde_json::json;
+    use wiremock::matchers::{body_partial_json, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    struct Sweep {
+        server: MockServer,
+        config: Arc<RwLock<crate::config::Config>>,
+        repo: Arc<dyn ConfigRepository>,
+        live: Arc<LiveProvider>,
+        state: RefreshState,
+    }
+
+    impl Sweep {
+        async fn new(auth: AuthConfig) -> Self {
+            let mut cfg = cfg_with_auth(auth);
+            cfg.credentials[0].anthropic_base_url = Some("http://127.0.0.1:1".into());
+            let quota = Arc::new(NoopQuota);
+            let tree = build_from_config(&cfg, reqwest::Client::new(), quota.clone()).unwrap();
+            Self {
+                server: MockServer::start().await,
+                repo: Arc::new(InMemoryConfigRepository::new(cfg.clone())),
+                config: Arc::new(RwLock::new(cfg)),
+                live: Arc::new(LiveProvider::new(tree, quota)),
+                state: RefreshState::default(),
+            }
+        }
+
+        async fn token_endpoint(&self, route: &str, reply: ResponseTemplate) {
+            Mock::given(method("POST"))
+                .and(path(route))
+                .and(body_partial_json(json!({"refresh_token": "rt"})))
+                .respond_with(reply)
+                .mount(&self.server)
+                .await;
+        }
+
+        async fn run(&mut self) {
+            let urls = TokenUrls {
+                anthropic: format!("{}/anthropic", self.server.uri()),
+                openai: format!("{}/openai", self.server.uri()),
+            };
+            refresh_expiring(
+                &self.config,
+                &self.repo,
+                &reqwest::Client::new(),
+                &self.live,
+                &urls,
+                &mut self.state,
+            )
+            .await;
+        }
+
+        async fn calls(&self) -> usize {
+            self.server.received_requests().await.unwrap().len()
+        }
+
+        async fn saved_auth(&self) -> AuthConfig {
+            self.repo.load().await.unwrap().credentials[0].auth.clone()
+        }
+    }
+
+    fn now_ms() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64
+    }
+
+    #[tokio::test]
+    async fn an_expiring_anthropic_token_is_refreshed_and_persisted() {
+        let mut sweep = Sweep::new(anthropic_oauth("old")).await;
+        let reply = ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "new", "refresh_token": "rt-2", "expires_in": 7200
+        }));
+        sweep.token_endpoint("/anthropic", reply).await;
+        let before = now_ms();
+        sweep.run().await;
+
+        let AuthConfig::AnthropicOAuth {
+            access_token,
+            refresh_token,
+            expires_at_ms,
+        } = sweep.saved_auth().await
+        else {
+            panic!("the auth type changed");
+        };
+        assert_eq!(access_token, "new");
+        assert_eq!(refresh_token, "rt-2");
+        assert!((before + 7_200_000..=now_ms() + 7_200_000).contains(&expires_at_ms));
+        assert!(matches!(
+            &sweep.config.read().unwrap().credentials[0].auth,
+            AuthConfig::AnthropicOAuth { access_token, .. } if access_token == "new"
+        ));
+
+        // Two hours left: the next sweep has nothing to do.
+        sweep.run().await;
+        assert_eq!(sweep.calls().await, 1);
+    }
+
+    #[tokio::test]
+    async fn an_expiring_openai_token_uses_the_openai_endpoint() {
+        let mut sweep = Sweep::new(AuthConfig::OpenAiOAuth {
+            access_token: "old".into(),
+            refresh_token: "rt".into(),
+            expires_at_ms: 1,
+        })
+        .await;
+        let reply = ResponseTemplate::new(200)
+            .set_body_json(json!({"access_token": "new", "expires_in": 60}));
+        sweep.token_endpoint("/openai", reply).await;
+        sweep.run().await;
+        assert!(matches!(
+            sweep.saved_auth().await,
+            AuthConfig::OpenAiOAuth { access_token, refresh_token, .. }
+                if access_token == "new" && refresh_token == "rt"
+        ));
+    }
+
+    /// A rejected token is not tried again; a struggling server is left alone
+    /// for a while. Either way the stored token stays.
+    #[tokio::test]
+    async fn a_failed_refresh_keeps_the_token_and_is_not_repeated() {
+        for (status, is_dead) in [(400, true), (503, false)] {
+            let mut sweep = Sweep::new(anthropic_oauth("old")).await;
+            sweep
+                .token_endpoint("/anthropic", ResponseTemplate::new(status))
+                .await;
+            sweep.run().await;
+            sweep.run().await;
+            assert_eq!(sweep.calls().await, 1, "status {status}");
+            assert_eq!(sweep.state.dead.contains_key("p"), is_dead);
+            assert!(matches!(
+                sweep.saved_auth().await,
+                AuthConfig::AnthropicOAuth { access_token, .. } if access_token == "old"
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn api_keys_and_empty_refresh_tokens_are_left_alone() {
+        for auth in [
+            AuthConfig::ApiKey { value: "k".into() },
+            AuthConfig::AnthropicOAuth {
+                access_token: "old".into(),
+                refresh_token: String::new(),
+                expires_at_ms: 1,
+            },
+        ] {
+            let mut sweep = Sweep::new(auth).await;
+            sweep.run().await;
+            assert_eq!(sweep.calls().await, 0);
+        }
     }
 }

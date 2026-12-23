@@ -2691,4 +2691,60 @@ mod tests {
             assert_eq!(repo.save_count(), 1);
         }
     }
+
+    // --- quota status -------------------------------------------------------
+
+    #[test]
+    fn quota_status_reports_each_window_and_how_close_it_is() {
+        use crate::adapters::quota::InMemoryQuota;
+        use crate::domain::RequestUsage;
+        use crate::domain::quota::{QuotaConfig, parse_window};
+        use hub_api::QuotaMetricState as State;
+
+        let windows = [
+            "rolling:2d",
+            "rolling:5h",
+            "rolling:15m",
+            "rolling:30s",
+            "calendar:minute",
+            "calendar:hour",
+            "calendar:day",
+        ];
+        let quota = InMemoryQuota::new(
+            windows
+                .iter()
+                .map(|w| QuotaConfig {
+                    provider: "zai".into(),
+                    window: parse_window(w).unwrap(),
+                    max_requests: Some(1),
+                    max_input_tokens: Some(100),
+                    max_output_tokens: None,
+                    warn_pct: 80,
+                })
+                .collect(),
+        );
+        quota.record(
+            "zai",
+            &RequestUsage {
+                input_tokens: Some(85),
+                output_tokens: Some(7),
+                ..Default::default()
+            },
+        );
+
+        let quotas = GetQuotaStatus::new(Arc::new(quota)).execute().quotas;
+        let mut labels: Vec<_> = quotas.iter().map(|q| q.window.as_str()).collect();
+        let mut expected = windows.to_vec();
+        labels.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(labels, expected);
+
+        let day = quotas.iter().find(|q| q.window == "rolling:2d").unwrap();
+        assert_eq!(day.requests.state, State::Rejecting);
+        assert_eq!(day.requests.pct, 100);
+        assert_eq!((day.input_tokens.used, day.input_tokens.pct), (85, 85));
+        assert_eq!(day.input_tokens.state, State::Warn);
+        assert_eq!(day.output_tokens.used, 7);
+        assert_eq!(day.output_tokens.state, State::Unconfigured);
+    }
 }

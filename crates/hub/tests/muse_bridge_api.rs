@@ -583,3 +583,54 @@ async fn bridge_unavailable_is_a_tool_error_with_guidance() {
     let status = call(&app, "muse_bridge_status", json!({})).await;
     assert_eq!(status["structuredContent"]["connected"], false);
 }
+
+fn tool_text(v: &Value) -> &str {
+    v["content"][0]["text"].as_str().unwrap()
+}
+
+#[tokio::test]
+async fn a_video_can_be_listed_and_cancelled() {
+    let app = start(Duration::from_millis(100)).await;
+    let v = call(&app, "muse_list_videos", json!({})).await;
+    assert!(tool_text(&v).contains("No muse.ai videos"), "{v}");
+
+    // The fake extension never answers, so the job stays open.
+    let _ws = extension(&app).await;
+    let v = call(&app, "muse_generate_video", json!({"prompt": "a cat"})).await;
+    let job = v["structuredContent"]["job_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let v = call(&app, "muse_bridge_status", json!({})).await;
+    assert!(tool_text(&v).contains("tab ready"), "{v}");
+
+    let v = call(&app, "muse_cancel_video", json!({"job_id": job})).await;
+    assert_eq!(v["isError"], false, "{v}");
+    let v = call(
+        &app,
+        "muse_get_video",
+        json!({"job_id": job, "wait_seconds": 5}),
+    )
+    .await;
+    assert_eq!(v["isError"], true);
+    assert!(tool_text(&v).contains("was cancelled"), "{v}");
+    let v = call(&app, "muse_list_videos", json!({"limit": 5})).await;
+    assert_eq!(tool_text(&v), format!("{job} · a cat · failed (cancelled)"));
+
+    let v = call(&app, "muse_cancel_video", json!({"job_id": "nope"})).await;
+    assert_eq!(v["isError"], true, "{v}");
+}
+
+#[tokio::test]
+async fn malformed_rpc_gets_a_json_rpc_error() {
+    let app = start(Duration::from_millis(50)).await;
+    let v: Value = mcp(&app, json!([])).await.json().await.unwrap();
+    assert_eq!(v["error"]["code"], -32600);
+    let no_name = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {}});
+    let v: Value = mcp(&app, no_name).await.json().await.unwrap();
+    assert_eq!(v["error"]["code"], -32602);
+    let unknown = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "muse_fly"}});
+    let v: Value = mcp(&app, unknown).await.json().await.unwrap();
+    assert_eq!(v["error"]["code"], -32602);
+}

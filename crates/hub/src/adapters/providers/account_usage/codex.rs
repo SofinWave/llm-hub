@@ -652,4 +652,90 @@ mod tests {
         assert_eq!(result, "second");
         assert_eq!(calls, 2);
     }
+
+    use serde_json::json;
+    use wiremock::matchers::{body_partial_json, header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    async fn fetch(server: &MockServer) -> Result<ProviderAccountUsage, ProxyError> {
+        let auth = AuthConfig::Bearer {
+            value: "tok".into(),
+        };
+        let adapter = CodexAccountUsage::new("codex".into(), Some(server.uri()), auth);
+        tokio::task::spawn_blocking(move || adapter.fetch_usage())
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    fn probe(reply: ResponseTemplate) -> Mock {
+        Mock::given(method("POST"))
+            .and(path("/responses"))
+            .and(header("authorization", "Bearer tok"))
+            .and(body_partial_json(json!({"stream": true, "store": false})))
+            .respond_with(reply)
+    }
+
+    #[tokio::test]
+    async fn a_rate_limited_probe_still_reports_its_windows() {
+        let server = MockServer::start().await;
+        let reply = ResponseTemplate::new(429)
+            .insert_header("x-codex-primary-used-percent", "100")
+            .insert_header("x-codex-primary-window-minutes", "300")
+            .insert_header("x-codex-secondary-used-percent", "40");
+        probe(reply).expect(1).mount(&server).await;
+        let usage = fetch(&server).await.unwrap();
+        let windows: Vec<_> = usage
+            .windows
+            .iter()
+            .map(|w| (w.label.as_str(), w.used_pct))
+            .collect();
+        assert_eq!(
+            windows,
+            [("5h limit", 100.0), ("Secondary usage limit", 40.0)]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_probe_is_retried_until_the_backend_recovers() {
+        let server = MockServer::start().await;
+        probe(ResponseTemplate::new(502))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        probe(ResponseTemplate::new(200).insert_header("x-codex-primary-used-percent", "3"))
+            .mount(&server)
+            .await;
+        assert_eq!(fetch(&server).await.unwrap().windows[0].used_pct, 3.0);
+    }
+
+    #[tokio::test]
+    async fn gives_up_after_three_failures() {
+        let server = MockServer::start().await;
+        probe(ResponseTemplate::new(401))
+            .expect(3)
+            .mount(&server)
+            .await;
+        let err = fetch(&server).await.unwrap_err();
+        assert!(err.to_string().contains("probe failed"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_reply_without_quota_headers_is_an_error_and_not_retried() {
+        let server = MockServer::start().await;
+        probe(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let err = fetch(&server).await.unwrap_err();
+        assert!(err.to_string().contains("did not include"), "{err}");
+    }
+
+    #[test]
+    fn long_windows_are_named() {
+        assert_eq!(limit_label(Some(1_440), false), "Daily limit");
+        assert_eq!(limit_label(Some(43_200), false), "Monthly limit");
+        assert_eq!(limit_label(Some(525_600), false), "Annual limit");
+        assert_eq!(limit_label(Some(17), false), "Usage limit");
+    }
 }

@@ -21,6 +21,23 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: false,
+    // Some tests fill in long forms; the default 5 s is short on a busy machine.
+    testTimeout: 20_000,
     setupFiles: ["./src/test/setup.ts"],
+    include: ["src/**/*.test.{ts,tsx}"],
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: [
+        // Stock shadcn components, never edited here.
+        "src/components/ui/**",
+        "src/api/schema.d.ts",
+        "src/test/**",
+        "src/**/*.test.{ts,tsx}",
+      ],
+      reporter: ["text-summary", "html"],
+      reportsDirectory: "node_modules/.tmp/coverage",
+      thresholds: { lines: 90, statements: 90, functions: 90, branches: 90 },
+    },
   },
 });

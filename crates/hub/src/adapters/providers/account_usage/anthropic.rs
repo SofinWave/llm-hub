@@ -37,6 +37,8 @@ const PROFILE_CACHE_TTL: Duration = Duration::from_secs(3600);
 pub struct AnthropicAccountUsage {
     provider_name: String,
     config: Arc<RwLock<Config>>,
+    usage_url: String,
+    profile_url: String,
     agent: ureq::Agent,
     cache: Mutex<Option<CacheEntry>>,
     /// Plan-tier cache. Separate from `cache` because it has a much longer
@@ -63,6 +65,8 @@ impl AnthropicAccountUsage {
         Self {
             provider_name,
             config,
+            usage_url: USAGE_URL.to_string(),
+            profile_url: PROFILE_URL.to_string(),
             agent,
             cache: Mutex::new(None),
             profile_cache: Mutex::new(None),
@@ -111,7 +115,7 @@ impl AnthropicAccountUsage {
     fn fetch_remote(&self, token: &str) -> Result<UsagePayload, ureq::Error> {
         let resp = self
             .agent
-            .get(USAGE_URL)
+            .get(&self.usage_url)
             .set("Authorization", &format!("Bearer {token}"))
             .set("anthropic-beta", BETA_HEADER)
             .set("User-Agent", USER_AGENT)
@@ -146,7 +150,7 @@ impl AnthropicAccountUsage {
     fn fetch_profile(&self, token: &str) -> Result<ProfilePayload, ureq::Error> {
         let resp = self
             .agent
-            .get(PROFILE_URL)
+            .get(&self.profile_url)
             .set("Authorization", &format!("Bearer {token}"))
             .set("User-Agent", USER_AGENT)
             .set("Accept", "application/json")
@@ -727,5 +731,126 @@ mod tests {
         };
         let adapter = AnthropicAccountUsage::new("anthropic".into(), Arc::new(RwLock::new(cfg)));
         assert!(adapter.fetch_usage().is_none());
+    }
+
+    use serde_json::json;
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn adapter(server: &MockServer, auth: AuthConfig) -> Arc<AnthropicAccountUsage> {
+        let config = Config {
+            port: 0,
+            credentials: vec![crate::config::CredentialConfig {
+                name: "claude".into(),
+                kind: crate::config::ProviderKind::Anthropic,
+                auth,
+                anthropic_base_url: None,
+                openai_base_url: None,
+                thinking_mode: crate::config::ThinkingMode::SplitOnly,
+                format_mode: crate::config::FormatMode::Both,
+                max_concurrent: None,
+                sanitize_empty_tools: false,
+                mode: crate::config::ProviderMode::Enabled,
+            }],
+            affinity: Default::default(),
+            quota: vec![],
+            models: vec![],
+            router: Default::default(),
+        };
+        let mut a = AnthropicAccountUsage::new("claude".into(), Arc::new(RwLock::new(config)));
+        a.usage_url = format!("{}/usage", server.uri());
+        a.profile_url = format!("{}/profile", server.uri());
+        Arc::new(a)
+    }
+
+    fn oauth() -> AuthConfig {
+        AuthConfig::AnthropicOAuth {
+            access_token: "at".into(),
+            refresh_token: "rt".into(),
+            expires_at_ms: 0,
+        }
+    }
+
+    async fn fetch(
+        a: &Arc<AnthropicAccountUsage>,
+    ) -> Option<Result<ProviderAccountUsage, ProxyError>> {
+        let a = a.clone();
+        tokio::task::spawn_blocking(move || a.fetch_usage())
+            .await
+            .unwrap()
+    }
+
+    async fn serve(server: &MockServer, route: &str, reply: ResponseTemplate) {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .and(header("authorization", "Bearer at"))
+            .respond_with(reply)
+            .mount(server)
+            .await;
+    }
+
+    fn usage_ok() -> ResponseTemplate {
+        ResponseTemplate::new(200)
+            .set_body_json(json!({"five_hour": {"utilization": 6.0, "resets_at": null}}))
+    }
+
+    /// Makes the cached reply older than its TTL.
+    fn expire(a: &AnthropicAccountUsage) {
+        let mut cache = a.cache.lock().unwrap();
+        cache.as_mut().unwrap().fetched_at = Instant::now()
+            .checked_sub(CACHE_TTL + Duration::from_secs(1))
+            .expect("this machine has been up longer than the TTL");
+    }
+
+    #[tokio::test]
+    async fn usage_and_plan_are_fetched_once_then_served_from_the_cache() {
+        let server = MockServer::start().await;
+        serve(&server, "/usage", usage_ok()).await;
+        serve(
+            &server,
+            "/profile",
+            ResponseTemplate::new(200).set_body_json(json!({
+                "organization": {"rate_limit_tier": "default_claude_max_20x"}
+            })),
+        )
+        .await;
+        let a = adapter(&server, oauth());
+
+        let first = fetch(&a).await.unwrap().unwrap();
+        assert_eq!(first.windows[0].used_pct, 6.0);
+        assert_eq!(first.plan.as_deref(), Some("Max (20x)"));
+        let second = fetch(&a).await.unwrap().unwrap();
+        assert_eq!(second.plan.as_deref(), Some("Max (20x)"));
+        assert_eq!(server.received_requests().await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_429_serves_the_expired_cache_but_other_errors_do_not() {
+        let server = MockServer::start().await;
+        serve(&server, "/usage", usage_ok()).await;
+        let a = adapter(&server, oauth());
+        // The profile answers 404: no plan, but the usage still shows.
+        assert_eq!(fetch(&a).await.unwrap().unwrap().plan, None);
+
+        expire(&a);
+        server.reset().await;
+        serve(&server, "/usage", ResponseTemplate::new(429)).await;
+        let stale = fetch(&a).await.unwrap().unwrap();
+        assert_eq!(stale.windows[0].used_pct, 6.0);
+
+        for (status, expected) in [(401, "re-authenticate"), (500, "500")] {
+            server.reset().await;
+            serve(&server, "/usage", ResponseTemplate::new(status)).await;
+            let err = fetch(&a).await.unwrap().unwrap_err();
+            assert!(err.to_string().contains(expected), "{err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_api_key_credential_has_no_usage_and_sends_nothing() {
+        let server = MockServer::start().await;
+        let a = adapter(&server, AuthConfig::ApiKey { value: "k".into() });
+        assert!(fetch(&a).await.is_none());
+        assert!(server.received_requests().await.unwrap().is_empty());
     }
 }

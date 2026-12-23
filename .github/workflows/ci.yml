@@ -35,7 +35,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
       - uses: Swatinem/rust-cache@v2
       - name: Format
         run: cargo fmt --all --check
@@ -43,12 +46,12 @@ jobs:
         run: cargo clippy --workspace --all-targets --features hub/pg-tests -- -D warnings
       - name: Tests (offline sqlx cache, no database)
         run: cargo test --workspace
-      - name: Postgres adapter tests
+      - name: All tests with Postgres, at least 90% line coverage
         # Compiles from the committed .sqlx cache; #[sqlx::test] reads
         # DATABASE_URL at run time and migrates its own databases.
         env:
           DATABASE_URL: postgres://llm_hub:llm_hub@127.0.0.1:5432/llm_hub
-        run: cargo test -p hub --features pg-tests
+        run: cargo coverage --fail-under-lines 90
 
   web:
     runs-on: ubuntu-24.04
@@ -63,7 +66,36 @@ jobs:
       - run: bun run typecheck
       - run: bun run build:collector
       - run: bun run lint
-      - run: bun run test
+      - run: bun run test --coverage
+
+  e2e:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: llm_hub
+          POSTGRES_PASSWORD: llm_hub
+          POSTGRES_DB: llm_hub
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U llm_hub"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: oven-sh/setup-bun@v2
+      - working-directory: apps/web
+        run: |
+          bun install --frozen-lockfile
+          bun x playwright install --with-deps chromium-headless-shell
+      - name: Web UI in a browser against a real hub
+        env:
+          DATABASE_URL: postgres://llm_hub:llm_hub@127.0.0.1:5432/llm_hub
+        run: cargo test -p hub --features pg-tests --test e2e_binary -- --ignored --nocapture
 
   shell:
     runs-on: ubuntu-24.04

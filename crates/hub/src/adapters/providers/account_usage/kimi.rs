@@ -483,4 +483,116 @@ mod tests {
         assert_eq!(w.label, "Balance");
         assert_eq!(w.sub_items[0].label, "available: 49.58");
     }
+
+    // --- over HTTP ----------------------------------------------------------
+
+    use serde_json::json;
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    async fn serve(server: &MockServer, route: &str, reply: ResponseTemplate) {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .and(header("authorization", "Bearer kimi-key"))
+            .and(header("user-agent", "KimiCLI/1.6"))
+            .respond_with(reply)
+            .mount(server)
+            .await;
+    }
+
+    async fn fetch(base: String) -> Option<Result<ProviderAccountUsage, ProxyError>> {
+        let adapter = KimiAccountUsage::new("kimi".into(), "kimi-key".into(), Some(base), None);
+        tokio::task::spawn_blocking(move || adapter.fetch_usage())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn coding_plan_falls_back_to_the_singular_usage_route() {
+        let server = MockServer::start().await;
+        let reply = ResponseTemplate::new(200).set_body_json(json!({
+            "usage": {"limit": "100", "remaining": "75"},
+            "limits": [{"window": {"duration": 90, "timeUnit": "TIME_UNIT_MINUTE"},
+                        "detail": {"limit": "10", "used": "1"}}]
+        }));
+        serve(&server, "/coding/v1/usage", reply).await;
+        let usage = fetch(format!("{}/coding", server.uri()))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(usage.provider, "kimi");
+        // 100 minus the 75 remaining.
+        assert_eq!(usage.windows[0].used, Some(25));
+        assert_eq!(usage.windows[1].used_pct, 10.0);
+    }
+
+    #[tokio::test]
+    async fn coding_plan_without_either_route_shows_nothing() {
+        let server = MockServer::start().await;
+        assert!(fetch(format!("{}/coding", server.uri())).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn coding_plan_errors_are_reported() {
+        for (reply, expected) in [
+            (ResponseTemplate::new(500), "500"),
+            (
+                ResponseTemplate::new(200).set_body_string("x"),
+                "usages decode",
+            ),
+        ] {
+            let server = MockServer::start().await;
+            serve(&server, "/coding/v1/usages", reply).await;
+            let err = fetch(format!("{}/coding", server.uri()))
+                .await
+                .unwrap()
+                .unwrap_err();
+            assert!(err.to_string().contains(expected), "{err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn open_platform_reads_the_balance() {
+        let route = "/v1/users/me/balance";
+        let server = MockServer::start().await;
+        let base = format!("{}/anthropic", server.uri());
+        assert!(fetch(base.clone()).await.is_none(), "404 shows nothing");
+
+        let reply = ResponseTemplate::new(200).set_body_json(json!({
+            "data": {"available_balance": 49.5, "voucher_balance": 46.5, "cash_balance": 3.0}
+        }));
+        serve(&server, route, reply).await;
+        let usage = fetch(base.clone()).await.unwrap().unwrap();
+        assert_eq!(usage.windows.len(), 1);
+        assert!(usage.windows[0].is_balance_info);
+
+        for (reply, expected) in [
+            (ResponseTemplate::new(401), "401"),
+            (
+                ResponseTemplate::new(200).set_body_string("x"),
+                "balance decode",
+            ),
+        ] {
+            server.reset().await;
+            serve(&server, route, reply).await;
+            let err = fetch(base.clone()).await.unwrap().unwrap_err();
+            assert!(err.to_string().contains(expected), "{err}");
+        }
+    }
+
+    #[test]
+    fn window_labels_follow_the_unit() {
+        let label = |duration, unit: Option<&str>| {
+            window_label(Some(&Window {
+                duration,
+                time_unit: unit.map(String::from),
+            }))
+        };
+        assert_eq!(label(Some(90), Some("TIME_UNIT_MINUTE")), "90m");
+        assert_eq!(label(Some(5), Some("TIME_UNIT_HOUR")), "5h");
+        assert_eq!(label(Some(7), Some("TIME_UNIT_DAY")), "7d");
+        assert_eq!(label(Some(3), None), "3");
+        assert_eq!(label(None, None), "Window");
+        assert_eq!(window_label(None), "Window");
+    }
 }

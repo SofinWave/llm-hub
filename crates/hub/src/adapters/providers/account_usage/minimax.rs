@@ -508,4 +508,97 @@ mod tests {
         assert_eq!(w.used, Some(900));
         assert_eq!(w.limit, Some(15000));
     }
+
+    use serde_json::json;
+    use wiremock::matchers::{header, method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    async fn fetch(server: &MockServer) -> Result<ProviderAccountUsage, ProxyError> {
+        let mut adapter = MinimaxAccountUsage::new("mm".into(), "mm-key".into(), None);
+        adapter.usage_host = server.uri();
+        tokio::task::spawn_blocking(move || adapter.fetch_usage())
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    async fn serve_quota(server: &MockServer, reply: ResponseTemplate) {
+        Mock::given(method("GET"))
+            .and(path("/v1/token_plan/remains"))
+            .and(header("authorization", "Bearer mm-key"))
+            .respond_with(reply)
+            .mount(server)
+            .await;
+    }
+
+    #[tokio::test]
+    async fn shows_the_plan_and_a_weekly_quota_for_the_first_model_only() {
+        let server = MockServer::start().await;
+        serve_quota(
+            &server,
+            ResponseTemplate::new(200).set_body_json(json!({"model_remains": [
+                {"model_name": "general", "current_interval_total_count": 200,
+                 "current_interval_usage_count": 50, "current_weekly_total_count": 1000,
+                 "current_weekly_usage_count": 100},
+                {"model_name": "video", "current_interval_remaining_percent": 30.0}
+            ]})),
+        )
+        .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/v1/api/openplatform/charge/combo/cycle_audio_resource_package",
+            ))
+            .and(query_param("biz_line", "2"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"current_subscribe": {"plan_name": "Max"}})),
+            )
+            .mount(&server)
+            .await;
+
+        let usage = fetch(&server).await.unwrap();
+        assert_eq!(usage.plan.as_deref(), Some("Max"));
+        let windows: Vec<_> = usage
+            .windows
+            .iter()
+            .map(|w| (w.label.as_str(), w.used_pct))
+            .collect();
+        assert_eq!(
+            windows,
+            [
+                ("general (5h)", 25.0),
+                ("general (weekly)", 10.0),
+                ("video (5h)", 70.0)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_missing_plan_is_fine_but_a_bad_quota_reply_is_an_error() {
+        let server = MockServer::start().await;
+        let empty = ResponseTemplate::new(200).set_body_json(json!({"model_remains": []}));
+        serve_quota(&server, empty).await;
+        let usage = fetch(&server).await.unwrap();
+        assert_eq!(usage.plan, None);
+        assert!(usage.windows.is_empty());
+
+        for (reply, expected) in [
+            (
+                ResponseTemplate::new(200).set_body_string("oops"),
+                "Token Plan decode",
+            ),
+            (ResponseTemplate::new(403), "403"),
+        ] {
+            server.reset().await;
+            serve_quota(&server, reply).await;
+            let err = fetch(&server).await.unwrap_err();
+            assert!(err.to_string().contains(expected), "{err}");
+        }
+    }
+
+    #[test]
+    fn no_key_means_no_usage() {
+        let adapter = MinimaxAccountUsage::new("mm".into(), String::new(), None);
+        assert!(adapter.fetch_usage().is_none());
+    }
 }

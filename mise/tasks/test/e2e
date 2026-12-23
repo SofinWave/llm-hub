@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+#MISE description="Start the dev Postgres and drive the web UI in a browser against a real hub (Playwright)"
+#MISE alias="te2e"
+
+set -euo pipefail
+
+ROOT_TASKS="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=_lib.sh
+. "$ROOT_TASKS/_lib.sh"
+
+cd "$PROJECT_ROOT"
+export_docker_env
+
+COMPOSE_FILE="$(compose_files)"
+export COMPOSE_FILE
+docker compose up -d --wait postgres
+
+(cd apps/web && bun install --frozen-lockfile && bun x playwright install chromium-headless-shell)
+
+DATABASE_URL="$DEV_DATABASE_URL" \
+  cargo test -p hub --features pg-tests --test e2e_binary -- --ignored --nocapture "$@"
