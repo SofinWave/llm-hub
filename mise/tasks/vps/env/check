@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="On the VPS: compare shared/env with this release's .env.example files (or Infisical prod with --remote): [--remote] [--app <name>]"
+set -euo pipefail
+ROOT="${MISE_PROJECT_ROOT:-$PWD}"
+export ENV_ROOT="${ENV_ROOT:-$ROOT}"
+case " $* " in *" --remote "*) exec "$ROOT/tools/env/check" prod "$@" ;; esac
+exec "$ROOT/tools/env/check" prod --pulled "$@"

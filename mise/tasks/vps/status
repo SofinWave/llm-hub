@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+#MISE description="On the VPS: release, container status, health through the gateway and through the edge"
+set -euo pipefail
+
+ROOT="${MISE_PROJECT_ROOT:-$PWD}"
+# shellcheck source=tools/deploy/vps.sh
+. "$ROOT/tools/deploy/vps.sh"
+
+echo "current:  $(deploy_current_version)"
+echo "previous: $(deploy_previous 2>/dev/null || echo '—')"
+echo
+deploy_compose ps
+deploy_hosts
+rc=0
+# 1. The gateway, from inside its container (it publishes no port): Caddy →
+#    hub, not the hub alone.
+if deploy_compose exec -T caddy wget -qO- http://127.0.0.1/healthz >/dev/null 2>&1; then
+  echo " → Gateway: OK"
+else
+  echo " → Gateway: NOT REACHABLE"
+  rc=1
+fi
+# 2. The edge, over real HTTPS but resolved to this machine: the whole public
+#    path except DNS.
+if curl -sf -o /dev/null --max-time 10 --resolve "$HUB_HOST:443:127.0.0.1" "https://$HUB_HOST/healthz"; then
+  echo " → Edge (https://$HUB_HOST): OK"
+else
+  echo " → Edge (https://$HUB_HOST): NOT REACHABLE — edge down, site file missing or no certificate yet (logs: cd $(deploy_edge_home) && docker compose logs caddy)"
+  rc=1
+fi
+exit "$rc"

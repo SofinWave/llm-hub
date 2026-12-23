@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+#MISE description="On the VPS: switch current back (arg: version, default the previous release) and restart"
+set -euo pipefail
+
+ROOT="${MISE_PROJECT_ROOT:-$PWD}"
+# shellcheck source=tools/deploy/vps.sh
+. "$ROOT/tools/deploy/vps.sh"
+
+if [ $# -gt 0 ]; then
+  TARGET="$1"
+else
+  TARGET="$(deploy_previous)"
+fi
+
+echo "rollback: $(deploy_current_version 2>/dev/null || echo '—') → $TARGET"
+echo "  Only the images, compose file and edge site go back to $TARGET."
+echo "  Env stays the current Infisical prod values; the database stays as it is."
+
+deploy_switch "$TARGET"
+if ! deploy_compose up -d --remove-orphans; then
+  echo "rollback: $TARGET did not start — see: mise run vps:logs -- proxy" >&2
+  echo "  If it says a migration \"was previously applied but is missing\", the newer" >&2
+  echo "  release changed the database. Go back to the dump taken before that deploy:" >&2
+  echo "    mise run vps:db:backup:status    then    mise run vps:db:restore -- <dump>" >&2
+  exit 1
+fi
+deploy_edge_install "$(deploy_home)/releases/$TARGET"
+echo "rollback: done — running $TARGET"

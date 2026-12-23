@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+#MISE description="On the VPS: replace the database with a dump from shared/backups/db (arg: its file name); asks first and dumps the current data"
+#MISE raw=true
+set -euo pipefail
+
+ROOT="${MISE_PROJECT_ROOT:-$PWD}"
+# shellcheck source=tools/deploy/vps.sh
+. "$ROOT/tools/deploy/vps.sh"
+
+if [ $# -ne 1 ] || [ -z "$1" ]; then
+  echo "usage: mise run vps:db:restore -- <dump>   (names: mise run vps:db:backup:status)" >&2
+  exit 2
+fi
+DUMP="$(basename "$1")"
+[ -f "$(deploy_home)/shared/backups/db/$DUMP" ] || { echo "restore: no $DUMP in $(deploy_home)/shared/backups/db" >&2; exit 1; }
+
+echo "This stops the hub and replaces ALL its data with $DUMP."
+read -r -p "Type 'restore' to go on: " answer
+[ "$answer" = restore ] || { echo "restore: nothing changed"; exit 1; }
+
+deploy_compose stop caddy proxy
+deploy_backup
+# The whole restore is one transaction: if it fails, the data is as it was.
+# The schema is dropped first, so tables a newer release added go too.
+# shellcheck disable=SC2016 # expanded by the container's shell
+deploy_compose run --rm -T --entrypoint bash backup -euc '
+  sql="$(mktemp)"
+  echo "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" > "$sql"
+  pg_restore --no-owner -f - "/backups/$1" >> "$sql"
+  psql -q -v ON_ERROR_STOP=1 --single-transaction -f "$sql" >/dev/null
+' restore "$DUMP"
+echo "restore: $DUMP is in place"
+deploy_compose up -d

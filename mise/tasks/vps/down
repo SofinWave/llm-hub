@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#MISE description="On the VPS: stop every service of the current release (the edge site file stays; the edge answers 502 until vps:up)"
+set -euo pipefail
+
+ROOT="${MISE_PROJECT_ROOT:-$PWD}"
+# shellcheck source=tools/deploy/vps.sh
+. "$ROOT/tools/deploy/vps.sh"
+
+deploy_compose down

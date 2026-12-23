@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+#MISE description="On the VPS: start the current release (pulls env first; SKIP_ENV_PULL=1 to skip) and reinstall its edge site"
+set -euo pipefail
+
+ROOT="${MISE_PROJECT_ROOT:-$PWD}"
+# shellcheck source=tools/deploy/vps.sh
+. "$ROOT/tools/deploy/vps.sh"
+ENV_OUT_ROOT="$(deploy_env_dir)"
+export ENV_OUT_ROOT
+CURRENT="$(readlink -f "$(deploy_home)/current")"
+
+if [ "${SKIP_ENV_PULL:-0}" != "1" ]; then
+  ENV_ROOT="$CURRENT" "$ROOT/tools/env/pull" prod
+fi
+ENV_ROOT="$CURRENT" "$ROOT/tools/env/check" prod --pulled
+"$ROOT/tools/env/vps-values" "$ENV_OUT_ROOT"
+deploy_compose up -d --remove-orphans
+deploy_edge_install "$CURRENT"

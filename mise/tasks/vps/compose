@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="On the VPS: docker compose on the current release, with its env (e.g. -- ps, -- restart proxy)"
+#MISE raw=true
+set -euo pipefail
+
+ROOT="${MISE_PROJECT_ROOT:-$PWD}"
+# shellcheck source=tools/deploy/vps.sh
+. "$ROOT/tools/deploy/vps.sh"
+
+deploy_compose "$@"

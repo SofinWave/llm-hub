@@ -5,3 +5,5 @@ apps/web/dist/
 .superpowers/
 .git/
 .env
+**/.env.*
+!**/.env.example

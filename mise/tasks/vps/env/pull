@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="On the VPS: pull Infisical env 'prod' into shared/env (ENV_OUT_ROOT), checked against this release's .env.example files: [--app <name>] [--dry-run]"
+set -euo pipefail
+# No git here: the deploy kit has no .git, so the root is mise's, not git's.
+ROOT="${MISE_PROJECT_ROOT:-$PWD}"
+export ENV_ROOT="${ENV_ROOT:-$ROOT}"
+exec "$ROOT/tools/env/pull" prod "$@"

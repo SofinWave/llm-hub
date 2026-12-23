@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#MISE description="On the VPS: dump the database now into shared/backups/db (the backup service also does it once a day)"
+set -euo pipefail
+
+ROOT="${MISE_PROJECT_ROOT:-$PWD}"
+# shellcheck source=tools/deploy/vps.sh
+. "$ROOT/tools/deploy/vps.sh"
+
+deploy_backup

@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Compares each app's .env.example keys with apps/<app>/.env.<env> (default),
+# Infisical (--remote) or the apps/<app>/.env pull wrote under ENV_OUT_ROOT
+# (--pulled): tools/env/check <env> [--remote | --pulled] [--app <name>]
+# Run through `mise run <env>:env:check`. Reports missing/extra keys and,
+# remotely, @shared keys that are not references to /shared. Exits 1 on any
+# problem. Never prints values.
+set -euo pipefail
+# shellcheck source=tools/env/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+require_infisical_config
+
+env="${1:-}"
+require_env "$env"
+shift
+usage="usage: mise run $env:env:check [--remote | --pulled] [--app <name>]"
+remote=0 pulled=0 only=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --remote)
+      remote=1
+      shift
+      ;;
+    --pulled)
+      pulled=1
+      shift
+      ;;
+    --app)
+      [ $# -ge 2 ] || die "$usage"
+      only="$2"
+      shift 2
+      ;;
+    *) die "unknown argument '$1'; $usage" ;;
+  esac
+done
+if [ "$remote" = 1 ]; then require_infisical_cli; fi
+
+apps="$(list_apps)"
+[ -n "$apps" ] || die "no apps/*/.env.example found"
+if [ -n "$only" ] && ! grep -qxF -- "$only" <<<"$apps"; then
+  die "unknown app '$only' (apps: $(join_lines "$apps"))"
+fi
+
+problems=0
+clean=1
+
+report() { # <label> <keys, one per line>
+  [ -n "$2" ] || return 0
+  echo "  $1: $(join_lines "$2")"
+  problems=$((problems + $(grep -c . <<<"$2")))
+  clean=0
+}
+
+if [ "$remote" = 1 ]; then
+  shared_have="$(remote_object "$env" /shared)"
+fi
+
+while IFS= read -r -u 3 app; do
+  if [ -n "$only" ] && [ "$app" != "$only" ]; then continue; fi
+  rel="$(env_file "$env" "$app")" base="$ENV_ROOT"
+  # --pulled: the apps/<app>/.env pull wrote (shared/env on the VPS).
+  if [ "$pulled" = 1 ]; then rel="apps/$app/.env" base="$ENV_OUT_ROOT"; fi
+  if [ "$remote" = 1 ]; then echo "$env:/apps/$app"; else echo "$rel"; fi
+  clean=1
+  want="$(example_keys "$app" | cut -f1 | sorted)"
+  if [ "$remote" = 1 ]; then
+    have_obj="$(remote_object "$env" "/apps/$app")"
+    have="$(jq -r 'keys[]' <<<"$have_obj" | sorted)"
+  elif [ -f "$base/$rel" ]; then
+    have="$(dotenv_keys "$base/$rel" | sorted)"
+  else
+    have=""
+  fi
+  report missing "$(minus "$want" "$have")"
+  report extra "$(minus "$have" "$want")"
+  if [ "$remote" = 1 ]; then
+    bad_ref="" shared_missing=""
+    for key in $(example_keys "$app" | awk -F'\t' '$2 == "shared" { print $1 }'); do
+      if K="$key" jq -e 'has(env.K)' <<<"$have_obj" >/dev/null \
+        && ! K="$key" R="$(shared_ref "$env" "$key")" jq -e '.[env.K] == env.R' <<<"$have_obj" >/dev/null; then
+        bad_ref+="$key"$'\n'
+      fi
+      if ! K="$key" jq -e 'has(env.K)' <<<"$shared_have" >/dev/null; then
+        shared_missing+="$key"$'\n'
+      fi
+    done
+    report "not a shared ref" "$bad_ref"
+    report "shared missing" "$shared_missing"
+  fi
+  if [ "$clean" = 1 ]; then echo "  ok"; fi
+done 3< <(list_apps)
+
+markers="$(shared_marker_problems)"
+if [ -n "$markers" ]; then
+  echo "shared markers"
+  # shellcheck disable=SC2001 # indenting every line of a multi-line string
+  sed 's/^/  /' <<<"$markers"
+  problems=$((problems + $(grep -c . <<<"$markers")))
+fi
+
+if [ "$problems" = 0 ]; then
+  echo "✔ env matches .env.example"
+  exit 0
+fi
+echo "✖ $problems problems"
+exit 1
