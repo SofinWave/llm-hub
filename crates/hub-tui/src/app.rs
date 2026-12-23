@@ -243,7 +243,7 @@ pub enum Modal {
     QuotaForm(QuotaFormModal),
 }
 
-/// Action exposed as a clickable button on the Credentials section toolbar.
+/// Action exposed as a clickable button on a config section toolbar.
 /// Mirrors the existing keyboard shortcuts so mouse and keyboard stay in sync.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderAction {
@@ -272,6 +272,12 @@ pub const PROVIDER_TOOLBAR: &[ProviderAction] = &[
     ProviderAction::Delete,
     ProviderAction::Test,
     ProviderAction::Refresh,
+];
+
+pub const QUOTA_TOOLBAR: &[ProviderAction] = &[
+    ProviderAction::Add,
+    ProviderAction::Edit,
+    ProviderAction::Delete,
 ];
 
 /// Joiner between toolbar buttons, used by the renderer and the hit test.
@@ -895,6 +901,9 @@ pub struct AppState {
     pub credentials_selected: usize,
     pub models_selected: usize,
     pub quota_selected: usize,
+    /// First row drawn in the config table. Drawing moves it as far as needed
+    /// to keep the selection visible, see `ui::config_first_row`.
+    pub config_scroll: usize,
     pub requests: RequestsPaneState,
     pub usage: UsagePaneState,
     pub account: AccountPaneState,
@@ -903,6 +912,8 @@ pub struct AppState {
     pub account_rx:
         Option<std::sync::mpsc::Receiver<Result<hub_api::AccountUsageResponse, String>>>,
     pub flash: Option<String>,
+    /// The message reports a failure.
+    pub flash_failed: bool,
     pub should_quit: bool,
 }
 
@@ -921,11 +932,13 @@ impl AppState {
             credentials_selected: 0,
             models_selected: 0,
             quota_selected: 0,
+            config_scroll: 0,
             requests: RequestsPaneState::default(),
             usage: UsagePaneState::default(),
             account: AccountPaneState::default(),
             account_rx: None,
             flash: None,
+            flash_failed: false,
             should_quit: false,
         }
     }
@@ -975,6 +988,34 @@ impl AppState {
 
     pub fn flash(&mut self, msg: impl Into<String>) {
         self.flash = Some(msg.into());
+        self.flash_failed = false;
+    }
+
+    pub fn flash_error(&mut self, msg: impl Into<String>) {
+        self.flash = Some(msg.into());
+        self.flash_failed = true;
+    }
+
+    /// The selected row and the number of rows of the open config section.
+    pub fn config_rows(&self) -> (usize, usize) {
+        let Some(Ok(cfg)) = &self.config else {
+            return (0, 0);
+        };
+        match self.config_section {
+            ConfigSection::Credentials => (self.credentials_selected, cfg.credentials.len()),
+            ConfigSection::Models => (self.models_selected, cfg.models.len()),
+            ConfigSection::Quotas => (self.quota_selected, cfg.quota.len()),
+            ConfigSection::Settings => (0, 0),
+        }
+    }
+
+    pub fn select_config_row(&mut self, row: usize) {
+        match self.config_section {
+            ConfigSection::Credentials => self.credentials_selected = row,
+            ConfigSection::Models => self.models_selected = row,
+            ConfigSection::Quotas => self.quota_selected = row,
+            ConfigSection::Settings => {}
+        }
     }
 
     pub fn selected_credential(&self) -> Option<&CredentialPayload> {

@@ -13,8 +13,8 @@ mod views;
 use crate::app::{
     ALL_VIEWS, AppMode, AppState, AuthInputKind, ConfigSection, DeleteConfirmModal, FormField,
     FormMode, FormState, FormatModeInput, LoginField, LoginForm, Modal, PROVIDER_TOOLBAR,
-    PROVIDER_TOOLBAR_GAP, ProviderAction, ProviderFormModal, ProviderKind, QuotaField,
-    QuotaFormModal, RangePreset, TestProviderModal, TestState, View,
+    PROVIDER_TOOLBAR_GAP, ProviderAction, ProviderFormModal, ProviderKind, QUOTA_TOOLBAR,
+    QuotaField, QuotaFormModal, RangePreset, TestProviderModal, TestState, View,
 };
 use crate::client::{AdminClient, ClientError};
 use chrono::{Datelike, Local, TimeZone};
@@ -49,7 +49,7 @@ fn decide_startup_flow(proxy_available: bool) -> StartupFlow {
 }
 
 fn proxy_required_message() -> String {
-    "Proxy is not running. Config is stored in the SQLite database managed by the proxy daemon. Start `llm-hub` first, then reopen the TUI to configure credentials.".into()
+    "Proxy is not running. Config is stored in the database managed by the proxy daemon. Start `llm-hub` first, then reopen the TUI to configure credentials.".into()
 }
 
 fn main() -> std::io::Result<()> {
@@ -161,7 +161,7 @@ fn submit_login(client: &AdminClient, state: &mut AppState) {
             state.set_view(View::Status);
             refresh_all(client, state);
             if let Err(e) = session::save(&state.session_path, &saved) {
-                state.flash(format!("signed in; could not save the session: {e}"));
+                state.flash_error(format!("signed in; could not save the session: {e}"));
             }
         }
         Err(e) => {
@@ -234,6 +234,7 @@ fn handle_key(k: KeyEvent, client: &AdminClient, state: &mut AppState, term_area
         return;
     }
     state.flash = None;
+    pin_config_scroll(term_area, state);
 
     // Always-available keys (quit + help + tab switching).
     match k.code {
@@ -569,15 +570,19 @@ fn table_row_hit(x: u16, y: u16, table: Rect, row_count: usize) -> Option<usize>
     (row < row_count).then_some(row)
 }
 
-/// Hit-test the Credentials toolbar drawn in `toolbar`, buttons joined by
-/// `PROVIDER_TOOLBAR_GAP`.
-fn provider_toolbar_hit(x: u16, y: u16, toolbar: Rect) -> Option<ProviderAction> {
+/// Hit-test `buttons` drawn in `toolbar`, joined by `PROVIDER_TOOLBAR_GAP`.
+fn toolbar_hit(
+    x: u16,
+    y: u16,
+    toolbar: Rect,
+    buttons: &[ProviderAction],
+) -> Option<ProviderAction> {
     if !pos_in_rect(x, y, toolbar) {
         return None;
     }
     let gap = PROVIDER_TOOLBAR_GAP.chars().count() as u16;
     let mut col = toolbar.x;
-    for (i, action) in PROVIDER_TOOLBAR.iter().enumerate() {
+    for (i, action) in buttons.iter().enumerate() {
         if i > 0 {
             col += gap;
         }
@@ -608,9 +613,15 @@ fn open_url(url: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-fn dispatch_provider_action(action: ProviderAction, client: &AdminClient, state: &mut AppState) {
-    state.flash = None;
+/// Run a toolbar button of the open config section, as its key would.
+fn dispatch_toolbar_action(action: ProviderAction, client: &AdminClient, state: &mut AppState) {
+    let quotas = state.config_section == ConfigSection::Quotas;
     match action {
+        ProviderAction::Add if quotas => {
+            state.modal = Modal::QuotaForm(QuotaFormModal::new_for_add());
+        }
+        ProviderAction::Edit if quotas => open_quota_edit_modal(state),
+        ProviderAction::Delete if quotas => delete_quota_rule(client, state),
         ProviderAction::Add => open_add_modal(state),
         ProviderAction::Edit => open_edit_modal(state),
         ProviderAction::Delete => open_delete_modal(state),
@@ -658,6 +669,57 @@ fn requests_visible_height(term_area: Rect, _state: &AppState) -> usize {
     visible.max(1)
 }
 
+/// A left click below the config section tabs.
+fn click_config_section(
+    m: MouseEvent,
+    body_area: Rect,
+    client: &AdminClient,
+    state: &mut AppState,
+) {
+    // Until the config is loaded, a message is drawn instead of the section.
+    let Some(Ok(cfg)) = &state.config else {
+        return;
+    };
+    let section = state.config_section;
+    let content = ui::config_content_area(body_area);
+
+    let buttons = match section {
+        ConfigSection::Credentials => PROVIDER_TOOLBAR,
+        ConfigSection::Quotas => QUOTA_TOOLBAR,
+        ConfigSection::Models | ConfigSection::Settings => &[],
+    };
+    let toolbar = ui::config_toolbar_area(section, content);
+    let button = toolbar_hit(m.column, m.row, toolbar, buttons);
+    let toggle = section == ConfigSection::Settings
+        && pos_in_rect(m.column, m.row, ui::settings_toggle_area(content, cfg));
+    if button.is_some() || toggle {
+        if state.mode == AppMode::ProxyRequired {
+            state.set_config(Err(proxy_required_message()));
+        } else if let Some(action) = button {
+            dispatch_toolbar_action(action, client, state);
+        } else {
+            toggle_affinity(client, state);
+        }
+        return;
+    }
+
+    let (_, rows) = state.config_rows();
+    let table = ui::config_table_area(section, content, rows);
+    let first = ui::config_first_row(state, table);
+    if let Some(row) = table_row_hit(m.column, m.row, table, rows.saturating_sub(first)) {
+        state.select_config_row(first + row);
+    }
+}
+
+/// Fix the config table where it is drawn now, so that moving the selection
+/// scrolls it only when the selection would leave the page.
+fn pin_config_scroll(term_area: Rect, state: &mut AppState) {
+    let content = ui::config_content_area(main_layout(term_area)[1]);
+    let (_, rows) = state.config_rows();
+    let table = ui::config_table_area(state.config_section, content, rows);
+    state.config_scroll = ui::config_first_row(state, table);
+}
+
 fn handle_mouse(m: MouseEvent, term_area: Rect, client: &AdminClient, state: &mut AppState) {
     // Modals are otherwise keyboard-driven; swallow mouse so a stray scroll
     // doesn't mutate the underlying view while the user is editing a form.
@@ -678,13 +740,14 @@ fn handle_mouse(m: MouseEvent, term_area: Rect, client: &AdminClient, state: &mu
             if let Some(url) = url {
                 match open_url(&url) {
                     Ok(()) => state.flash("re-opening authorization URL…"),
-                    Err(e) => state.flash(format!("could not open browser: {e}")),
+                    Err(e) => state.flash_error(format!("could not open browser: {e}")),
                 }
             }
         }
         return;
     }
 
+    pin_config_scroll(term_area, state);
     let chunks = main_layout(term_area);
     let tabs_area = chunks[0];
     let body_area = chunks[1];
@@ -759,29 +822,7 @@ fn handle_mouse(m: MouseEvent, term_area: Rect, client: &AdminClient, state: &mu
                         state.config_section = section;
                         return;
                     }
-                    // Only the Credentials section has clickable content, and
-                    // only once the config is loaded.
-                    let Some(Ok(cfg)) = &state.config else {
-                        return;
-                    };
-                    if state.config_section != ConfigSection::Credentials {
-                        return;
-                    }
-                    let content = ui::config_content_area(body_area);
-                    let rows = cfg.credentials.len();
-                    let toolbar = ui::credentials_toolbar_area(content);
-                    if let Some(action) = provider_toolbar_hit(m.column, m.row, toolbar) {
-                        if state.mode == AppMode::ProxyRequired {
-                            state.set_config(Err(proxy_required_message()));
-                        } else {
-                            dispatch_provider_action(action, client, state);
-                        }
-                        return;
-                    }
-                    let table = ui::credentials_table_area(content, rows);
-                    if let Some(idx) = table_row_hit(m.column, m.row, table, rows) {
-                        state.credentials_selected = idx;
-                    }
+                    click_config_section(m, body_area, client, state);
                 }
                 View::Requests => {
                     // An error replaces the table, so there are no rows to hit.
@@ -972,7 +1013,7 @@ fn open_edit_modal(state: &mut AppState) {
     };
     if ProviderKind::parse(&prov.kind).is_none() {
         let msg = format!("kind '{}' can only be edited in the web UI", prov.kind);
-        state.flash(msg);
+        state.flash_error(msg);
         return;
     }
     let modal = ProviderFormModal::from_credential(state.credentials_selected, prov);
@@ -1013,12 +1054,12 @@ fn handle_delete_key(
             let mut cfg = match state.config.as_ref().and_then(|r| r.as_ref().ok()).cloned() {
                 Some(c) => c,
                 None => {
-                    state.flash("delete failed: config not loaded");
+                    state.flash_error("delete failed: config not loaded");
                     return Modal::None;
                 }
             };
             if m.credential_index >= cfg.credentials.len() {
-                state.flash("delete failed: credential index out of range");
+                state.flash_error("delete failed: credential index out of range");
                 return Modal::None;
             }
             cfg.credentials.remove(m.credential_index);
@@ -1029,7 +1070,7 @@ fn handle_delete_key(
                     Modal::None
                 }
                 Err(e) => {
-                    state.flash(format!("delete failed: {e}"));
+                    state.flash_error(format!("delete failed: {e}"));
                     Modal::None
                 }
             }
@@ -1455,7 +1496,7 @@ fn submit_oauth_add(client: &AdminClient, state: &mut AppState, mut m: ProviderF
             if auth_url.starts_with("http") {
                 match open_url(&auth_url) {
                     Ok(()) => state.flash("opening authorization URL in your browser…"),
-                    Err(e) => state.flash(format!(
+                    Err(e) => state.flash_error(format!(
                         "could not auto-open browser ({e}); copy the URL above"
                     )),
                 }
@@ -1502,7 +1543,7 @@ fn delete_quota_rule(client: &AdminClient, state: &mut AppState) {
             state.set_config(Ok(updated));
             state.flash("quota rule deleted");
         }
-        Err(e) => state.flash(format!("delete failed: {e}")),
+        Err(e) => state.flash_error(format!("delete failed: {e}")),
     }
 }
 
@@ -1519,7 +1560,7 @@ fn toggle_affinity(client: &AdminClient, state: &mut AppState) {
             let status = if enabled { "enabled" } else { "disabled" };
             state.flash(format!("affinity {status}"));
         }
-        Err(e) => state.flash(format!("toggle failed: {e}")),
+        Err(e) => state.flash_error(format!("toggle failed: {e}")),
     }
 }
 
@@ -1805,7 +1846,7 @@ fn submit_oauth_edit(
             if auth_url.starts_with("http") {
                 match open_url(&auth_url) {
                     Ok(()) => state.flash("opening authorization URL in your browser…"),
-                    Err(e) => state.flash(format!(
+                    Err(e) => state.flash_error(format!(
                         "could not auto-open browser ({e}); copy the URL above"
                     )),
                 }
@@ -1835,9 +1876,9 @@ mod startup_flow_tests {
     }
 
     #[test]
-    fn proxy_required_message_mentions_sqlite_and_proxy() {
+    fn proxy_required_message_says_where_the_config_lives() {
         let msg = proxy_required_message();
-        assert!(msg.contains("SQLite database"));
+        assert!(msg.contains("in the database"));
         assert!(msg.contains("proxy daemon"));
         assert!(msg.contains("llm-hub"));
     }
@@ -2376,7 +2417,8 @@ mod mouse_hittest_tests {
     fn provider_toolbar_hit_picks_each_button() {
         // Below the tab bar (3), the border, the section tabs and the summary.
         let body = main_layout(term())[1];
-        let toolbar = ui::credentials_toolbar_area(ui::config_content_area(body));
+        let toolbar =
+            ui::config_toolbar_area(ConfigSection::Credentials, ui::config_content_area(body));
         assert_eq!(toolbar, Rect::new(1, 6, 78, 1));
         // "[a] Add" spans x=1..8, the gap 8..10, "[e/Enter] Edit" 10..24.
         for (x, action) in [
@@ -2389,11 +2431,15 @@ mod mouse_hittest_tests {
             (23, Some(ProviderAction::Edit)),
             (24, None),
         ] {
-            assert_eq!(provider_toolbar_hit(x, 6, toolbar), action, "x={x}");
+            assert_eq!(
+                toolbar_hit(x, 6, toolbar, PROVIDER_TOOLBAR),
+                action,
+                "x={x}"
+            );
         }
         // Clicking off the toolbar row misses.
-        assert_eq!(provider_toolbar_hit(2, 5, toolbar), None);
-        assert_eq!(provider_toolbar_hit(2, 7, toolbar), None);
+        assert_eq!(toolbar_hit(2, 5, toolbar, PROVIDER_TOOLBAR), None);
+        assert_eq!(toolbar_hit(2, 7, toolbar, PROVIDER_TOOLBAR), None);
     }
 
     #[test]
@@ -2401,10 +2447,14 @@ mod mouse_hittest_tests {
         for height in 5..=9 {
             let body = main_layout(Rect::new(0, 0, 80, height))[1];
             let content = ui::config_content_area(body);
-            let toolbar = ui::credentials_toolbar_area(content);
-            let table = ui::credentials_table_area(content, 3);
+            let toolbar = ui::config_toolbar_area(ConfigSection::Credentials, content);
+            let table = ui::config_table_area(ConfigSection::Credentials, content, 3);
             for y in 0..height {
-                assert_eq!(provider_toolbar_hit(2, y, toolbar), None, "{height}");
+                assert_eq!(
+                    toolbar_hit(2, y, toolbar, PROVIDER_TOOLBAR),
+                    None,
+                    "{height}"
+                );
                 assert_eq!(table_row_hit(2, y, table, 3), None, "{height}");
             }
         }
@@ -2593,6 +2643,7 @@ mod flow_tests {
     use hub_api::{AuthPayload, ConfigPayload};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
+    use ratatui::style::Color;
     use serde_json::{Value, json};
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, Request, ResponseTemplate};
@@ -3535,7 +3586,7 @@ mod flow_tests {
             .await;
         let mut run = |action| {
             t.state.modal = Modal::None;
-            dispatch_provider_action(action, &t.client, &mut t.state);
+            dispatch_toolbar_action(action, &t.client, &mut t.state);
             t.state.modal.clone()
         };
         assert!(matches!(
@@ -4365,6 +4416,26 @@ mod flow_tests {
 
     // ---- Footer, hit areas and keys against what is drawn ----
 
+    fn footer_colour(t: &Tui, text: &str) -> Color {
+        let mut term = Terminal::new(TestBackend::new(TERM.width, TERM.height)).unwrap();
+        term.draw(|f| ui::draw(f, &t.state)).unwrap();
+        let footer = &t.screen()[23];
+        let column = footer[..footer.find(text).unwrap()].chars().count();
+        term.backend().buffer()[(column as u16, 23)].fg
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn help_names_the_key_of_every_tab() {
+        let mut t = Tui::new().await;
+        t.press(KeyCode::Char('?'));
+        let screen = t.screen().join("\n");
+        assert!(
+            screen.contains("1 / 2 / 3 / 4 / 5     switch tab"),
+            "{screen}"
+        );
+        assert!(!screen.contains("usage tab"), "{screen}");
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn the_footer_shows_the_result_of_an_action_and_the_missing_hub() {
         let mut t = Tui::on_config(ConfigSection::Credentials, 1).await;
@@ -4377,6 +4448,12 @@ mod flow_tests {
             footer.contains("delete failed: upstream 500: locked"),
             "{footer}"
         );
+        assert_eq!(footer_colour(&t, "delete failed"), Color::LightRed);
+        t.press(KeyCode::Char('d'));
+        assert_eq!(t.flash(), "", "a new action clears the old message");
+        t.press(KeyCode::Esc);
+        t.state.flash("deleted spare");
+        assert_eq!(footer_colour(&t, "deleted spare"), Color::LightGreen);
 
         t.state.flash = None;
         t.state.mode = AppMode::ProxyRequired;
@@ -4448,22 +4525,143 @@ mod flow_tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn clicks_on_other_config_sections_leave_the_credentials_alone() {
+    async fn clicks_on_the_read_only_models_only_select() {
+        let mut t = Tui::on_config(ConfigSection::Models, 1).await;
+        t.click_text("smart");
+        assert_eq!(t.state.models_selected, 0);
+        t.click_text("*  ");
+        assert_eq!(t.state.models_selected, 1);
+        for row in 5..22 {
+            for column in 0..80 {
+                t.click(column, row);
+                assert!(t.modal_closed(), "({column},{row})");
+            }
+        }
+        assert_eq!(t.state.credentials_selected, 1);
+        assert!(t.calls().await.is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn quota_rows_and_buttons_answer_to_the_mouse() {
+        let mut t = Tui::on_config(ConfigSection::Quotas, 0).await;
+        t.accept_config().await;
+        t.click_text("1d ");
+        assert_eq!(t.state.quota_selected, 1);
+        assert_eq!(t.state.credentials_selected, 0);
+        t.click_text("[a] Add");
+        assert!(matches!(t.quota_form().mode, FormMode::Add));
+        t.press(KeyCode::Esc);
+        t.click_text("[e/Enter] Edit");
+        assert_eq!(t.quota_form().window, "1d");
+        t.press(KeyCode::Esc);
+        assert!(t.calls().await.is_empty());
+        t.click_text("[d] Delete");
+        let left: Vec<_> = t.cfg().quota.iter().map(|q| q.window.as_str()).collect();
+        assert_eq!(left, ["5h"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn only_the_toggle_on_settings_answers_to_the_mouse() {
+        let mut t = Tui::on_config(ConfigSection::Settings, 0).await;
+        t.accept_config().await;
+        t.click_text("Status:");
+        t.click_text("Port:");
+        assert!(t.calls().await.is_empty());
+        t.click_text("[e] Toggle");
+        assert_eq!(t.flash(), "affinity disabled");
+        t.click_text("Toggle");
+        assert_eq!(t.flash(), "affinity enabled");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn buttons_explain_when_the_hub_is_missing() {
+        for (section, button) in [
+            (ConfigSection::Credentials, "[a] Add"),
+            (ConfigSection::Quotas, "[d] Delete"),
+            (ConfigSection::Settings, "[e] Toggle"),
+        ] {
+            let mut t = Tui::on_config(section, 0).await;
+            t.state.mode = AppMode::ProxyRequired;
+            t.click_text(button);
+            assert_eq!(
+                t.state.config.as_ref().unwrap().as_ref().unwrap_err(),
+                &proxy_required_message(),
+                "{section:?}"
+            );
+            assert!(t.modal_closed() && t.calls().await.is_empty());
+        }
+    }
+
+    /// Thirty rows named `row-00`… in every config table.
+    async fn long_config(section: ConfigSection) -> Tui {
+        let mut t = Tui::on_config(section, 0).await;
+        let rows = |make: fn(String) -> Value| -> Vec<Value> {
+            (0..30).map(|i| make(format!("row-{i:02}"))).collect()
+        };
+        let config = json!({
+            "port": 1,
+            "credentials": rows(|n| json!({"name": n, "kind": "zai",
+                "auth": {"type": "bearer", "value": "k"}})),
+            "models": rows(|n| json!({"name": n, "targets": []})),
+            "quota": rows(|n| json!({"provider": n, "window": "1h"})),
+        });
+        t.state
+            .set_config(Ok(serde_json::from_value(config).unwrap()));
+        t
+    }
+
+    fn selected(t: &Tui, section: ConfigSection) -> usize {
+        match section {
+            ConfigSection::Credentials => t.state.credentials_selected,
+            ConfigSection::Models => t.state.models_selected,
+            _ => t.state.quota_selected,
+        }
+    }
+
+    /// The names in the table, top to bottom.
+    fn drawn(t: &Tui) -> Vec<String> {
+        let table = t.screen();
+        let footer = table.iter().position(|l| l.contains("elected"));
+        table[..footer.unwrap()]
+            .iter()
+            .filter_map(|l| l.find("row-").map(|at| l[at..at + 6].to_string()))
+            .collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn long_config_tables_scroll_with_the_selection() {
         for section in [
+            ConfigSection::Credentials,
             ConfigSection::Models,
             ConfigSection::Quotas,
-            ConfigSection::Settings,
         ] {
-            let mut t = Tui::on_config(section, 1).await;
-            for row in 5..22 {
-                for column in 0..80 {
-                    t.click(column, row);
-                    assert!(t.modal_closed(), "{section:?} ({column},{row})");
-                }
-            }
-            assert_eq!(t.state.credentials_selected, 1, "{section:?}");
-            assert!(t.calls().await.is_empty(), "{section:?}");
+            let mut t = long_config(section).await;
+            let page = drawn(&t).len();
+            assert_eq!(drawn(&t)[0], "row-00", "{section:?}");
+            t.press_times(KeyCode::Down, 40);
+            assert_eq!(selected(&t, section), 29);
+            let bottom = drawn(&t);
+            assert_eq!(bottom.len(), page, "{section:?}");
+            assert_eq!(bottom[page - 1], "row-29", "{section:?}");
+            // Moving inside the page does not move the page.
+            t.press_times(KeyCode::Up, 3);
+            assert_eq!(drawn(&t), bottom, "{section:?}");
+            // A click selects the row drawn there and leaves the page alone.
+            t.click_text(&bottom[1]);
+            assert_eq!(selected(&t, section), 30 - page + 1, "{section:?}");
+            assert_eq!(drawn(&t), bottom, "{section:?}");
+            t.press_times(KeyCode::Up, 40);
+            assert_eq!(drawn(&t)[0], "row-00", "{section:?}");
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_config_that_shrank_is_drawn_from_a_full_page() {
+        let mut t = long_config(ConfigSection::Credentials).await;
+        t.press_times(KeyCode::Down, 29);
+        t.state.set_config(Ok(config()));
+        let screen = t.screen().join("\n");
+        assert!(screen.contains("zai-1") && screen.contains("claude"));
     }
 
     #[tokio::test(flavor = "multi_thread")]
