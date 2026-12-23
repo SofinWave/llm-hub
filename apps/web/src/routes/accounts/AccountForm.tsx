@@ -19,7 +19,10 @@ import {
   validateAccountForm,
 } from "./accountModel";
 import { EndpointSection } from "./EndpointSection";
+import { FieldHelpProvider } from "./FieldHelpPanel";
+import { fieldHelp } from "./fieldHelp";
 import { Field, SelectField } from "./fields";
+import { KindPicker } from "./KindPicker";
 
 export type AccountFormResult = ReturnType<typeof toCredentialPayload>;
 
@@ -75,6 +78,10 @@ export function AccountForm({
     const found = validateAccountForm(values, {
       existingNames: credentialNames.filter((n) => n !== stored?.name),
       storedAuthType: storedAuth?.type,
+      needsBaseUrl:
+        kind !== undefined &&
+        !kind.default_anthropic_base_url &&
+        !kind.default_openai_base_url,
     });
     setErrors(found);
     if (kind && Object.keys(found).length === 0) {
@@ -91,78 +98,88 @@ export function AccountForm({
   }
 
   return (
-    <form className="grid gap-5" onSubmit={submit} noValidate>
-      <fieldset className="grid gap-3">
-        <Field
-          label="Name"
-          error={errors.name}
-          hint={stored ? "Names can't be changed." : undefined}
-        >
-          {(id, describedBy) => (
-            <Input
-              id={id}
-              value={values.name}
-              readOnly={stored !== undefined}
-              aria-describedby={describedBy}
-              aria-invalid={errors.name ? true : undefined}
-              onChange={(e) => onChange({ name: e.target.value })}
+    <FieldHelpProvider
+      helpFor={(topic) => fieldHelp(topic, { values, kind, kinds })}
+    >
+      <form className="grid gap-5" onSubmit={submit} noValidate>
+        <fieldset className="grid gap-3">
+          <Field
+            label="Name"
+            help="name"
+            error={errors.name}
+            hint={stored ? "Names can't be changed." : undefined}
+          >
+            {(id, describedBy) => (
+              <Input
+                id={id}
+                value={values.name}
+                readOnly={stored !== undefined}
+                aria-describedby={describedBy}
+                aria-invalid={errors.name ? true : undefined}
+                onChange={(e) => onChange({ name: e.target.value })}
+              />
+            )}
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Kind" help="kind">
+              {(id) => (
+                <KindPicker
+                  id={id}
+                  value={values.kind}
+                  options={kindOptions}
+                  onChange={onKindChange}
+                />
+              )}
+            </Field>
+            <SelectField
+              label="Mode"
+              help="mode"
+              value={values.mode}
+              options={CREDENTIAL_MODES.map((m) => ({
+                value: m,
+                label: MODE_LABELS[m],
+              }))}
+              onChange={(mode) => onChange({ mode: mode as CredentialMode })}
             />
-          )}
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <SelectField
-            label="Kind"
-            value={values.kind}
-            options={kindOptions}
-            onChange={onKindChange}
+          </div>
+        </fieldset>
+        {kind ? (
+          <>
+            <AuthSection
+              values={values}
+              kind={kind}
+              errors={errors}
+              onChange={onChange}
+              storedAuth={storedAuth}
+            />
+            <EndpointSection
+              values={values}
+              kind={kind}
+              errors={errors}
+              onChange={onChange}
+            />
+          </>
+        ) : (
+          <ErrorBanner
+            title="Unknown kind"
+            error={`Kind '${values.kind}' is unknown to this proxy. Pick a supported kind to edit this credential; saving is disabled until then.`}
           />
-          <SelectField
-            label="Mode"
-            value={values.mode}
-            options={CREDENTIAL_MODES.map((m) => ({
-              value: m,
-              label: MODE_LABELS[m],
-            }))}
-            onChange={(mode) => onChange({ mode: mode as CredentialMode })}
-          />
-        </div>
-      </fieldset>
-      {kind ? (
-        <>
-          <AuthSection
-            values={values}
-            kind={kind}
-            errors={errors}
-            onChange={onChange}
-            storedAuth={storedAuth}
-          />
-          <EndpointSection
-            values={values}
-            kind={kind}
-            errors={errors}
-            onChange={onChange}
-          />
-        </>
-      ) : (
-        <ErrorBanner
-          title="Unknown kind"
-          error={`Kind '${values.kind}' is unknown to this proxy. Pick a supported kind to edit this credential; saving is disabled until then.`}
-        />
-      )}
-      {error != null && <ErrorBanner error={error} title="Not saved" />}
-      <DialogFooter>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={onCancel}
-          disabled={pending}
-        >
-          Cancel
-        </Button>
-        <Button type="submit" disabled={pending || !kind}>
-          {pending ? "Saving…" : "Save"}
-        </Button>
-      </DialogFooter>
-    </form>
+        )}
+        {error != null && <ErrorBanner error={error} title="Not saved" />}
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onCancel}
+            disabled={pending}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" disabled={pending || !kind}>
+            {pending ? "Saving…" : "Save"}
+          </Button>
+        </DialogFooter>
+      </form>
+    </FieldHelpProvider>
   );
 }

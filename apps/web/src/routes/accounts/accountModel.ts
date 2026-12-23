@@ -110,11 +110,14 @@ type ValidationContext = {
   existingNames: string[];
   /** Type of the stored auth the form may keep (see `keepableStoredAuth`). */
   storedAuthType: string | undefined;
+  /** Whether the kind has no default URL, so the user must enter one. */
+  needsBaseUrl?: boolean;
 };
 
 function accountFormSchema({
   existingNames,
   storedAuthType,
+  needsBaseUrl,
 }: ValidationContext) {
   return z
     .object({
@@ -132,6 +135,8 @@ function accountFormSchema({
         ),
       authType: z.string(),
       secret: z.string(),
+      anthropicBaseUrl: z.string(),
+      openaiBaseUrl: z.string(),
     })
     .superRefine((v, ctx) => {
       const keepsStored = v.authType === storedAuthType && v.secret === "";
@@ -144,6 +149,17 @@ function accountFormSchema({
           code: "custom",
           path: ["secret"],
           message: "auth value is required for api_key and bearer",
+        });
+      }
+      if (
+        needsBaseUrl &&
+        v.anthropicBaseUrl.trim() === "" &&
+        v.openaiBaseUrl.trim() === ""
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["openaiBaseUrl"],
+          message: "enter at least one base URL",
         });
       }
     });

@@ -41,6 +41,7 @@ export function AuthSection({
       <legend className="mb-1 font-medium">Authentication</legend>
       <SelectField
         label="Auth type"
+        help="authType"
         value={values.authType}
         options={options}
         onChange={(authType) => onChange({ authType, secret: "" })}
@@ -48,6 +49,7 @@ export function AuthSection({
       {SECRET_AUTH_TYPES.includes(values.authType) && (
         <Field
           label={values.authType === "api_key" ? "API key" : "Token"}
+          help="secret"
           error={errors.secret}
           hint={
             sameAsStored && storedAuth && "value" in storedAuth ? (

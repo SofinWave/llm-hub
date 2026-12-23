@@ -13,11 +13,16 @@ const THINKING_MODE_LABELS: Record<(typeof THINKING_MODES)[number], string> = {
   strip_all: "Strip all thinking",
 };
 
-export function EndpointSection({ values, kind, onChange }: SectionProps) {
+export function EndpointSection({
+  values,
+  kind,
+  errors,
+  onChange,
+}: SectionProps) {
   return (
     <fieldset className="grid gap-3">
       <legend className="mb-1 font-medium">Endpoints</legend>
-      <Field label="Anthropic base URL">
+      <Field label="Anthropic base URL" help="anthropicBaseUrl">
         {(id) => (
           <Input
             id={id}
@@ -27,10 +32,16 @@ export function EndpointSection({ values, kind, onChange }: SectionProps) {
           />
         )}
       </Field>
-      <Field label="OpenAI base URL">
-        {(id) => (
+      <Field
+        label="OpenAI base URL"
+        help="openaiBaseUrl"
+        error={errors.openaiBaseUrl}
+      >
+        {(id, describedBy) => (
           <Input
             id={id}
+            aria-describedby={describedBy}
+            aria-invalid={errors.openaiBaseUrl ? true : undefined}
             value={values.openaiBaseUrl}
             placeholder={kind.default_openai_base_url ?? "Not used"}
             onChange={(e) => onChange({ openaiBaseUrl: e.target.value })}
@@ -40,6 +51,7 @@ export function EndpointSection({ values, kind, onChange }: SectionProps) {
       {kind.supports_format_mode && (
         <SelectField
           label="Format mode"
+          help="formatMode"
           value={values.formatMode}
           options={FORMAT_MODES.map((m) => ({
             value: m,
@@ -51,6 +63,7 @@ export function EndpointSection({ values, kind, onChange }: SectionProps) {
       {kind.supports_thinking_mode && (
         <SelectField
           label="Thinking mode"
+          help="thinkingMode"
           value={values.thinkingMode}
           options={THINKING_MODES.map((m) => ({
             value: m,
@@ -61,7 +74,8 @@ export function EndpointSection({ values, kind, onChange }: SectionProps) {
       )}
       {kind.supports_sanitize_empty_tools && (
         <CheckboxField
-          label="Drop empty tools arrays"
+          label="Drop empty bash tool calls"
+          help="sanitizeEmptyTools"
           checked={values.sanitizeEmptyTools}
           onChange={(sanitizeEmptyTools) => onChange({ sanitizeEmptyTools })}
         />

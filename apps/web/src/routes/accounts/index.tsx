@@ -13,6 +13,7 @@ import { ListEmpty } from "@/components/ListEmpty";
 import { OptionSelect } from "@/components/OptionSelect";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
+import { ProviderLogo } from "@/components/ProviderLogo";
 import { SecretField } from "@/components/SecretField";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -283,7 +284,12 @@ function AccountRow({
   return (
     <TableRow>
       <TableCell className="font-medium">{p.name}</TableCell>
-      <TableCell>{kind?.label ?? p.kind}</TableCell>
+      <TableCell>
+        <span className="flex items-center gap-2">
+          <ProviderLogo kind={p.kind} label={kind?.label ?? p.kind} />
+          {kind?.label ?? p.kind}
+        </span>
+      </TableCell>
       <TableCell>
         <OptionSelect
           size="sm"
