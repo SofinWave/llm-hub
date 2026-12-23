@@ -12,9 +12,9 @@ mod views;
 
 use crate::app::{
     ALL_VIEWS, AppMode, AppState, AuthInputKind, ConfigSection, DeleteConfirmModal, FormField,
-    FormMode, FormState, LoginField, LoginForm, Modal, PROVIDER_TOOLBAR, PROVIDER_TOOLBAR_GAP,
-    ProviderAction, ProviderFormModal, ProviderKind, QuotaField, QuotaFormModal, RangePreset,
-    TestProviderModal, TestState, View,
+    FormMode, FormState, FormatModeInput, LoginField, LoginForm, Modal, PROVIDER_TOOLBAR,
+    PROVIDER_TOOLBAR_GAP, ProviderAction, ProviderFormModal, ProviderKind, QuotaField,
+    QuotaFormModal, RangePreset, TestProviderModal, TestState, View,
 };
 use crate::client::{AdminClient, ClientError};
 use chrono::{Datelike, Local, TimeZone};
@@ -251,7 +251,8 @@ fn handle_key(k: KeyEvent, client: &AdminClient, state: &mut AppState, term_area
             state.set_view(View::Status);
             return;
         }
-        KeyCode::Char('4') => {
+        // On the Usage tab itself, 4 is the "All" range (below).
+        KeyCode::Char('4') if state.view != View::Usage => {
             state.set_view(View::Usage);
             if state.usage.summary.is_none() && state.usage.last_error.is_none() {
                 fetch_usage(client, state);
@@ -447,7 +448,7 @@ fn handle_config_key(k: KeyEvent, client: &AdminClient, state: &mut AppState) {
     match state.config_section {
         ConfigSection::Credentials => match k.code {
             KeyCode::Char('a') => open_add_modal(state),
-            KeyCode::Char('e') => open_edit_modal(state),
+            KeyCode::Char('e') | KeyCode::Enter => open_edit_modal(state),
             KeyCode::Char('d') => open_delete_modal(state),
             KeyCode::Char('t') => open_test_modal(state),
             _ => {}
@@ -458,7 +459,7 @@ fn handle_config_key(k: KeyEvent, client: &AdminClient, state: &mut AppState) {
             KeyCode::Char('a') => {
                 state.modal = Modal::QuotaForm(QuotaFormModal::new_for_add());
             }
-            KeyCode::Char('e') => {
+            KeyCode::Char('e') | KeyCode::Enter => {
                 open_quota_edit_modal(state);
             }
             KeyCode::Char('d') => {
@@ -467,7 +468,7 @@ fn handle_config_key(k: KeyEvent, client: &AdminClient, state: &mut AppState) {
             _ => {}
         },
         ConfigSection::Settings => {
-            if k.code == KeyCode::Char('e') {
+            if matches!(k.code, KeyCode::Char('e') | KeyCode::Enter) {
                 toggle_affinity(client, state);
             }
         }
@@ -558,40 +559,24 @@ fn config_section_tab_hit(x: u16, y: u16, body_area: Rect) -> Option<ConfigSecti
     None
 }
 
-/// Hit-test a bordered table inside `body_area` (header + N data rows).
-/// `top_pad` is the number of rows the renderer reserves above the header
-/// (e.g. a toolbar + gap on the Credentials section). Returns the data-row index,
-/// or None if the click misses the data area.
-fn table_row_hit(x: u16, y: u16, body_area: Rect, row_count: usize, top_pad: u16) -> Option<usize> {
-    let inner_x = body_area.x + 1;
-    let inner_y = body_area.y + 1;
-    let inner_w = body_area.width.saturating_sub(2);
-    let inner_h = body_area.height.saturating_sub(2);
-    if x < inner_x || x >= inner_x + inner_w {
+/// Hit-test a table drawn in `table` (a header row, then the data rows).
+/// Returns the drawn row's index, or None if the click misses the data rows.
+fn table_row_hit(x: u16, y: u16, table: Rect, row_count: usize) -> Option<usize> {
+    if !pos_in_rect(x, y, table) || y == table.y {
         return None;
     }
-    let header_y = inner_y + top_pad;
-    if y <= header_y || y >= inner_y + inner_h {
-        return None;
-    }
-    let row = (y - header_y - 1) as usize;
-    if row >= row_count {
-        return None;
-    }
-    Some(row)
+    let row = (y - table.y - 1) as usize;
+    (row < row_count).then_some(row)
 }
 
-/// Hit-test the Credentials toolbar. The toolbar lives on row `body_area.y + 1`
-/// (the first row inside the bordered block), starting one cell in from the
-/// left border, with `PROVIDER_TOOLBAR_GAP` between buttons.
-fn provider_toolbar_hit(x: u16, y: u16, body_area: Rect) -> Option<ProviderAction> {
-    let inner_x = body_area.x + 1;
-    let inner_y = body_area.y + 1;
-    if y != inner_y {
+/// Hit-test the Credentials toolbar drawn in `toolbar`, buttons joined by
+/// `PROVIDER_TOOLBAR_GAP`.
+fn provider_toolbar_hit(x: u16, y: u16, toolbar: Rect) -> Option<ProviderAction> {
+    if !pos_in_rect(x, y, toolbar) {
         return None;
     }
     let gap = PROVIDER_TOOLBAR_GAP.chars().count() as u16;
-    let mut col = inner_x;
+    let mut col = toolbar.x;
     for (i, action) in PROVIDER_TOOLBAR.iter().enumerate() {
         if i > 0 {
             col += gap;
@@ -663,19 +648,6 @@ fn usage_range_hit(x: u16, y: u16, range_area: Rect) -> Option<RangePreset> {
         col += w;
     }
     None
-}
-
-fn credentials_count(state: &AppState) -> usize {
-    state
-        .config
-        .as_ref()
-        .and_then(|r| r.as_ref().ok())
-        .map(|c| c.credentials.len())
-        .unwrap_or(0)
-}
-
-fn requests_count(state: &AppState) -> usize {
-    state.requests.item_count()
 }
 
 fn requests_visible_height(term_area: Rect, _state: &AppState) -> usize {
@@ -787,7 +759,18 @@ fn handle_mouse(m: MouseEvent, term_area: Rect, client: &AdminClient, state: &mu
                         state.config_section = section;
                         return;
                     }
-                    if let Some(action) = provider_toolbar_hit(m.column, m.row, body_area) {
+                    // Only the Credentials section has clickable content, and
+                    // only once the config is loaded.
+                    let Some(Ok(cfg)) = &state.config else {
+                        return;
+                    };
+                    if state.config_section != ConfigSection::Credentials {
+                        return;
+                    }
+                    let content = ui::config_content_area(body_area);
+                    let rows = cfg.credentials.len();
+                    let toolbar = ui::credentials_toolbar_area(content);
+                    if let Some(action) = provider_toolbar_hit(m.column, m.row, toolbar) {
                         if state.mode == AppMode::ProxyRequired {
                             state.set_config(Err(proxy_required_message()));
                         } else {
@@ -795,21 +778,22 @@ fn handle_mouse(m: MouseEvent, term_area: Rect, client: &AdminClient, state: &mu
                         }
                         return;
                     }
-                    if let Some(idx) =
-                        table_row_hit(m.column, m.row, body_area, credentials_count(state), 2)
-                    {
+                    let table = ui::credentials_table_area(content, rows);
+                    if let Some(idx) = table_row_hit(m.column, m.row, table, rows) {
                         state.credentials_selected = idx;
                     }
                 }
                 View::Requests => {
-                    // top_pad=1 for the footer row rendered inside the block
-                    if let Some(idx) =
-                        table_row_hit(m.column, m.row, body_area, requests_count(state), 0)
-                    {
-                        let actual = idx + state.requests.scroll_offset;
-                        if actual < state.requests.items.len() {
-                            state.requests.selected = actual;
-                        }
+                    // An error replaces the table, so there are no rows to hit.
+                    if state.requests.last_error.is_some() {
+                        return;
+                    }
+                    let table = ui::requests_table_area(body_area);
+                    let first = ui::requests_first_row(&state.requests, table);
+                    let rows = state.requests.item_count().saturating_sub(first);
+                    if let Some(idx) = table_row_hit(m.column, m.row, table, rows) {
+                        state.requests.selected = first + idx;
+                        state.requests.scroll_offset = first;
                     }
                 }
                 View::Usage => {
@@ -1513,10 +1497,6 @@ fn delete_quota_rule(client: &AdminClient, state: &mut AppState) {
         return;
     }
     cfg.quota.remove(idx);
-    // Clamp selection
-    if state.quota_selected >= cfg.quota.len() {
-        state.quota_selected = cfg.quota.len().saturating_sub(1);
-    }
     match save_config_state(client, &cfg, state) {
         Ok(updated) => {
             state.set_config(Ok(updated));
@@ -1543,6 +1523,58 @@ fn toggle_affinity(client: &AdminClient, state: &mut AppState) {
     }
 }
 
+/// A typed whole number, optionally grouped in thousands with `,` or `_`.
+/// Anything else is None, so a slip like `1,5` is never read as 15.
+fn parse_grouped(text: &str) -> Option<u64> {
+    let groups: Vec<&str> = text.split([',', '_']).collect();
+    let digits_only = groups
+        .iter()
+        .all(|g| !g.is_empty() && g.bytes().all(|b| b.is_ascii_digit()));
+    let grouped =
+        groups.len() == 1 || (groups[0].len() <= 3 && groups[1..].iter().all(|g| g.len() == 3));
+    if !digits_only || !grouped {
+        return None;
+    }
+    groups.concat().parse().ok()
+}
+
+/// A quota limit field: blank means no limit.
+fn parse_limit(field: &str, text: &str) -> Result<Option<u64>, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    parse_grouped(text).map(Some).ok_or_else(|| {
+        format!("{field} must be a whole number like 1000 or 1,000 (blank = no limit)")
+    })
+}
+
+fn parse_warn_pct(text: &str) -> Result<u8, String> {
+    text.trim()
+        .parse::<u8>()
+        .ok()
+        .filter(|pct| *pct <= 100)
+        .ok_or_else(|| "warn % must be a number from 0 to 100".into())
+}
+
+/// The rule the form describes, or why it cannot be saved.
+fn quota_from_form(m: &QuotaFormModal) -> Result<hub_api::QuotaPayload, String> {
+    if m.provider.trim().is_empty() {
+        return Err("provider is required".into());
+    }
+    if m.window.trim().is_empty() {
+        return Err("window is required".into());
+    }
+    Ok(hub_api::QuotaPayload {
+        provider: m.provider.trim().to_string(),
+        window: m.window.trim().to_string(),
+        max_requests: parse_limit("max requests", &m.max_requests)?,
+        max_input_tokens: parse_limit("max input tokens", &m.max_input_tokens)?,
+        max_output_tokens: parse_limit("max output tokens", &m.max_output_tokens)?,
+        warn_pct: parse_warn_pct(&m.warn_pct)?,
+    })
+}
+
 fn handle_quota_form_key(
     k: KeyEvent,
     client: &AdminClient,
@@ -1561,14 +1593,13 @@ fn handle_quota_form_key(
         }
         KeyCode::Enter if m.focused == QuotaField::Save => {
             // Submit
-            if m.provider.trim().is_empty() {
-                m.error = Some("provider is required".into());
-                return Modal::QuotaForm(m);
-            }
-            if m.window.trim().is_empty() {
-                m.error = Some("window is required".into());
-                return Modal::QuotaForm(m);
-            }
+            let quota = match quota_from_form(&m) {
+                Ok(q) => q,
+                Err(e) => {
+                    m.error = Some(e);
+                    return Modal::QuotaForm(m);
+                }
+            };
 
             let mut cfg = match state.config.as_ref().and_then(|r| r.as_ref().ok()).cloned() {
                 Some(c) => c,
@@ -1576,15 +1607,6 @@ fn handle_quota_form_key(
                     m.error = Some("config not loaded".into());
                     return Modal::QuotaForm(m);
                 }
-            };
-
-            let quota = hub_api::QuotaPayload {
-                provider: m.provider.trim().to_string(),
-                window: m.window.trim().to_string(),
-                max_requests: m.max_requests.trim().parse::<u64>().ok(),
-                max_input_tokens: m.max_input_tokens.trim().parse::<u64>().ok(),
-                max_output_tokens: m.max_output_tokens.trim().parse::<u64>().ok(),
-                warn_pct: m.warn_pct.trim().parse::<u8>().unwrap_or(80),
             };
 
             match &m.mode {
@@ -1695,7 +1717,9 @@ fn submit_oauth_edit(
         }
     };
 
-    // Preserve original auth — we run OAuth dance after PUT lands.
+    // Preserve original auth — we run OAuth dance after PUT lands. It is not
+    // validated: a login that was cancelled left it empty, and this one
+    // fills it in.
     let original_auth = cfg
         .credentials
         .get(original_index)
@@ -1713,17 +1737,19 @@ fn submit_oauth_edit(
         mode: m.provider_mode,
 
         max_concurrent: m.max_concurrent,
-        auth: &original_auth,
+        auth: &pending_login_auth(AuthInputKind::OAuthAnthropic),
         editing_index: Some(original_index),
         original_name: Some(&original_name),
     };
-    let credential = match validate_provider_form(&input, &cfg) {
+    let mut credential = match validate_provider_form(&input, &cfg) {
         Ok(c) => c,
         Err(e) => {
             m.error = Some(format!("{e}"));
             return Modal::ProviderForm(m);
         }
     };
+
+    credential.auth = original_auth;
 
     // Detect whether non-auth fields changed; if so, PUT first.
     let dirty = if original_index < cfg.credentials.len() {
@@ -1735,6 +1761,8 @@ fn submit_oauth_edit(
             || prev.anthropic_base_url != credential.anthropic_base_url
             || prev.openai_base_url != credential.openai_base_url
             || prev.thinking_mode != credential.thinking_mode
+            // An unset format means `both`, which the form sends explicitly.
+            || FormatModeInput::from_option(prev.format_mode.as_deref()) != m.format_mode
             || prev.sanitize_empty_tools != credential.sanitize_empty_tools
     } else {
         m.error = Some("credential list changed; press Esc and reopen".into());
@@ -2323,52 +2351,63 @@ mod mouse_hittest_tests {
 
     #[test]
     fn table_row_hit_data_rows() {
-        let body = Rect::new(0, 3, 80, 20);
-        // inner_y = 4, header at y=4, row 0 at y=5, row 1 at y=6 (top_pad=0)
-        assert_eq!(table_row_hit(10, 5, body, 3, 0), Some(0));
-        assert_eq!(table_row_hit(10, 6, body, 3, 0), Some(1));
-        assert_eq!(table_row_hit(10, 7, body, 3, 0), Some(2));
+        // Header at y=4, row 0 at y=5.
+        let table = Rect::new(1, 4, 78, 10);
+        assert_eq!(table_row_hit(10, 5, table, 3), Some(0));
+        assert_eq!(table_row_hit(10, 6, table, 3), Some(1));
+        assert_eq!(table_row_hit(10, 7, table, 3), Some(2));
     }
 
     #[test]
     fn table_row_hit_out_of_bounds() {
-        let body = Rect::new(0, 3, 80, 20);
+        let table = Rect::new(1, 4, 78, 10);
         // header row → no selection
-        assert_eq!(table_row_hit(10, 4, body, 3, 0), None);
+        assert_eq!(table_row_hit(10, 4, table, 3), None);
         // row index past row_count
-        assert_eq!(table_row_hit(10, 8, body, 3, 0), None);
-        // outside body x range
-        assert_eq!(table_row_hit(100, 5, body, 3, 0), None);
-    }
-
-    #[test]
-    fn table_row_hit_with_top_pad() {
-        // Credentials section: toolbar at inner_y, gap at inner_y+1, header at
-        // inner_y+2, row 0 at inner_y+3.
-        let body = Rect::new(0, 3, 80, 20);
-        assert_eq!(table_row_hit(10, 4, body, 3, 2), None); // toolbar row
-        assert_eq!(table_row_hit(10, 5, body, 3, 2), None); // gap row
-        assert_eq!(table_row_hit(10, 6, body, 3, 2), None); // header row
-        assert_eq!(table_row_hit(10, 7, body, 3, 2), Some(0));
-        assert_eq!(table_row_hit(10, 8, body, 3, 2), Some(1));
+        assert_eq!(table_row_hit(10, 8, table, 3), None);
+        // beside and below the table
+        assert_eq!(table_row_hit(0, 5, table, 3), None);
+        assert_eq!(table_row_hit(79, 5, table, 3), None);
+        assert_eq!(table_row_hit(10, 13, table, 30), Some(8));
+        assert_eq!(table_row_hit(10, 14, table, 30), None);
     }
 
     #[test]
     fn provider_toolbar_hit_picks_each_button() {
-        // Body area starts at (0, 3), so toolbar lives on y=4 starting at x=1.
-        let body = Rect::new(0, 3, 80, 20);
-        // "[ Add ]" is 7 chars, gap is 2, "[ Edit ]" is 8 chars, …
-        assert_eq!(provider_toolbar_hit(2, 4, body), Some(ProviderAction::Add));
-        // Click inside the second button: x = 1 + 7 + 2 + 1 = 11.
-        assert_eq!(
-            provider_toolbar_hit(11, 4, body),
-            Some(ProviderAction::Edit)
-        );
+        // Below the tab bar (3), the border, the section tabs and the summary.
+        let body = main_layout(term())[1];
+        let toolbar = ui::credentials_toolbar_area(ui::config_content_area(body));
+        assert_eq!(toolbar, Rect::new(1, 6, 78, 1));
+        // "[a] Add" spans x=1..8, the gap 8..10, "[e/Enter] Edit" 10..24.
+        for (x, action) in [
+            (0, None),
+            (1, Some(ProviderAction::Add)),
+            (7, Some(ProviderAction::Add)),
+            (8, None),
+            (9, None),
+            (10, Some(ProviderAction::Edit)),
+            (23, Some(ProviderAction::Edit)),
+            (24, None),
+        ] {
+            assert_eq!(provider_toolbar_hit(x, 6, toolbar), action, "x={x}");
+        }
         // Clicking off the toolbar row misses.
-        assert_eq!(provider_toolbar_hit(2, 5, body), None);
-        // Clicking in the gap between Add and Edit misses.
-        let gap_x = 1 + 7; // first cell after "[ Add ]"
-        assert_eq!(provider_toolbar_hit(gap_x, 4, body), None);
+        assert_eq!(provider_toolbar_hit(2, 5, toolbar), None);
+        assert_eq!(provider_toolbar_hit(2, 7, toolbar), None);
+    }
+
+    #[test]
+    fn a_window_too_short_for_the_toolbar_has_no_hit_areas() {
+        for height in 5..=9 {
+            let body = main_layout(Rect::new(0, 0, 80, height))[1];
+            let content = ui::config_content_area(body);
+            let toolbar = ui::credentials_toolbar_area(content);
+            let table = ui::credentials_table_area(content, 3);
+            for y in 0..height {
+                assert_eq!(provider_toolbar_hit(2, y, toolbar), None, "{height}");
+                assert_eq!(table_row_hit(2, y, table, 3), None, "{height}");
+            }
+        }
     }
 
     #[test]
@@ -2543,5 +2582,2083 @@ mod logout_tests {
         );
         assert_eq!(state.mode, AppMode::Login);
         assert_eq!(client.token(), None);
+    }
+}
+
+/// Whole-screen flows: real key and mouse events against a mock hub.
+#[cfg(test)]
+mod flow_tests {
+    use super::*;
+    use crate::app::{ProviderModeInput, ThinkingModeInput};
+    use hub_api::{AuthPayload, ConfigPayload};
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use serde_json::{Value, json};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+
+    const TERM: Rect = Rect {
+        x: 0,
+        y: 0,
+        width: 80,
+        height: 24,
+    };
+
+    fn config_json() -> Value {
+        json!({
+            "port": 8787,
+            "credentials": [
+                {"name": "zai-1", "kind": "zai", "mode": "enabled",
+                 "auth": {"type": "bearer", "value": "zai-key"},
+                 "anthropic_base_url": "https://api.z.ai/api/anthropic"},
+                {"name": "spare", "kind": "deepseek", "mode": "enabled",
+                 "auth": {"type": "api_key", "value": "ds-key"}, "max_concurrent": 3},
+                {"name": "claude", "kind": "anthropic", "mode": "enabled",
+                 "auth": {"type": "anthropic_oauth", "access_token": "at",
+                          "refresh_token": "rt", "expires_at_ms": 5}}
+            ],
+            "models": [
+                {"name": "smart", "targets": [{"credential": "zai-1", "model": "glm-5"}]},
+                {"name": "*", "targets": [{"credential": "zai-1", "model": "*"}]}
+            ],
+            "quota": [
+                {"provider": "zai-1", "window": "5h", "max_requests": 100, "warn_pct": 70},
+                {"provider": "zai-1", "window": "1d", "max_input_tokens": 9000}
+            ],
+            "affinity": {"enabled": true, "headers": ["x-session-id"]}
+        })
+    }
+
+    fn config() -> ConfigPayload {
+        serde_json::from_value(config_json()).unwrap()
+    }
+
+    fn status_json() -> Value {
+        json!({
+            "started_at_ms": 0, "uptime_seconds": 5, "total_requests": 77,
+            "requests_by_provider": {}, "requests_by_status": {},
+            "affinity": {"enabled": false, "headers": []},
+            "translations_completed": 0, "translations_failed": 0,
+            "translation_directions": {}
+        })
+    }
+
+    fn requests_json(from: usize, count: usize, total: usize) -> Value {
+        let items: Vec<Value> = (from..from + count)
+            .map(|i| {
+                json!({
+                    "id": format!("r{i}"), "started_at_ms": 0, "finished_at_ms": null,
+                    "provider": "zai-1", "model": format!("model-{i:03}"),
+                    "status": "completed", "input_tokens": 1, "output_tokens": 1,
+                    "cache_read_tokens": null, "cache_creation_tokens": null,
+                    "cost_usd": null, "error_message": null
+                })
+            })
+            .collect();
+        json!({"items": items, "total_count": total})
+    }
+
+    fn usage_json(models: usize) -> Value {
+        let models: Vec<Value> = (0..models)
+            .map(|i| {
+                json!({
+                    "model": format!("m{i}"), "provider": "zai", "requests": 1,
+                    "input_tokens": 1, "output_tokens": 1, "cache_read_tokens": 0,
+                    "cache_creation_tokens": 0, "cost_usd": 0.0
+                })
+            })
+            .collect();
+        json!({"from_ms": 0, "to_ms": 1, "daily": [], "models": models})
+    }
+
+    fn account_json(names: &[&str]) -> Value {
+        let providers: Vec<Value> = names
+            .iter()
+            .map(|n| {
+                json!({"provider": n, "status": "not_supported", "plan": null,
+                       "windows": [], "model_usage": null})
+            })
+            .collect();
+        json!({"providers": providers})
+    }
+
+    fn oauth_start_json(url: &str) -> Value {
+        json!({"authorization_url": url, "state_id": "st-1"})
+    }
+
+    /// A signed-in TUI with `config()` loaded, talking to its own mock hub.
+    struct Tui {
+        server: MockServer,
+        client: AdminClient,
+        state: AppState,
+    }
+
+    impl Tui {
+        async fn new() -> Self {
+            let server = MockServer::start().await;
+            let client = AdminClient::with_token(server.uri(), Some("tok".into()));
+            let mut state = AppState::new();
+            state.session_path = temp_session_path();
+            state.mode = AppMode::Connected;
+            state.set_config(Ok(config()));
+            Self {
+                server,
+                client,
+                state,
+            }
+        }
+
+        async fn on_config(section: ConfigSection, selected: usize) -> Self {
+            let mut t = Self::new().await;
+            t.state.set_view(View::Config);
+            t.state.config_section = section;
+            t.state.credentials_selected = selected;
+            t.state.quota_selected = selected;
+            t
+        }
+
+        async fn reply(&self, verb: &str, route: &str, status: u16, body: Value) {
+            Mock::given(method(verb))
+                .and(path(route))
+                .respond_with(ResponseTemplate::new(status).set_body_json(body))
+                .mount(&self.server)
+                .await;
+        }
+
+        async fn fail(&self, verb: &str, route: &str, body: &str) {
+            Mock::given(method(verb))
+                .and(path(route))
+                .respond_with(ResponseTemplate::new(500).set_body_string(body))
+                .mount(&self.server)
+                .await;
+        }
+
+        /// `PUT /api/admin/config` stores what it gets, like the hub does.
+        async fn accept_config(&self) {
+            Mock::given(method("PUT"))
+                .and(path("/api/admin/config"))
+                .respond_with(|r: &Request| {
+                    ResponseTemplate::new(200).set_body_raw(r.body.clone(), "application/json")
+                })
+                .mount(&self.server)
+                .await;
+        }
+
+        async fn calls(&self) -> Vec<String> {
+            self.server
+                .received_requests()
+                .await
+                .unwrap()
+                .iter()
+                .map(|r| format!("{} {}", r.method, r.url.path()))
+                .collect()
+        }
+
+        async fn body_of_last(&self, route: &str) -> Value {
+            let all = self.server.received_requests().await.unwrap();
+            let last = all.iter().rev().find(|r| r.url.path() == route);
+            serde_json::from_slice(&last.expect("no such request").body).unwrap()
+        }
+
+        fn press(&mut self, code: KeyCode) {
+            self.press_with(code, KeyModifiers::NONE);
+        }
+
+        fn press_with(&mut self, code: KeyCode, modifiers: KeyModifiers) {
+            handle_key(
+                KeyEvent::new(code, modifiers),
+                &self.client,
+                &mut self.state,
+                TERM,
+            );
+        }
+
+        fn press_times(&mut self, code: KeyCode, times: usize) {
+            for _ in 0..times {
+                self.press(code);
+            }
+        }
+
+        fn type_text(&mut self, text: &str) {
+            for c in text.chars() {
+                self.press(KeyCode::Char(c));
+            }
+        }
+
+        fn mouse(&mut self, kind: MouseEventKind, column: u16, row: u16) {
+            let event = MouseEvent {
+                kind,
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            };
+            handle_mouse(event, TERM, &self.client, &mut self.state);
+        }
+
+        fn click(&mut self, column: u16, row: u16) {
+            self.mouse(MouseEventKind::Down(MouseButton::Left), column, row);
+        }
+
+        fn screen(&self) -> Vec<String> {
+            let mut term = Terminal::new(TestBackend::new(TERM.width, TERM.height)).unwrap();
+            term.draw(|f| ui::draw(f, &self.state)).unwrap();
+            term.backend()
+                .buffer()
+                .content()
+                .chunks(TERM.width as usize)
+                .map(|r| r.iter().map(|c| c.symbol()).collect())
+                .collect()
+        }
+
+        /// Clicks the first cell of `text` where the renderer put it.
+        fn click_text(&mut self, text: &str) {
+            let screen = self.screen();
+            let (row, line) = screen
+                .iter()
+                .enumerate()
+                .find(|(_, l)| l.contains(text))
+                .unwrap_or_else(|| panic!("{text:?} is not on screen: {screen:#?}"));
+            let column = line[..line.find(text).unwrap()].chars().count();
+            self.click(column as u16, row as u16);
+        }
+
+        fn form(&self) -> &ProviderFormModal {
+            match &self.state.modal {
+                Modal::ProviderForm(m) => m,
+                other => panic!("expected the credential form, got {other:?}"),
+            }
+        }
+
+        fn form_mut(&mut self) -> &mut ProviderFormModal {
+            match &mut self.state.modal {
+                Modal::ProviderForm(m) => m,
+                other => panic!("expected the credential form, got {other:?}"),
+            }
+        }
+
+        fn quota_form(&self) -> &QuotaFormModal {
+            match &self.state.modal {
+                Modal::QuotaForm(m) => m,
+                other => panic!("expected the quota form, got {other:?}"),
+            }
+        }
+
+        fn form_failure(&self) -> &str {
+            match &self.form().state {
+                FormState::Failed(e) => e,
+                other => panic!("expected a failed form, got {other:?}"),
+            }
+        }
+
+        fn modal_closed(&self) -> bool {
+            matches!(self.state.modal, Modal::None)
+        }
+
+        fn flash(&self) -> &str {
+            self.state.flash.as_deref().unwrap_or("")
+        }
+
+        fn cfg(&self) -> &ConfigPayload {
+            self.state.config.as_ref().unwrap().as_ref().unwrap()
+        }
+
+        fn credential_names(&self) -> Vec<&str> {
+            self.cfg()
+                .credentials
+                .iter()
+                .map(|c| c.name.as_str())
+                .collect()
+        }
+
+        fn unload_config(&mut self) {
+            self.state.config = None;
+        }
+
+        fn wait_for_account(&mut self) {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while self.state.account_rx.is_some() {
+                assert!(std::time::Instant::now() < deadline, "no account answer");
+                drain_account_rx(&mut self.state);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+
+        /// Opens the add form for `name` with `auth_kind`, focused on Save.
+        fn open_login_form(&mut self, name: &str, auth_kind: AuthInputKind) {
+            self.press(KeyCode::Char('a'));
+            self.type_text(name);
+            let form = self.form_mut();
+            form.auth_kind = auth_kind;
+            form.focused = FormField::Save;
+        }
+
+        /// A login waiting for the user to finish in the browser.
+        async fn awaiting(auth_kind: AuthInputKind) -> Self {
+            let mut t = Self::on_config(ConfigSection::Credentials, 0).await;
+            t.open_login_form("claude", auth_kind);
+            t.form_mut().state = FormState::OAuthAwaitingCode {
+                authorization_url: "http-not-a-real-link".into(),
+                state_id: "st-1".into(),
+                code_input: String::new(),
+                user_code: None,
+            };
+            t
+        }
+    }
+
+    fn temp_session_path() -> std::path::PathBuf {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir()
+            .join(format!("llm-hub-tui-flow-{}-{n}", std::process::id()))
+            .join("tui.toml")
+    }
+
+    // ---- Sign-in ----
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn signing_in_from_the_keyboard_loads_every_tab() {
+        let mut t = Tui::new().await;
+        t.reply(
+            "POST",
+            "/auth/login",
+            200,
+            json!({"token": "fresh", "user": {"id": 1, "username": "admin", "permissions": []}}),
+        )
+        .await;
+        t.reply("GET", "/api/admin/status", 200, status_json())
+            .await;
+        t.reply("GET", "/api/admin/config", 200, config_json())
+            .await;
+        t.reply(
+            "GET",
+            "/api/admin/requests/recent",
+            200,
+            requests_json(0, 2, 2),
+        )
+        .await;
+        t.reply("GET", "/api/admin/quota/status", 200, json!({"quotas": []}))
+            .await;
+        t.unload_config();
+        show_login(&t.client, &mut t.state);
+
+        t.type_text("admix");
+        t.press(KeyCode::Backspace);
+        t.press(KeyCode::Char('n'));
+        t.press(KeyCode::Tab);
+        t.type_text("pw?q");
+        t.press(KeyCode::Enter);
+
+        assert_eq!(
+            t.body_of_last("/auth/login").await,
+            json!({"username": "admin", "password": "pw?q"})
+        );
+        assert_eq!(t.state.mode, AppMode::Connected);
+        assert_eq!(t.state.view, View::Status);
+        assert_eq!(t.cfg().credentials.len(), 3);
+        assert_eq!(t.state.requests.items.len(), 2);
+        let screen = t.screen().concat();
+        assert!(screen.contains("Total requests: 77"), "{screen}");
+        assert!(screen.contains("(no quotas configured)"), "{screen}");
+        session::clear(&t.state.session_path);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn login_focus_moves_both_ways_and_esc_quits() {
+        let mut t = Tui::new().await;
+        show_login(&t.client, &mut t.state);
+        t.press(KeyCode::BackTab);
+        assert_eq!(t.state.login.focus, LoginField::ServerUrl);
+        t.type_text("/x");
+        assert_eq!(t.state.login.server_url, format!("{}/x", t.server.uri()));
+        t.press(KeyCode::Up);
+        assert_eq!(t.state.login.focus, LoginField::Password);
+        t.press(KeyCode::Down);
+        assert_eq!(t.state.login.focus, LoginField::ServerUrl);
+        t.press(KeyCode::F(1));
+        assert!(!t.state.should_quit);
+        t.press(KeyCode::Esc);
+        assert!(t.state.should_quit);
+    }
+
+    #[test]
+    fn signing_in_to_an_unreachable_server_shows_why() {
+        let client = AdminClient::new("http://127.0.0.1:9");
+        let mut state = AppState::new();
+        show_login(&client, &mut state);
+        state.login.password = "pw".into();
+        submit_login(&client, &mut state);
+        assert_eq!(state.mode, AppMode::Login);
+        assert_eq!(state.login.focus, LoginField::Password);
+        let err = state.login.error.unwrap();
+        assert!(err.starts_with("transport: "), "{err}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_unsaved_session_still_signs_in_with_a_warning() {
+        let mut t = Tui::new().await;
+        t.reply(
+            "POST",
+            "/auth/login",
+            200,
+            json!({"token": "fresh", "user": {"id": 1, "username": "a", "permissions": []}}),
+        )
+        .await;
+        // The session file's directory cannot be made below a plain file.
+        let blocker = temp_session_path().with_file_name("blocker");
+        std::fs::create_dir_all(blocker.parent().unwrap()).unwrap();
+        std::fs::write(&blocker, "").unwrap();
+        t.state.session_path = blocker.join("dir").join("tui.toml");
+        show_login(&t.client, &mut t.state);
+        t.press(KeyCode::Enter);
+        assert_eq!(t.state.mode, AppMode::Connected);
+        assert!(
+            t.flash()
+                .starts_with("signed in; could not save the session: "),
+            "{}",
+            t.flash()
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_saved_session_that_still_works_skips_the_login_form() {
+        let mut t = Tui::new().await;
+        t.reply("GET", "/api/admin/status", 200, status_json())
+            .await;
+        t.reply("GET", "/api/admin/config", 200, config_json())
+            .await;
+        t.unload_config();
+        let saved = session::SavedSession {
+            server_url: t.server.uri(),
+            token: "saved".into(),
+        };
+        let client = AdminClient::new("http://127.0.0.1:9");
+        start(&client, Some(saved), &mut t.state);
+        assert_eq!(t.state.mode, AppMode::Connected);
+        assert_eq!(client.token().as_deref(), Some("saved"));
+        assert_eq!(t.state.status.unwrap().unwrap().total_requests, 77);
+        assert_eq!(t.state.config.unwrap().unwrap().port, 8787);
+    }
+
+    #[test]
+    fn starting_while_the_hub_is_down_keeps_the_session_and_says_so() {
+        let mut state = AppState::new();
+        state.session_path = temp_session_path();
+        let saved = session::SavedSession {
+            server_url: "http://127.0.0.1:9".into(),
+            token: "saved".into(),
+        };
+        session::save(&state.session_path, &saved).unwrap();
+        let client = AdminClient::new("http://other");
+        start(&client, Some(saved.clone()), &mut state);
+        assert_eq!(state.mode, AppMode::ProxyRequired);
+        assert_eq!(state.view, View::Config);
+        assert!(
+            state
+                .config
+                .unwrap()
+                .unwrap_err()
+                .contains("Proxy is not running")
+        );
+        assert_eq!(session::load(&state.session_path), Some(saved));
+        session::clear(&state.session_path);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_expired_session_drops_the_open_form_and_explains() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 1).await;
+        t.reply("PUT", "/api/admin/config", 401, json!({})).await;
+        t.press(KeyCode::Char('d'));
+        t.press(KeyCode::Char('y'));
+        t.press(KeyCode::Char('a'));
+        check_unauthorized(&t.client, &mut t.state);
+        assert_eq!(t.state.mode, AppMode::Login);
+        assert!(t.modal_closed());
+        assert_eq!(t.client.token(), None);
+        assert!(
+            t.screen()
+                .concat()
+                .contains("Session expired, sign in again")
+        );
+    }
+
+    // ---- Global keys ----
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ctrl_c_quits_even_from_a_modal_but_q_only_closes_help() {
+        let mut t = Tui::new().await;
+        t.press(KeyCode::Char('?'));
+        assert!(matches!(t.state.modal, Modal::Help));
+        t.press(KeyCode::Char('x'));
+        assert!(matches!(t.state.modal, Modal::Help));
+        t.press(KeyCode::Char('q'));
+        assert!(t.modal_closed());
+        assert!(!t.state.should_quit);
+
+        t.press(KeyCode::Char('?'));
+        t.press_with(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        assert!(t.state.should_quit);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn digits_switch_tabs_esc_goes_home_and_q_quits() {
+        let mut t = Tui::new().await;
+        for (key, view) in [
+            ('2', View::Config),
+            ('1', View::Status),
+            ('3', View::Requests),
+        ] {
+            t.press(KeyCode::Char(key));
+            assert_eq!(t.state.view, view, "key {key}");
+        }
+        t.press(KeyCode::Esc);
+        assert_eq!(t.state.view, View::Status);
+        t.press(KeyCode::Char('q'));
+        assert!(t.state.should_quit);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn refresh_reloads_only_what_the_tab_shows() {
+        let mut t = Tui::new().await;
+        t.reply("GET", "/api/admin/status", 200, status_json())
+            .await;
+        t.fail("GET", "/api/admin/quota/status", "quota boom").await;
+        t.press(KeyCode::Char('r'));
+        assert_eq!(
+            t.calls().await,
+            ["GET /api/admin/status", "GET /api/admin/quota/status"]
+        );
+        assert_eq!(t.flash(), "refreshed");
+        let screen = t.screen().concat();
+        assert!(screen.contains("Total requests: 77"), "{screen}");
+        assert!(
+            screen.contains("error: upstream 500: quota boom"),
+            "{screen}"
+        );
+
+        t.reply("GET", "/api/admin/config", 200, json!({"port": 1}))
+            .await;
+        t.press(KeyCode::Char('2'));
+        t.press(KeyCode::Char('r'));
+        assert_eq!(t.calls().await[2..], ["GET /api/admin/config"]);
+        assert_eq!(t.cfg().port, 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn without_a_hub_config_keys_explain_instead_of_calling() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 0).await;
+        t.state.mode = AppMode::ProxyRequired;
+        t.press(KeyCode::Char('a'));
+        assert!(t.modal_closed(), "the add form needs a hub");
+        t.state.set_view(View::Status);
+        t.press(KeyCode::Char('r'));
+        assert!(t.calls().await.is_empty());
+        assert!(
+            t.state
+                .config
+                .unwrap()
+                .unwrap_err()
+                .contains("Proxy is not running")
+        );
+    }
+
+    // ---- Usage tab ----
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn usage_loads_once_and_each_range_key_asks_for_its_window() {
+        let mut t = Tui::new().await;
+        t.reply("GET", "/api/admin/usage/summary", 200, usage_json(3))
+            .await;
+        t.press(KeyCode::Char('4'));
+        assert_eq!(t.state.view, View::Usage);
+        assert_eq!(t.state.usage.range_preset, Some(RangePreset::Today));
+        t.press(KeyCode::Esc);
+        t.press(KeyCode::Char('4'));
+        assert_eq!(t.calls().await.len(), 1, "a loaded summary is reused");
+
+        for key in ['2', '3', '1', 'r'] {
+            t.press(KeyCode::Char(key));
+        }
+        let spans: Vec<i64> = t
+            .server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| {
+                let q: std::collections::HashMap<_, _> = r.url.query_pairs().collect();
+                q["to"].parse::<i64>().unwrap() - q["from"].parse::<i64>().unwrap()
+            })
+            .collect();
+        assert_eq!(spans.len(), 5);
+        assert_eq!(spans[1], 604_800_000, "7 days");
+        assert_eq!(spans[2], 2_592_000_000, "30 days");
+        for today in [spans[0], spans[3], spans[4]] {
+            // A local day is at most 25 h long (DST).
+            assert!((0..=90_000_000).contains(&today), "{today}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn usage_table_scroll_stops_at_both_ends_and_resets_on_reload() {
+        let mut t = Tui::new().await;
+        t.reply("GET", "/api/admin/usage/summary", 200, usage_json(3))
+            .await;
+        t.press(KeyCode::Char('4'));
+        t.press(KeyCode::Up);
+        assert_eq!(t.state.usage.table_offset, 0);
+        t.press_times(KeyCode::Down, 5);
+        assert_eq!(t.state.usage.table_offset, 2);
+        t.mouse(MouseEventKind::ScrollDown, 10, 10);
+        assert_eq!(t.state.usage.table_offset, 2);
+        t.mouse(MouseEventKind::ScrollUp, 10, 10);
+        assert_eq!(t.state.usage.table_offset, 1);
+        t.mouse(MouseEventKind::ScrollDown, 10, 10);
+        assert_eq!(t.state.usage.table_offset, 2);
+        t.press(KeyCode::Up);
+        assert_eq!(t.state.usage.table_offset, 1);
+        t.press(KeyCode::Char('r'));
+        assert_eq!(t.state.usage.table_offset, 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_usage_reload_keeps_the_last_summary() {
+        let mut t = Tui::new().await;
+        t.state.usage.summary = Some(serde_json::from_value(usage_json(1)).unwrap());
+        t.fail("GET", "/api/admin/usage/summary", "db locked").await;
+        t.press(KeyCode::Char('4'));
+        t.press(KeyCode::Char('r'));
+        assert_eq!(
+            t.state.usage.last_error.as_deref(),
+            Some("upstream 500: db locked")
+        );
+        assert!(!t.state.usage.loading);
+        assert_eq!(t.state.usage.summary.unwrap().models[0].model, "m0");
+    }
+
+    // ---- Account tab ----
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn account_loads_in_the_background_then_scrolls_by_provider() {
+        let mut t = Tui::new().await;
+        t.reply(
+            "GET",
+            "/api/admin/account/usage",
+            200,
+            account_json(&["one", "two"]),
+        )
+        .await;
+        t.press(KeyCode::Char('5'));
+        assert!(t.state.account.loading);
+        assert!(t.screen()[3].contains("Loading..."));
+        t.wait_for_account();
+        assert!(!t.state.account.loading);
+        assert!(t.screen()[3].contains("─ one ─"));
+
+        t.press_times(KeyCode::Down, 3);
+        assert_eq!(t.state.account.scroll_offset, 1);
+        assert!(t.screen()[3].contains("─ two ─"));
+        t.press_times(KeyCode::Up, 2);
+        assert_eq!(t.state.account.scroll_offset, 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_account_reload_reports_and_can_be_retried() {
+        let mut t = Tui::new().await;
+        t.state.set_view(View::Account);
+        t.fail("GET", "/api/admin/account/usage", "nope").await;
+        t.press(KeyCode::Char('r'));
+        t.wait_for_account();
+        assert_eq!(
+            t.state.account.last_error.as_deref(),
+            Some("upstream 500: nope")
+        );
+        assert!(!t.state.account.loading);
+        t.press(KeyCode::Char('r'));
+        assert_eq!(t.state.account.last_error, None);
+        t.wait_for_account();
+    }
+
+    #[test]
+    fn an_account_worker_that_dies_clears_loading() {
+        let mut state = AppState::new();
+        let (tx, rx) = std::sync::mpsc::channel();
+        state.account_rx = Some(rx);
+        state.account.loading = true;
+        drain_account_rx(&mut state);
+        assert!(state.account.loading, "still waiting while it runs");
+        drop(tx);
+        drain_account_rx(&mut state);
+        assert!(!state.account.loading);
+        assert!(state.account_rx.is_none());
+    }
+
+    // ---- Requests tab ----
+
+    /// 30 loaded requests; 15 rows fit in an 80x24 terminal.
+    async fn thirty_requests() -> Tui {
+        let mut t = Tui::new().await;
+        t.state.set_view(View::Requests);
+        t.state
+            .set_recent(Ok(serde_json::from_value(requests_json(0, 30, 30)).unwrap()));
+        t
+    }
+
+    fn cursor(t: &Tui) -> (usize, usize) {
+        (t.state.requests.selected, t.state.requests.scroll_offset)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn request_keys_keep_the_selection_in_view() {
+        let mut t = thirty_requests().await;
+        t.press_times(KeyCode::Down, 14);
+        assert_eq!(cursor(&t), (14, 0));
+        t.press(KeyCode::Char('j'));
+        assert_eq!(cursor(&t), (15, 1));
+        let screen = t.screen().concat();
+        assert!(screen.contains("model-015") && !screen.contains("model-000"));
+
+        t.press(KeyCode::PageDown);
+        assert_eq!(cursor(&t), (29, 15));
+        t.press(KeyCode::Down);
+        assert_eq!(cursor(&t), (29, 15), "stops at the last row");
+        t.press_times(KeyCode::Up, 14);
+        assert_eq!(cursor(&t), (15, 15));
+        t.press(KeyCode::Char('k'));
+        assert_eq!(cursor(&t), (14, 14));
+        t.press(KeyCode::PageUp);
+        assert_eq!(cursor(&t), (0, 0));
+        t.press(KeyCode::End);
+        assert_eq!(cursor(&t), (29, 15));
+        t.press(KeyCode::Home);
+        assert_eq!(cursor(&t), (0, 0));
+        assert!(t.calls().await.is_empty(), "everything is already loaded");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_wheel_moves_the_selection_and_scrolls_with_it() {
+        let mut t = thirty_requests().await;
+        for _ in 0..15 {
+            t.mouse(MouseEventKind::ScrollDown, 10, 10);
+        }
+        assert_eq!(cursor(&t), (15, 1));
+        for _ in 0..15 {
+            t.mouse(MouseEventKind::ScrollUp, 10, 10);
+        }
+        assert_eq!(cursor(&t), (0, 0));
+        t.mouse(MouseEventKind::ScrollUp, 10, 10);
+        assert_eq!(cursor(&t), (0, 0));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clicking_a_request_row_selects_the_request_drawn_there() {
+        let mut t = thirty_requests().await;
+        t.click_text("model-004");
+        assert_eq!(t.state.requests.selected, 4);
+        t.press(KeyCode::End);
+        t.click_text("model-020");
+        assert_eq!(t.state.requests.selected, 20);
+        t.click_text("started ");
+        assert_eq!(t.state.requests.selected, 20, "the header is not a row");
+    }
+
+    /// 50 of 60 requests loaded, with the last page ready on the server.
+    async fn first_page_of_two() -> Tui {
+        let mut t = Tui::new().await;
+        t.state.set_view(View::Requests);
+        t.state
+            .set_recent(Ok(serde_json::from_value(requests_json(0, 50, 60)).unwrap()));
+        Mock::given(method("GET"))
+            .and(path("/api/admin/requests/recent"))
+            .and(query_param("limit", "50"))
+            .and(query_param("offset", "50"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(requests_json(50, 10, 60)))
+            .mount(&t.server)
+            .await;
+        t
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn nearing_the_end_loads_the_next_page_once() {
+        type Move = fn(&mut Tui);
+        let moves: [(&str, usize, Move); 4] = [
+            ("down", 44, |t| t.press(KeyCode::Down)),
+            ("page down", 35, |t| t.press(KeyCode::PageDown)),
+            ("end", 0, |t| t.press(KeyCode::End)),
+            ("wheel", 44, |t| t.mouse(MouseEventKind::ScrollDown, 10, 10)),
+        ];
+        for (name, from, go) in moves {
+            let mut t = first_page_of_two().await;
+            t.state.requests.selected = from;
+            go(&mut t);
+            assert_eq!(t.state.requests.items.len(), 60, "{name}");
+            assert_eq!(t.state.requests.items[50].id, "r50", "{name}");
+            go(&mut t);
+            assert_eq!(t.calls().await.len(), 1, "{name}: nothing more to load");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn moving_far_from_the_end_does_not_load_more() {
+        let mut t = first_page_of_two().await;
+        t.state.requests.selected = 43;
+        t.press(KeyCode::Down);
+        assert!(t.calls().await.is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_next_page_keeps_the_loaded_rows() {
+        let mut t = Tui::new().await;
+        t.state.set_view(View::Requests);
+        t.state
+            .set_recent(Ok(serde_json::from_value(requests_json(0, 50, 60)).unwrap()));
+        t.fail("GET", "/api/admin/requests/recent", "gone").await;
+        t.press(KeyCode::End);
+        assert_eq!(t.state.requests.items.len(), 50);
+        assert_eq!(
+            t.state.requests.last_error.as_deref(),
+            Some("upstream 500: gone")
+        );
+        assert!(!t.state.requests.loading, "a retry must be possible");
+    }
+
+    // ---- Mouse ----
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clicking_tabs_switches_and_loads_them() {
+        let mut t = Tui::new().await;
+        t.reply("GET", "/api/admin/usage/summary", 200, usage_json(0))
+            .await;
+        t.reply("GET", "/api/admin/account/usage", 200, account_json(&[]))
+            .await;
+        for (label, view) in [
+            ("3 Requests", View::Requests),
+            ("4 Usage", View::Usage),
+            ("5 Account", View::Account),
+            ("1 Status", View::Status),
+        ] {
+            t.click_text(label);
+            assert_eq!(t.state.view, view, "{label}");
+        }
+        t.wait_for_account();
+        assert!(t.state.account.usage.is_some());
+        assert!(t.state.usage.summary.is_some());
+        t.click(10, 10);
+        t.click(10, 23);
+        assert_eq!(t.state.view, View::Status);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clicking_a_usage_range_loads_it() {
+        let mut t = Tui::new().await;
+        t.reply("GET", "/api/admin/usage/summary", 200, usage_json(0))
+            .await;
+        t.state.set_view(View::Usage);
+        for (label, preset) in [
+            ("All", RangePreset::All),
+            ("30d", RangePreset::D30),
+            ("7d", RangePreset::D7),
+            ("Today", RangePreset::Today),
+        ] {
+            t.click_text(label);
+            assert_eq!(t.state.usage.range_preset, Some(preset), "{label}");
+        }
+        assert_eq!(t.calls().await.len(), 4);
+        // The gap after the last label is not a button.
+        t.click(60, 3);
+        assert_eq!(t.calls().await.len(), 4);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clicking_a_section_tab_switches_the_config_section() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 0).await;
+        for (label, section) in [
+            (" Settings ", ConfigSection::Settings),
+            (" Quotas ", ConfigSection::Quotas),
+            (" Models ", ConfigSection::Models),
+            (" Credentials ", ConfigSection::Credentials),
+        ] {
+            t.click_text(label);
+            assert_eq!(t.state.config_section, section, "{label}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_wheel_moves_the_selected_credential() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 0).await;
+        t.mouse(MouseEventKind::ScrollDown, 10, 10);
+        assert_eq!(t.state.credentials_selected, 1);
+        t.mouse(MouseEventKind::ScrollUp, 10, 10);
+        assert_eq!(t.state.credentials_selected, 0);
+        t.mouse(MouseEventKind::Moved, 10, 10);
+        assert_eq!(t.state.credentials_selected, 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_open_modal_swallows_the_mouse() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 0).await;
+        for open in ['?', 'a'] {
+            t.press(KeyCode::Char(open));
+            t.mouse(MouseEventKind::ScrollDown, 10, 10);
+            t.click(5, 1);
+            assert_eq!(t.state.credentials_selected, 0);
+            assert_eq!(t.state.view, View::Config);
+            assert!(!t.modal_closed());
+            assert_eq!(t.flash(), "", "no login page to re-open");
+            t.press(KeyCode::Esc);
+        }
+    }
+
+    /// The address is no real link, so the platform launcher opens nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clicking_a_pending_login_reopens_its_page() {
+        let mut t = Tui::awaiting(AuthInputKind::OAuthAnthropic).await;
+        t.click(40, 12);
+        // A machine without a launcher (CI) gets the second message.
+        assert!(
+            t.flash() == "re-opening authorization URL…"
+                || t.flash().starts_with("could not open browser: "),
+            "{}",
+            t.flash()
+        );
+        assert!(matches!(
+            t.form().state,
+            FormState::OAuthAwaitingCode { .. }
+        ));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn toolbar_actions_match_their_labels() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 1).await;
+        t.reply("GET", "/api/admin/config", 200, json!({"port": 1}))
+            .await;
+        let mut run = |action| {
+            t.state.modal = Modal::None;
+            dispatch_provider_action(action, &t.client, &mut t.state);
+            t.state.modal.clone()
+        };
+        assert!(matches!(
+            run(ProviderAction::Add),
+            Modal::ProviderForm(m) if matches!(m.mode, FormMode::Add)
+        ));
+        assert!(matches!(
+            run(ProviderAction::Edit),
+            Modal::ProviderForm(m) if m.name == "spare"
+        ));
+        assert!(matches!(
+            run(ProviderAction::Delete),
+            Modal::DeleteConfirm(m) if m.credential_name == "spare"
+        ));
+        assert!(matches!(
+            run(ProviderAction::Test),
+            Modal::TestProvider(m) if m.credential_name == "spare"
+        ));
+        assert!(matches!(run(ProviderAction::Refresh), Modal::None));
+        assert_eq!(t.cfg().port, 1);
+    }
+
+    // ---- Config tab: sections, affinity, quota rules ----
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn section_keys_wrap_around_both_ways() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 0).await;
+        for section in [
+            ConfigSection::Models,
+            ConfigSection::Quotas,
+            ConfigSection::Settings,
+            ConfigSection::Credentials,
+        ] {
+            t.press(KeyCode::Right);
+            assert_eq!(t.state.config_section, section);
+        }
+        t.press(KeyCode::Left);
+        assert_eq!(t.state.config_section, ConfigSection::Settings);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn toggling_affinity_saves_the_opposite_value() {
+        let mut t = Tui::on_config(ConfigSection::Settings, 0).await;
+        t.accept_config().await;
+        t.press(KeyCode::Char('e'));
+        assert_eq!(
+            t.body_of_last("/api/admin/config").await["affinity"],
+            json!({"enabled": false, "headers": ["x-session-id"]})
+        );
+        assert!(!t.cfg().affinity.enabled);
+        assert_eq!(t.flash(), "affinity disabled");
+        t.press(KeyCode::Char('e'));
+        assert_eq!(t.flash(), "affinity enabled");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_refused_affinity_toggle_changes_nothing() {
+        let mut t = Tui::on_config(ConfigSection::Settings, 0).await;
+        t.fail("PUT", "/api/admin/config", "locked").await;
+        t.press(KeyCode::Char('e'));
+        assert_eq!(t.flash(), "toggle failed: upstream 500: locked");
+        assert!(t.cfg().affinity.enabled);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn adding_a_quota_rule_from_the_keyboard() {
+        let mut t = Tui::on_config(ConfigSection::Quotas, 0).await;
+        t.accept_config().await;
+        t.press(KeyCode::Char('a'));
+        t.type_text("sparex");
+        t.press(KeyCode::Backspace);
+        for text in ["7d", "10", "20", "30"] {
+            t.press(KeyCode::Down);
+            t.type_text(text);
+        }
+        t.press(KeyCode::Down);
+        t.press_times(KeyCode::Backspace, 2);
+        t.type_text("55");
+        t.press(KeyCode::Down);
+        // Typing on Save edits nothing.
+        t.type_text("z");
+        t.press(KeyCode::Enter);
+
+        assert!(t.modal_closed());
+        assert_eq!(t.flash(), "quota rule added");
+        assert_eq!(
+            t.body_of_last("/api/admin/config").await["quota"][2],
+            json!({"provider": "spare", "window": "7d", "max_requests": 10,
+                   "max_input_tokens": 20, "max_output_tokens": 30, "warn_pct": 55})
+        );
+        assert_eq!(t.cfg().quota.len(), 3);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn editing_a_quota_rule_replaces_only_that_rule() {
+        let mut t = Tui::on_config(ConfigSection::Quotas, 0).await;
+        t.accept_config().await;
+        t.press(KeyCode::Down);
+        t.press(KeyCode::Char('e'));
+        assert_eq!(t.quota_form().max_input_tokens, "9000");
+        t.press_times(KeyCode::Down, 3);
+        t.press(KeyCode::Backspace);
+        t.press_times(KeyCode::Up, 4);
+        assert_eq!(t.quota_form().focused, QuotaField::Save);
+        t.press(KeyCode::Enter);
+
+        assert_eq!(t.flash(), "quota rule updated");
+        let sent = t.body_of_last("/api/admin/config").await;
+        assert_eq!(sent["quota"].as_array().unwrap().len(), 2);
+        assert_eq!(sent["quota"][0]["max_requests"], 100);
+        assert_eq!(
+            sent["quota"][1],
+            json!({"provider": "zai-1", "window": "1d", "max_requests": null,
+                   "max_input_tokens": 900, "max_output_tokens": null, "warn_pct": 80})
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_quota_form_explains_why_it_cannot_save() {
+        let mut t = Tui::on_config(ConfigSection::Quotas, 0).await;
+        t.fail("PUT", "/api/admin/config", "bad window").await;
+        t.press(KeyCode::Char('a'));
+        t.press(KeyCode::Up);
+        t.press(KeyCode::Enter);
+        assert_eq!(
+            t.quota_form().error.as_deref(),
+            Some("provider is required")
+        );
+
+        t.press(KeyCode::Down);
+        t.type_text("p");
+        assert_eq!(t.quota_form().error, None, "typing clears the error");
+        t.press(KeyCode::Up);
+        t.press(KeyCode::Enter);
+        assert_eq!(t.quota_form().error.as_deref(), Some("window is required"));
+
+        t.press_times(KeyCode::Down, 2);
+        t.type_text("x");
+        t.press_times(KeyCode::Up, 2);
+        t.press(KeyCode::Enter);
+        assert_eq!(
+            t.quota_form().error.as_deref(),
+            Some("save failed: upstream 500: bad window")
+        );
+        assert_eq!(t.cfg().quota.len(), 2);
+
+        t.state.mode = AppMode::ProxyRequired;
+        t.press(KeyCode::Enter);
+        let err = t.quota_form().error.clone().unwrap();
+        assert!(err.contains("Proxy is not running"), "{err}");
+
+        t.unload_config();
+        t.press(KeyCode::Enter);
+        assert_eq!(t.quota_form().error.as_deref(), Some("config not loaded"));
+
+        t.press(KeyCode::F(1));
+        assert!(!t.modal_closed());
+        t.press(KeyCode::Esc);
+        assert!(t.modal_closed());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_quota_edit_whose_rule_vanished_is_refused() {
+        let mut t = Tui::on_config(ConfigSection::Quotas, 1).await;
+        t.press(KeyCode::Char('e'));
+        let mut cfg = config();
+        cfg.quota.truncate(1);
+        t.state.set_config(Ok(cfg));
+        t.press(KeyCode::Up);
+        t.press(KeyCode::Enter);
+        assert_eq!(
+            t.quota_form().error.as_deref(),
+            Some("quota list changed; press Esc and reopen")
+        );
+        assert!(t.calls().await.is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn deleting_the_last_quota_rule_moves_the_selection_up() {
+        let mut t = Tui::on_config(ConfigSection::Quotas, 1).await;
+        t.accept_config().await;
+        t.press(KeyCode::Char('d'));
+        assert_eq!(t.flash(), "quota rule deleted");
+        assert_eq!(t.cfg().quota.len(), 1);
+        assert_eq!(t.cfg().quota[0].window, "5h");
+        assert_eq!(t.state.quota_selected, 0);
+        t.press(KeyCode::Char('d'));
+        assert!(t.cfg().quota.is_empty());
+        // Nothing left: neither key may act.
+        t.press(KeyCode::Char('d'));
+        t.press(KeyCode::Char('e'));
+        assert!(t.modal_closed());
+        assert_eq!(t.calls().await.len(), 2);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_refused_quota_delete_keeps_the_rule() {
+        let mut t = Tui::on_config(ConfigSection::Quotas, 1).await;
+        t.fail("PUT", "/api/admin/config", "locked").await;
+        t.press(KeyCode::Char('d'));
+        assert_eq!(t.flash(), "delete failed: upstream 500: locked");
+        assert_eq!(t.cfg().quota.len(), 2);
+        assert_eq!(t.state.quota_selected, 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn config_actions_wait_for_the_config() {
+        for section in [
+            ConfigSection::Credentials,
+            ConfigSection::Quotas,
+            ConfigSection::Settings,
+        ] {
+            let mut t = Tui::on_config(section, 0).await;
+            t.unload_config();
+            for key in ['e', 'd', 't'] {
+                t.press(KeyCode::Char(key));
+                assert!(t.modal_closed(), "'{key}' in {section:?}");
+            }
+            assert!(t.calls().await.is_empty(), "{section:?}");
+        }
+    }
+
+    // ---- Testing a credential ----
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn testing_a_credential_sends_the_typed_model_and_shows_the_result() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 1).await;
+        t.reply(
+            "POST",
+            "/api/admin/credentials/spare/test",
+            200,
+            json!({"success": false, "status_code": 402, "latency_ms": 12, "error": "no balance"}),
+        )
+        .await;
+        t.press(KeyCode::Char('t'));
+        assert!(t.screen().concat().contains("Model:  deepseek-chat"));
+        t.press_times(KeyCode::Backspace, 4);
+        t.type_text("v4");
+        t.press(KeyCode::Enter);
+        assert_eq!(
+            t.body_of_last("/api/admin/credentials/spare/test").await,
+            json!({"model": "deepseek-v4"})
+        );
+        let screen = t.screen().concat();
+        assert!(
+            screen.contains("FAIL • status=402 • latency=12ms"),
+            "{screen}"
+        );
+        assert!(screen.contains("error: no balance"), "{screen}");
+        // A finished test takes no more typing.
+        t.type_text("x");
+        assert!(t.screen().concat().contains("Model:  deepseek-v4 "));
+        t.press(KeyCode::Esc);
+        assert!(t.modal_closed());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_test_the_hub_refuses_is_shown_as_an_error() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 0).await;
+        t.fail("POST", "/api/admin/credentials/zai-1/test", "nope")
+            .await;
+        t.press(KeyCode::Char('t'));
+        t.press(KeyCode::Enter);
+        let screen = t.screen().concat();
+        assert!(
+            screen.contains("transport error: upstream 500: nope"),
+            "{screen}"
+        );
+    }
+
+    #[test]
+    fn the_test_modal_suggests_a_model_of_the_right_vendor() {
+        for (kind, model) in [
+            ("anthropic", "claude-3-5-haiku-latest"),
+            ("zai", "glm-4.5-air"),
+            ("openai", "gpt-4o-mini"),
+            ("kimi", "kimi-k2-0711-preview"),
+            ("groq", ""),
+        ] {
+            let mut cfg = config();
+            cfg.credentials[0].kind = kind.into();
+            let mut state = AppState::new();
+            state.set_config(Ok(cfg));
+            open_test_modal(&mut state);
+            let Modal::TestProvider(m) = state.modal else {
+                panic!("no test modal for {kind}");
+            };
+            assert_eq!(m.model_input, model, "{kind}");
+        }
+    }
+
+    // ---- Deleting a credential ----
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn deleting_a_credential_asks_first_then_saves_without_it() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 1).await;
+        t.accept_config().await;
+        t.press(KeyCode::Char('d'));
+        t.press(KeyCode::Char('n'));
+        assert!(t.modal_closed());
+        assert!(t.calls().await.is_empty());
+
+        t.press(KeyCode::Char('d'));
+        t.press(KeyCode::Char('y'));
+        assert!(t.modal_closed());
+        assert_eq!(t.flash(), "deleted spare");
+        assert_eq!(t.credential_names(), ["zai-1", "claude"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_credential_in_use_cannot_be_deleted() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 0).await;
+        t.press(KeyCode::Char('d'));
+        t.press(KeyCode::Char('y'));
+        assert!(matches!(t.state.modal, Modal::DeleteConfirm(_)));
+        assert!(t.calls().await.is_empty());
+        let screen = t.screen().concat();
+        assert!(screen.contains("Cannot delete 'zai-1'"), "{screen}");
+        assert!(screen.contains("• model 'smart'"), "{screen}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_delete_that_cannot_be_done_says_why() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 1).await;
+        t.fail("PUT", "/api/admin/config", "locked").await;
+        t.press(KeyCode::Char('d'));
+        t.press(KeyCode::Char('y'));
+        assert_eq!(t.flash(), "delete failed: upstream 500: locked");
+        assert_eq!(t.credential_names(), ["zai-1", "spare", "claude"]);
+
+        t.press(KeyCode::Char('d'));
+        let mut cfg = config();
+        cfg.credentials.truncate(1);
+        t.state.set_config(Ok(cfg));
+        t.press(KeyCode::Char('y'));
+        assert_eq!(t.flash(), "delete failed: credential index out of range");
+        assert_eq!(t.credential_names(), ["zai-1"]);
+
+        t.state.set_config(Ok(config()));
+        t.state.credentials_selected = 1;
+        t.press(KeyCode::Char('d'));
+        t.unload_config();
+        t.press(KeyCode::Char('y'));
+        assert_eq!(t.flash(), "delete failed: config not loaded");
+    }
+
+    // ---- Credential form ----
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn adding_a_credential_from_the_keyboard() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 0).await;
+        t.accept_config().await;
+        t.press(KeyCode::Char('a'));
+        t.type_text("workk");
+        t.press(KeyCode::Backspace);
+        // Kind, both URLs, format, auth kind, then the auth value.
+        t.press_times(KeyCode::Down, 6);
+        t.type_text("sk-1");
+        t.press_times(KeyCode::Down, 2);
+        t.press(KeyCode::Enter);
+
+        assert!(t.modal_closed());
+        assert_eq!(t.flash(), "added work");
+        let sent = t.body_of_last("/api/admin/config").await;
+        assert_eq!(
+            sent["credentials"][3],
+            json!({
+                "name": "work", "kind": "anthropic", "mode": "enabled", "enabled": true,
+                "auth": {"type": "api_key", "value": "sk-1"},
+                "anthropic_base_url": null, "openai_base_url": null,
+                "thinking_mode": null, "format_mode": "both", "max_concurrent": null
+            })
+        );
+        assert_eq!(sent["models"].as_array().unwrap().len(), 2);
+        assert_eq!(t.credential_names(), ["zai-1", "spare", "claude", "work"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn editing_a_credential_keeps_what_the_form_does_not_show() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 1).await;
+        t.accept_config().await;
+        t.press(KeyCode::Char('e'));
+        t.press_times(KeyCode::Down, 2);
+        t.type_text("https://a");
+        t.press(KeyCode::Down);
+        t.type_text("https://o");
+        t.form_mut().focused = FormField::Save;
+        t.press(KeyCode::Enter);
+
+        assert_eq!(t.flash(), "updated spare");
+        let sent = t.body_of_last("/api/admin/config").await;
+        assert_eq!(sent["credentials"].as_array().unwrap().len(), 3);
+        let spare = &sent["credentials"][1];
+        assert_eq!(spare["anthropic_base_url"], "https://a");
+        assert_eq!(spare["openai_base_url"], "https://o");
+        assert_eq!(spare["auth"], json!({"type": "api_key", "value": "ds-key"}));
+        assert_eq!(spare["max_concurrent"], 3);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_save_keeps_the_form_and_enter_retries_it() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 0).await;
+        Mock::given(method("PUT"))
+            .respond_with(ResponseTemplate::new(500).set_body_string("busy"))
+            .up_to_n_times(1)
+            .mount(&t.server)
+            .await;
+        t.accept_config().await;
+        t.press(KeyCode::Char('e'));
+        t.press(KeyCode::Up);
+        t.press(KeyCode::Enter);
+        assert_eq!(t.form_failure(), "upstream 500: busy");
+        // A failed form takes no typing until it is retried.
+        t.type_text("x");
+        assert_eq!(t.form().name, "zai-1");
+        t.press(KeyCode::Enter);
+        assert!(t.modal_closed());
+        assert_eq!(t.flash(), "updated zai-1");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_invalid_or_stale_form_is_refused_before_saving() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 2).await;
+        t.press(KeyCode::Char('a'));
+        t.press(KeyCode::Up);
+        t.press(KeyCode::Enter);
+        assert_eq!(t.form().error.as_deref(), Some("name is required"));
+        t.press(KeyCode::Esc);
+        assert!(t.modal_closed());
+
+        t.state.credentials_selected = 1;
+        t.press(KeyCode::Char('e'));
+        t.press(KeyCode::Up);
+        let mut cfg = config();
+        cfg.credentials.truncate(1);
+        t.state.set_config(Ok(cfg));
+        t.press(KeyCode::Enter);
+        assert_eq!(
+            t.form().error.as_deref(),
+            Some("credential list changed; press Esc and reopen")
+        );
+
+        t.unload_config();
+        t.press(KeyCode::Enter);
+        assert_eq!(t.form().error.as_deref(), Some("config not loaded"));
+        assert!(t.calls().await.is_empty());
+    }
+
+    #[test]
+    fn left_and_right_cycle_the_focused_choice_only() {
+        let mut m = ProviderFormModal::new_for_add();
+        m.kind = ProviderKind::Minimax;
+        m.error = Some("old".into());
+
+        m.focused = FormField::FormatMode;
+        cycle_field_value(&mut m, true);
+        assert_eq!(m.format_mode, FormatModeInput::Anthropic);
+        assert_eq!(m.error, None);
+        cycle_field_value(&mut m, false);
+        assert_eq!(m.format_mode, FormatModeInput::Both);
+
+        m.focused = FormField::ThinkingMode;
+        cycle_field_value(&mut m, false);
+        assert_eq!(m.thinking_mode, ThinkingModeInput::StripAll);
+        cycle_field_value(&mut m, true);
+        cycle_field_value(&mut m, true);
+        assert_eq!(m.thinking_mode, ThinkingModeInput::SplitOnly);
+
+        m.focused = FormField::SanitizeEmptyTools;
+        cycle_field_value(&mut m, true);
+        assert!(m.sanitize_empty_tools);
+
+        m.focused = FormField::Mode;
+        cycle_field_value(&mut m, true);
+        assert_eq!(m.provider_mode, ProviderModeInput::Monitor);
+        cycle_field_value(&mut m, false);
+        cycle_field_value(&mut m, false);
+        assert_eq!(m.provider_mode, ProviderModeInput::Disabled);
+
+        m.focused = FormField::AuthKind;
+        cycle_field_value(&mut m, true);
+        assert_eq!(m.auth_kind, AuthInputKind::Bearer);
+        cycle_field_value(&mut m, false);
+        cycle_field_value(&mut m, false);
+        assert_eq!(m.auth_kind, AuthInputKind::LoginMuse);
+
+        // Leaving MiniMax drops its thinking mode.
+        m.focused = FormField::Kind;
+        cycle_field_value(&mut m, false);
+        assert_eq!(m.kind, ProviderKind::Codex);
+        assert_eq!(m.thinking_mode, ThinkingModeInput::Unset);
+
+        m.focused = FormField::Name;
+        cycle_field_value(&mut m, true);
+        assert_eq!(m.name, "");
+        assert_eq!(m.kind, ProviderKind::Codex);
+    }
+
+    // ---- Browser logins ----
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn adding_a_login_saves_an_empty_credential_then_starts_the_login() {
+        for (auth_kind, vendor, stored) in [
+            (
+                AuthInputKind::OAuthAnthropic,
+                "anthropic",
+                json!({"type": "anthropic_oauth", "access_token": "",
+                       "refresh_token": "", "expires_at_ms": 0}),
+            ),
+            (
+                AuthInputKind::OAuthOpenAi,
+                "openai",
+                json!({"type": "openai_oauth", "access_token": "",
+                       "refresh_token": "", "expires_at_ms": 0}),
+            ),
+            (
+                AuthInputKind::LoginMuse,
+                "muse",
+                json!({"type": "bearer", "value": ""}),
+            ),
+        ] {
+            let mut t = Tui::on_config(ConfigSection::Credentials, 0).await;
+            t.accept_config().await;
+            let route = format!("/api/admin/oauth/{vendor}/start");
+            t.reply("POST", &route, 200, oauth_start_json("visit example.test"))
+                .await;
+            t.open_login_form("fresh", auth_kind);
+            t.press(KeyCode::Enter);
+
+            assert_eq!(
+                t.calls().await,
+                ["PUT /api/admin/config".to_string(), format!("POST {route}")]
+            );
+            assert_eq!(
+                t.body_of_last("/api/admin/config").await["credentials"][3]["auth"],
+                stored
+            );
+            assert_eq!(
+                t.body_of_last(&route).await,
+                json!({"credential_name": "fresh"})
+            );
+            assert!(matches!(
+                &t.form().state,
+                FormState::OAuthAwaitingCode { state_id, .. } if state_id == "st-1"
+            ));
+            assert_eq!(t.flash(), "visit example.test", "{vendor}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_web_login_page_is_handed_to_the_browser() {
+        for selected in [None, Some(2)] {
+            let mut t = Tui::on_config(ConfigSection::Credentials, 0).await;
+            t.accept_config().await;
+            t.reply(
+                "POST",
+                "/api/admin/oauth/anthropic/start",
+                200,
+                oauth_start_json("http-not-a-real-link"),
+            )
+            .await;
+            match selected {
+                None => t.open_login_form("fresh", AuthInputKind::OAuthAnthropic),
+                Some(i) => {
+                    t.state.credentials_selected = i;
+                    t.press(KeyCode::Char('e'));
+                    t.press(KeyCode::Up);
+                }
+            }
+            t.press(KeyCode::Enter);
+            assert!(
+                t.flash() == "opening authorization URL in your browser…"
+                    || t.flash().starts_with("could not auto-open browser ("),
+                "{}",
+                t.flash()
+            );
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_login_that_failed_to_start_is_retried_without_adding_twice() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 0).await;
+        t.accept_config().await;
+        t.fail("POST", "/api/admin/oauth/openai/start", "no route")
+            .await;
+        t.open_login_form("fresh", AuthInputKind::OAuthOpenAi);
+        t.press(KeyCode::Enter);
+        assert_eq!(
+            t.form_failure(),
+            "oauth_start failed: upstream 500: no route. Press Enter to retry, or Esc to abort."
+        );
+        t.press(KeyCode::Enter);
+        assert_eq!(
+            t.calls().await,
+            [
+                "PUT /api/admin/config",
+                "POST /api/admin/oauth/openai/start",
+                "POST /api/admin/oauth/openai/start"
+            ]
+        );
+        assert_eq!(t.cfg().credentials.len(), 4);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_login_is_not_started_for_a_credential_that_was_not_saved() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 0).await;
+        t.fail("PUT", "/api/admin/config", "busy").await;
+        t.open_login_form("bad name", AuthInputKind::OAuthAnthropic);
+        t.press(KeyCode::Enter);
+        assert_eq!(
+            t.form().error.as_deref(),
+            Some("name may contain only letters, digits, '-' and '_'")
+        );
+        assert!(t.calls().await.is_empty());
+
+        t.form_mut().name = "fresh".into();
+        t.press(KeyCode::Enter);
+        assert_eq!(
+            t.form_failure(),
+            "PUT failed (credential not added): upstream 500: busy"
+        );
+        assert_eq!(t.calls().await, ["PUT /api/admin/config"]);
+
+        t.unload_config();
+        t.press(KeyCode::Enter);
+        assert_eq!(t.form().error.as_deref(), Some("config not loaded"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn signing_in_again_saves_only_when_a_field_changed() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 2).await;
+        t.accept_config().await;
+        t.reply(
+            "POST",
+            "/api/admin/oauth/anthropic/start",
+            200,
+            oauth_start_json("visit example.test"),
+        )
+        .await;
+        t.press(KeyCode::Char('e'));
+        t.press(KeyCode::Up);
+        t.press(KeyCode::Enter);
+        assert_eq!(
+            t.calls().await,
+            ["POST /api/admin/oauth/anthropic/start"],
+            "an unchanged credential is not saved"
+        );
+        assert_eq!(t.flash(), "visit example.test");
+        t.press(KeyCode::Esc);
+
+        t.press(KeyCode::Char('e'));
+        t.type_text("-2");
+        t.press(KeyCode::Up);
+        t.press(KeyCode::Enter);
+        assert_eq!(
+            t.calls().await[1..],
+            [
+                "PUT /api/admin/config",
+                "POST /api/admin/oauth/anthropic/start"
+            ]
+        );
+        let sent = &t.body_of_last("/api/admin/config").await["credentials"][2];
+        assert_eq!(sent["name"], "claude-2");
+        assert_eq!(
+            sent["auth"]["refresh_token"], "rt",
+            "the old login works until the new one lands"
+        );
+        assert_eq!(
+            t.body_of_last("/api/admin/oauth/anthropic/start").await,
+            json!({"credential_name": "claude-2"})
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_login_edit_that_cannot_proceed_says_why() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 2).await;
+        t.fail("PUT", "/api/admin/config", "busy").await;
+        t.fail("POST", "/api/admin/oauth/openai/start", "down")
+            .await;
+        t.fail("POST", "/api/admin/oauth/muse/start", "down too")
+            .await;
+        t.press(KeyCode::Char('e'));
+        for (kind, message) in [
+            (AuthInputKind::OAuthOpenAi, "upstream 500: down"),
+            (AuthInputKind::LoginMuse, "upstream 500: down too"),
+        ] {
+            let form = t.form_mut();
+            form.auth_kind = kind;
+            form.focused = FormField::Save;
+            t.press(KeyCode::Enter);
+            assert_eq!(t.form_failure(), message);
+        }
+
+        t.form_mut().name = "renamed".into();
+        t.press(KeyCode::Enter);
+        assert_eq!(t.form_failure(), "upstream 500: busy");
+
+        t.form_mut().name = String::new();
+        t.press(KeyCode::Enter);
+        assert_eq!(t.form().error.as_deref(), Some("name is required"));
+
+        let form = t.form_mut();
+        form.name = "claude".into();
+        form.auth_kind = AuthInputKind::OAuthAnthropic;
+        let mut cfg = config();
+        cfg.credentials.truncate(2);
+        t.state.set_config(Ok(cfg));
+        t.press(KeyCode::Enter);
+        assert_eq!(
+            t.form().error.as_deref(),
+            Some("credential list changed; press Esc and reopen")
+        );
+
+        t.unload_config();
+        t.press(KeyCode::Enter);
+        assert_eq!(t.form().error.as_deref(), Some("config not loaded"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pasted_code_is_exchanged_and_the_new_config_shown() {
+        for (kind, vendor) in [
+            (AuthInputKind::OAuthAnthropic, "anthropic"),
+            (AuthInputKind::OAuthOpenAi, "openai"),
+        ] {
+            let mut t = Tui::awaiting(kind).await;
+            let route = format!("/api/admin/oauth/{vendor}/complete");
+            t.reply(
+                "POST",
+                &route,
+                200,
+                json!({"success": true, "error": null, "config": {"port": 4242}}),
+            )
+            .await;
+            t.press(KeyCode::Enter);
+            assert_eq!(
+                t.form().error.as_deref(),
+                Some("paste the authorization code first")
+            );
+            assert!(t.calls().await.is_empty());
+
+            t.type_text(" ab#cx");
+            t.press(KeyCode::Backspace);
+            t.press(KeyCode::Enter);
+            assert_eq!(
+                t.body_of_last(&route).await,
+                json!({"state_id": "st-1", "code": "ab#c", "credential_name": "claude"})
+            );
+            assert!(t.modal_closed());
+            assert_eq!(t.flash(), "OAuth complete — claude updated");
+            assert_eq!(t.cfg().port, 4242);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_login_answer_without_config_reloads_it() {
+        let mut t = Tui::awaiting(AuthInputKind::LoginMuse).await;
+        t.reply(
+            "POST",
+            "/api/admin/oauth/muse/complete",
+            200,
+            json!({"success": true, "error": null, "config": null}),
+        )
+        .await;
+        t.reply("GET", "/api/admin/config", 200, json!({"port": 99}))
+            .await;
+        t.press(KeyCode::Enter);
+        assert!(t.modal_closed(), "a device login needs no pasted code");
+        assert_eq!(t.cfg().port, 99);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_login_not_approved_yet_can_be_checked_again() {
+        let mut t = Tui::awaiting(AuthInputKind::LoginMuse).await;
+        t.reply(
+            "POST",
+            "/api/admin/oauth/muse/complete",
+            200,
+            json!({"success": false, "error": null, "config": null, "pending": true}),
+        )
+        .await;
+        t.press(KeyCode::Enter);
+        assert_eq!(
+            t.form().error.as_deref(),
+            Some("not approved yet — approve in the browser")
+        );
+        t.press(KeyCode::Enter);
+        assert_eq!(t.calls().await.len(), 2);
+        assert!(matches!(
+            &t.form().state,
+            FormState::OAuthAwaitingCode { state_id, .. } if state_id == "st-1"
+        ));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_rejected_code_shows_the_reason() {
+        let route = "/api/admin/oauth/anthropic/complete";
+        for (error, shown) in [
+            (json!("invalid_grant"), "invalid_grant"),
+            (json!(null), "unknown OAuth failure"),
+        ] {
+            let mut t = Tui::awaiting(AuthInputKind::OAuthAnthropic).await;
+            t.reply(
+                "POST",
+                route,
+                200,
+                json!({"success": false, "error": error, "config": null}),
+            )
+            .await;
+            t.type_text("c");
+            t.press(KeyCode::Enter);
+            assert_eq!(t.form_failure(), shown);
+        }
+
+        let mut t = Tui::awaiting(AuthInputKind::OAuthAnthropic).await;
+        t.fail("POST", route, "exchange down").await;
+        t.type_text("c");
+        t.press(KeyCode::Enter);
+        assert_eq!(t.form_failure(), "upstream 500: exchange down");
+        assert!(
+            matches!(
+                t.cfg().credentials[2].auth,
+                AuthPayload::AnthropicOAuth { .. }
+            ),
+            "the stored login is untouched"
+        );
+    }
+
+    // ---- Footer, hit areas and keys against what is drawn ----
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_footer_shows_the_result_of_an_action_and_the_missing_hub() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 1).await;
+        t.fail("PUT", "/api/admin/config", "locked").await;
+        t.press(KeyCode::Char('d'));
+        t.press(KeyCode::Char('y'));
+        let footer = t.screen()[23].clone();
+        assert!(footer.contains("[?] Help"), "{footer}");
+        assert!(
+            footer.contains("delete failed: upstream 500: locked"),
+            "{footer}"
+        );
+
+        t.state.flash = None;
+        t.state.mode = AppMode::ProxyRequired;
+        let footer = t.screen()[23].clone();
+        assert!(footer.contains("Proxy required"), "{footer}");
+        t.state.flash("could not save");
+        let footer = t.screen()[23].clone();
+        assert!(footer.contains("could not save"), "{footer}");
+        assert!(footer.contains("Proxy required"), "{footer}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clicking_a_toolbar_button_runs_it() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 1).await;
+        t.reply("GET", "/api/admin/config", 200, json!({"port": 1}))
+            .await;
+        t.click_text("[a] Add");
+        assert!(matches!(t.form().mode, FormMode::Add));
+        t.press(KeyCode::Esc);
+        t.click_text("[e/Enter] Edit");
+        assert_eq!(t.form().name, "spare");
+        t.press(KeyCode::Esc);
+        t.click_text("[d] Delete");
+        assert!(matches!(&t.state.modal, Modal::DeleteConfirm(m) if m.credential_name == "spare"));
+        t.press(KeyCode::Esc);
+        t.click_text("[t] Test");
+        assert!(matches!(&t.state.modal, Modal::TestProvider(m) if m.credential_name == "spare"));
+        t.press(KeyCode::Esc);
+        assert!(t.calls().await.is_empty());
+        t.click_text("[r] Refresh");
+        assert_eq!(t.calls().await, ["GET /api/admin/config"]);
+        assert_eq!(t.flash(), "refreshed");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clicking_a_credential_row_selects_the_credential_drawn_there() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 0).await;
+        for (text, index) in [("claude ", 2), ("zai-1 ", 0), ("spare ", 1)] {
+            t.click_text(text);
+            assert_eq!(t.state.credentials_selected, index, "{text}");
+        }
+        t.click_text("Base URL");
+        assert_eq!(t.state.credentials_selected, 1, "the header is not a row");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn blank_space_on_the_credentials_section_does_nothing() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 1).await;
+        let screen = t.screen();
+        for (row, line) in screen.iter().enumerate().skip(3) {
+            // Clear of every label, button and their padding.
+            let cells: Vec<char> = line.chars().collect();
+            let is_table_row = ["zai-1", "spare", "claude"]
+                .iter()
+                .any(|n| line.contains(&format!("│{n}")));
+            if is_table_row {
+                continue;
+            }
+            for x in 3..cells.len() - 2 {
+                if cells[x - 3..=x + 1].iter().all(|c| *c == ' ') {
+                    t.click(x as u16, row as u16);
+                    assert!(t.modal_closed(), "({x},{row}) opened a modal");
+                }
+            }
+        }
+        assert_eq!(t.state.credentials_selected, 1);
+        assert_eq!(t.state.config_section, ConfigSection::Credentials);
+        assert!(t.calls().await.is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clicks_on_other_config_sections_leave_the_credentials_alone() {
+        for section in [
+            ConfigSection::Models,
+            ConfigSection::Quotas,
+            ConfigSection::Settings,
+        ] {
+            let mut t = Tui::on_config(section, 1).await;
+            for row in 5..22 {
+                for column in 0..80 {
+                    t.click(column, row);
+                    assert!(t.modal_closed(), "{section:?} ({column},{row})");
+                }
+            }
+            assert_eq!(t.state.credentials_selected, 1, "{section:?}");
+            assert!(t.calls().await.is_empty(), "{section:?}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_config_that_did_not_load_has_no_buttons_to_click() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 0).await;
+        t.state.set_config(Err("upstream 500: x".into()));
+        for row in 5..22 {
+            for column in 0..80 {
+                t.click(column, row);
+                assert!(t.modal_closed(), "({column},{row})");
+            }
+        }
+        assert!(t.calls().await.is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clicking_the_requests_footer_selects_nothing() {
+        let mut t = thirty_requests().await;
+        t.click_text("Showing");
+        assert_eq!(cursor(&t), (0, 0));
+        t.click_text("model-014");
+        assert_eq!(cursor(&t), (14, 0), "the last drawn row still works");
+    }
+
+    /// The renderer never scrolls past the end; a stale offset must not make
+    /// clicks disagree with it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clicking_a_request_after_the_list_shrank_selects_the_drawn_one() {
+        let mut t = thirty_requests().await;
+        t.press(KeyCode::End);
+        t.state
+            .set_recent(Ok(serde_json::from_value(requests_json(0, 20, 20)).unwrap()));
+        t.click_text("model-007");
+        assert_eq!(t.state.requests.selected, 7);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn key_4_on_the_usage_tab_asks_for_everything() {
+        let mut t = Tui::new().await;
+        t.reply("GET", "/api/admin/usage/summary", 200, usage_json(1))
+            .await;
+        t.press(KeyCode::Char('4'));
+        assert_eq!(t.state.usage.range_preset, Some(RangePreset::Today));
+        t.press(KeyCode::Char('4'));
+        assert_eq!(t.state.view, View::Usage);
+        assert_eq!(t.state.usage.range_preset, Some(RangePreset::All));
+        assert_eq!(t.calls().await.len(), 2);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn enter_edits_like_e_does() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 1).await;
+        t.press(KeyCode::Enter);
+        assert_eq!(t.form().name, "spare");
+
+        let mut t = Tui::on_config(ConfigSection::Quotas, 1).await;
+        t.press(KeyCode::Enter);
+        assert_eq!(t.quota_form().window, "1d");
+
+        let mut t = Tui::on_config(ConfigSection::Settings, 0).await;
+        t.accept_config().await;
+        t.press(KeyCode::Enter);
+        assert!(!t.cfg().affinity.enabled);
+    }
+
+    // ---- Quota numbers ----
+
+    /// Adds a rule with these typed values (max requests, input tokens,
+    /// output tokens, warn %) and submits it.
+    async fn submit_quota(values: [&str; 4]) -> Tui {
+        let mut t = Tui::on_config(ConfigSection::Quotas, 0).await;
+        t.accept_config().await;
+        t.press(KeyCode::Char('a'));
+        t.type_text("spare");
+        t.press(KeyCode::Down);
+        t.type_text("1d");
+        for (i, value) in values.iter().enumerate() {
+            t.press(KeyCode::Down);
+            if i == 3 {
+                t.press_times(KeyCode::Backspace, 2);
+            }
+            t.type_text(value);
+        }
+        t.press(KeyCode::Down);
+        t.press(KeyCode::Enter);
+        t
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn quota_limits_accept_digit_separators_and_blank_means_no_limit() {
+        let t = submit_quota(["1,000", "2_000_000", " ", "100"]).await;
+        assert!(t.modal_closed(), "{:?}", t.state.modal);
+        assert_eq!(
+            t.body_of_last("/api/admin/config").await["quota"][2],
+            json!({"provider": "spare", "window": "1d", "max_requests": 1000,
+                   "max_input_tokens": 2_000_000, "max_output_tokens": null, "warn_pct": 100})
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_quota_number_that_cannot_be_read_is_refused() {
+        for (values, field) in [
+            (["10k", "", "", "80"], "max requests"),
+            (["1,5", "", "", "80"], "max requests"),
+            (["", ",", "", "80"], "max input tokens"),
+            (["", "", "-1", "80"], "max output tokens"),
+            (["", "", "99999999999999999999", "80"], "max output tokens"),
+            (["", "", "", "300"], "warn %"),
+            (["", "", "", "101"], "warn %"),
+            (["", "", "", "x"], "warn %"),
+            (["", "", "", ""], "warn %"),
+        ] {
+            let t = submit_quota(values).await;
+            let error = t.quota_form().error.clone().unwrap_or_default();
+            assert!(error.starts_with(field), "{values:?}: {error:?}");
+            assert!(t.calls().await.is_empty(), "{values:?} was saved");
+            assert_eq!(t.cfg().quota.len(), 2);
+        }
+    }
+
+    // ---- Login edits ----
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_format_change_is_saved_before_signing_in_again() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 2).await;
+        t.accept_config().await;
+        t.reply(
+            "POST",
+            "/api/admin/oauth/anthropic/start",
+            200,
+            oauth_start_json("visit example.test"),
+        )
+        .await;
+        t.press(KeyCode::Char('e'));
+        t.press_times(KeyCode::Down, 4);
+        t.press(KeyCode::Right);
+        t.form_mut().focused = FormField::Save;
+        t.press(KeyCode::Enter);
+        assert_eq!(
+            t.calls().await,
+            [
+                "PUT /api/admin/config",
+                "POST /api/admin/oauth/anthropic/start"
+            ]
+        );
+        assert_eq!(
+            t.body_of_last("/api/admin/config").await["credentials"][2]["format_mode"],
+            "anthropic"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_cancelled_muse_login_can_be_resumed_from_edit() {
+        let mut t = Tui::on_config(ConfigSection::Credentials, 0).await;
+        t.accept_config().await;
+        let route = "/api/admin/oauth/muse/start";
+        t.reply("POST", route, 200, oauth_start_json("visit example.test"))
+            .await;
+        t.open_login_form("fresh", AuthInputKind::LoginMuse);
+        t.press(KeyCode::Enter);
+        t.press(KeyCode::Esc);
+
+        t.state.credentials_selected = 3;
+        t.press(KeyCode::Char('e'));
+        let form = t.form_mut();
+        form.auth_kind = AuthInputKind::LoginMuse;
+        form.focused = FormField::Save;
+        t.press(KeyCode::Enter);
+        assert_eq!(t.form().error, None);
+        assert!(matches!(
+            t.form().state,
+            FormState::OAuthAwaitingCode { .. }
+        ));
+        assert_eq!(
+            t.calls().await,
+            [
+                "PUT /api/admin/config",
+                "POST /api/admin/oauth/muse/start",
+                "POST /api/admin/oauth/muse/start"
+            ]
+        );
+        assert!(matches!(
+            &t.cfg().credentials[3].auth,
+            AuthPayload::Bearer { value } if value.is_empty()
+        ));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_shorter_quota_list_keeps_a_rule_selected() {
+        let mut t = Tui::on_config(ConfigSection::Quotas, 1).await;
+        let mut cfg = config();
+        cfg.quota.truncate(1);
+        t.state.set_config(Ok(cfg));
+        assert_eq!(t.state.quota_selected, 0);
+        t.press(KeyCode::Char('e'));
+        assert_eq!(t.quota_form().window, "5h");
     }
 }

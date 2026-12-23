@@ -3,8 +3,8 @@
 
 use crate::app::{
     ALL_VIEWS, AppMode, AppState, AuthInputKind, ConfigSection, DeleteConfirmModal, FormField,
-    FormMode, FormState, Modal, ProviderFormModal, ProviderModeInput, QuotaField, QuotaFormModal,
-    TestProviderModal, TestState, View,
+    FormMode, FormState, Modal, PROVIDER_TOOLBAR, PROVIDER_TOOLBAR_GAP, ProviderFormModal,
+    ProviderModeInput, QuotaField, QuotaFormModal, TestProviderModal, TestState, View,
 };
 use chrono::{Local, TimeZone};
 use hub_api::{AuthPayload, QuotaMetricDto, QuotaMetricState, QuotaStatusListDto, StatusResponse};
@@ -275,6 +275,39 @@ fn fmt_duration_ms(ms: u64) -> String {
 
 // ---- Config view (with section tabs) ----
 
+fn config_hint_height(inner: Rect) -> u16 {
+    if inner.height >= 8 { 1 } else { 0 }
+}
+
+/// Where a config section draws inside the Config tab's `area`: below the
+/// section tabs, above the hint. Shared with the mouse hit tests.
+pub fn config_content_area(area: Rect) -> Rect {
+    let inner = Block::default().borders(Borders::ALL).inner(area);
+    let height = inner.height.saturating_sub(1 + config_hint_height(inner));
+    Rect::new(inner.x, inner.y + 1, inner.width, height)
+}
+
+/// The Credentials toolbar inside `content`; no height when it is not drawn.
+pub fn credentials_toolbar_area(content: Rect) -> Rect {
+    let height = content.height.saturating_sub(1).min(1);
+    Rect::new(content.x, content.y + 1, content.width, height)
+}
+
+fn credentials_footer_height(content: Rect, rows: usize) -> u16 {
+    if content.height >= 6 && rows > 0 {
+        1
+    } else {
+        0
+    }
+}
+
+/// The Credentials table (header row first) inside `content`.
+pub fn credentials_table_area(content: Rect, rows: usize) -> Rect {
+    let used = 3 + credentials_footer_height(content, rows);
+    let height = content.height.saturating_sub(used);
+    Rect::new(content.x, content.y + 3, content.width, height)
+}
+
 fn draw_config(f: &mut Frame, area: Rect, state: &AppState) {
     let block = Block::default().borders(Borders::ALL).title(" Config ");
     let inner = block.inner(area);
@@ -288,15 +321,10 @@ fn draw_config(f: &mut Frame, area: Rect, state: &AppState) {
     let tabs_area = Rect::new(inner.x, inner.y, inner.width, 1);
     draw_config_section_tabs(f, tabs_area, state.config_section);
 
-    if inner.height < 2 {
+    let content_area = config_content_area(area);
+    if content_area.height == 0 {
         return;
     }
-    let hint_height = if inner.height >= 8 { 1 } else { 0 };
-    let content_height = inner.height.saturating_sub(1 + hint_height);
-    if content_height == 0 {
-        return;
-    }
-    let content_area = Rect::new(inner.x, inner.y + 1, inner.width, content_height);
 
     match state.config_section {
         ConfigSection::Credentials => draw_credentials_content(f, content_area, state),
@@ -305,7 +333,7 @@ fn draw_config(f: &mut Frame, area: Rect, state: &AppState) {
         ConfigSection::Settings => draw_settings_content(f, content_area, state),
     }
 
-    if hint_height > 0 {
+    if config_hint_height(inner) > 0 {
         let hint_area = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
         draw_config_hint(
             f,
@@ -337,7 +365,7 @@ fn draw_config_toolbar(f: &mut Frame, area: Rect, actions: &[&str]) {
     let mut spans: Vec<Span> = Vec::new();
     for (i, label) in actions.iter().enumerate() {
         if i > 0 {
-            spans.push(Span::raw("  "));
+            spans.push(Span::raw(PROVIDER_TOOLBAR_GAP));
         }
         spans.push(Span::styled(
             *label,
@@ -516,19 +544,13 @@ fn draw_credentials_content(f: &mut Frame, area: Rect, state: &AppState) {
     if area.height < 2 {
         return;
     }
-    let toolbar_area = Rect::new(area.x, area.y + 1, area.width, 1);
-    draw_credential_toolbar(f, toolbar_area);
+    draw_credential_toolbar(f, credentials_toolbar_area(area));
 
     if area.height < 4 {
         return;
     }
-    let footer_height = if area.height >= 6 && !cfg.credentials.is_empty() {
-        1
-    } else {
-        0
-    };
-    let table_height = area.height.saturating_sub(3 + footer_height);
-    let table_area = Rect::new(area.x, area.y + 3, area.width, table_height);
+    let footer_height = credentials_footer_height(area, cfg.credentials.len());
+    let table_area = credentials_table_area(area, cfg.credentials.len());
 
     if cfg.credentials.is_empty() {
         return draw_message(
@@ -843,20 +865,29 @@ fn draw_settings_content(f: &mut Frame, area: Rect, state: &AppState) {
 }
 
 fn draw_credential_toolbar(f: &mut Frame, area: Rect) {
-    draw_config_toolbar(
-        f,
-        area,
-        &[
-            "[a] Add",
-            "[e/Enter] Edit",
-            "[d] Delete",
-            "[t] Test",
-            "[r] Refresh",
-        ],
-    );
+    let labels: Vec<&str> = PROVIDER_TOOLBAR.iter().map(|a| a.label()).collect();
+    draw_config_toolbar(f, area, &labels);
 }
 
 // ---- Requests view ----
+
+/// The requests table (header row first) inside the Requests tab's `area`:
+/// everything within the border but the pagination footer.
+pub fn requests_table_area(area: Rect) -> Rect {
+    let inner = Block::default().borders(Borders::ALL).inner(area);
+    Rect {
+        height: inner.height.saturating_sub(1),
+        ..inner
+    }
+}
+
+/// Index of the first request drawn in `table`: the scroll offset, but never
+/// past the last full page.
+pub fn requests_first_row(reqs: &crate::app::RequestsPaneState, table: Rect) -> usize {
+    let visible = table.height.saturating_sub(1) as usize; // minus header row
+    reqs.scroll_offset
+        .min(reqs.items.len().saturating_sub(visible))
+}
 
 fn draw_requests(f: &mut Frame, area: Rect, state: &AppState) {
     let reqs = &state.requests;
@@ -879,16 +910,12 @@ fn draw_requests(f: &mut Frame, area: Rect, state: &AppState) {
     }
 
     // Split inner into table area (all but last row) and footer (1 row).
-    let table_h = inner.height.saturating_sub(1);
-    if table_h == 0 {
+    let table_area = requests_table_area(area);
+    if table_area.height == 0 {
         return;
     }
-    let table_area = Rect {
-        height: table_h,
-        ..inner
-    };
     let footer_area = Rect {
-        y: inner.y + table_h,
+        y: inner.y + table_area.height,
         height: 1,
         ..inner
     };
@@ -911,8 +938,7 @@ fn draw_requests_table(f: &mut Frame, area: Rect, reqs: &crate::app::RequestsPan
     .style(Style::default().add_modifier(Modifier::BOLD));
 
     let visible_height = area.height.saturating_sub(1) as usize; // minus header row
-    let max_scroll = reqs.items.len().saturating_sub(visible_height);
-    let scroll_offset = reqs.scroll_offset.min(max_scroll);
+    let scroll_offset = requests_first_row(reqs, area);
 
     let rows: Vec<Row> = reqs
         .items
@@ -1066,30 +1092,34 @@ mod login_render_tests {
 // ---- Status line ----
 
 fn draw_status_line(f: &mut Frame, area: Rect, state: &AppState) {
-    let mut line = vec![Line::from(Span::styled(
+    // One line: the area is a border plus a single row.
+    let mut spans = vec![Span::styled(
         "[?] Help",
         Style::default()
             .fg(Color::Cyan)
             .add_modifier(Modifier::BOLD),
-    ))];
+    )];
+    // The message goes first: it is the news, and a long line is cut off.
+    if let Some(msg) = &state.flash {
+        spans.push(Span::raw("  "));
+        spans.push(Span::styled(
+            msg.clone(),
+            Style::default().fg(Color::LightGreen),
+        ));
+    }
     match state.mode {
         AppMode::Connected | AppMode::Login => {}
         AppMode::ProxyRequired => {
-            line.push(Line::from(Span::styled(
+            spans.push(Span::raw("  "));
+            spans.push(Span::styled(
                 "⚠ Proxy required — config lives in SQLite DB",
                 Style::default()
                     .fg(Color::Yellow)
                     .add_modifier(Modifier::BOLD),
-            )));
+            ));
         }
     }
-    if let Some(msg) = &state.flash {
-        line.push(Line::from(Span::styled(
-            msg.clone(),
-            Style::default().fg(Color::LightGreen),
-        )));
-    }
-    let p = Paragraph::new(line)
+    let p = Paragraph::new(Line::from(spans))
         .alignment(Alignment::Left)
         .block(Block::default().borders(Borders::TOP));
     f.render_widget(p, area);
@@ -1197,22 +1227,18 @@ fn auth_summary(a: &AuthPayload) -> String {
     }
 }
 
+/// Shows only enough of a secret to recognise it: nothing below 16
+/// characters, otherwise at most 3/8 of it and never more than 8 + 4.
 fn redact(s: &str) -> String {
     if s.is_empty() {
         return "<empty>".into();
     }
-    if s.len() <= 8 {
-        return "*".repeat(s.len());
+    let len = s.chars().count();
+    if len < 16 {
+        return "*".repeat(len);
     }
-    let prefix: String = s.chars().take(8).collect();
-    let suffix: String = s
-        .chars()
-        .rev()
-        .take(4)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect();
+    let prefix: String = s.chars().take((len / 4).min(8)).collect();
+    let suffix: String = s.chars().skip(len - (len / 8).min(4)).collect();
     format!("{prefix}…{suffix}")
 }
 
@@ -1532,7 +1558,7 @@ fn draw_help_modal(f: &mut Frame) {
         ),
         Line::from("  ↑ / ↓ / j / k         move selection"),
         Line::from("  a                     add credential"),
-        Line::from("  e                     edit selected"),
+        Line::from("  e / Enter             edit selected"),
         Line::from("  d                     delete selected"),
         Line::from("  t                     test selected"),
         Line::from(Span::styled("  (or click the toolbar buttons)", dim)),
@@ -2153,5 +2179,509 @@ mod tests {
         assert!(output.contains("Enter on Save: submit"));
         assert!(!output.contains("s: submit"));
         assert!(!output.contains("Tab/Shift+Tab: move"));
+    }
+
+    /// Text of the row holding `needle`, whitespace collapsed, borders dropped.
+    fn row_with(state: &AppState, width: u16, height: u16, needle: &str) -> String {
+        let text: Vec<char> = render_state(state, width, height).chars().collect();
+        let rows: Vec<String> = text
+            .chunks(width as usize)
+            .map(|r| r.iter().collect::<String>().replace('│', " "))
+            .map(|r| r.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect();
+        rows.iter()
+            .find(|r| r.contains(needle))
+            .unwrap_or_else(|| panic!("{needle:?} not in {rows:#?}"))
+            .clone()
+    }
+
+    fn cell_fg(state: &AppState, symbol: &str) -> Color {
+        let mut term = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        term.draw(|f| draw(f, state)).unwrap();
+        let buf = term.backend().buffer();
+        buf.content()
+            .iter()
+            .find(|c| c.symbol() == symbol)
+            .unwrap_or_else(|| panic!("{symbol:?} is not on screen"))
+            .fg
+    }
+
+    #[test]
+    fn status_before_and_after_a_failed_load() {
+        let mut state = AppState::new();
+        let loading = render_state(&state, 120, 30);
+        assert_eq!(loading.matches("loading…").count(), 2, "status and quota");
+        state.status = Some(Err("upstream 503: starting".into()));
+        assert_eq!(
+            row_with(&state, 120, 30, "error:"),
+            "error: upstream 503: starting"
+        );
+    }
+
+    #[test]
+    fn a_fresh_hub_shows_no_requests_and_no_translations() {
+        let mut state = AppState::new();
+        let mut status = sample_status();
+        status.requests_by_provider.clear();
+        status.requests_by_status.clear();
+        status.translations_completed = 0;
+        status.affinity.enabled = false;
+        state.status = Some(Ok(status));
+        let text = render_state(&state, 120, 40);
+        assert_eq!(text.matches("(no requests yet)").count(), 2);
+        assert!(text.contains("Translation: none yet"));
+        assert!(text.contains("Affinity: disabled (round-robin)"));
+    }
+
+    #[test]
+    fn translation_directions_are_named_and_unknown_ones_marked() {
+        assert_eq!(xform_short_label("openai→anthropic"), "OpenAI→Anthropic");
+        assert_eq!(xform_short_label("x→y"), "unknown direction");
+    }
+
+    fn metric(used: u64, max: Option<u64>, pct: u8, state: QuotaMetricState) -> QuotaMetricDto {
+        QuotaMetricDto {
+            used,
+            max,
+            pct,
+            state,
+        }
+    }
+
+    fn quota_status(requests: QuotaMetricDto, resets_in_ms: u64) -> AppState {
+        let mut state = AppState::new();
+        let off = metric(0, None, 0, QuotaMetricState::Unconfigured);
+        state.quota = Some(Ok(QuotaStatusListDto {
+            quotas: vec![hub_api::QuotaStatusDto {
+                provider: "zai".into(),
+                window: "5h".into(),
+                window_resets_in_ms: resets_in_ms,
+                requests,
+                input_tokens: off.clone(),
+                output_tokens: off,
+            }],
+        }));
+        state
+    }
+
+    #[test]
+    fn quota_panel_draws_only_configured_limits() {
+        let state = quota_status(
+            metric(42, Some(100), 42, QuotaMetricState::Ok),
+            (2 * 3600 + 5 * 60) * 1000,
+        );
+        assert_eq!(
+            row_with(&state, 120, 40, "resets in"),
+            "zai (5h) resets in 2h5m"
+        );
+        assert_eq!(
+            row_with(&state, 120, 40, "req "),
+            "req ████████░░░░░░░░░░░░ 42% (42/100)"
+        );
+        let text = render_state(&state, 120, 40);
+        assert!(!text.contains("in_tok") && !text.contains("out_tok"));
+    }
+
+    #[test]
+    fn quota_bar_colour_follows_the_limit_state() {
+        for (metric_state, color) in [
+            (QuotaMetricState::Ok, Color::Green),
+            (QuotaMetricState::Warn, Color::Yellow),
+            (QuotaMetricState::Rejecting, Color::Red),
+        ] {
+            let state = quota_status(metric(1, None, 100, metric_state), 0);
+            assert_eq!(cell_fg(&state, "█"), color, "{metric_state:?}");
+        }
+    }
+
+    #[test]
+    fn quota_panel_empty_error_and_short_resets() {
+        let mut state = AppState::new();
+        state.quota = Some(Ok(QuotaStatusListDto { quotas: vec![] }));
+        assert!(render_state(&state, 120, 30).contains("(no quotas configured)"));
+        state.quota = Some(Err("upstream 500: q".into()));
+        assert!(render_state(&state, 120, 30).contains("error: upstream 500: q"));
+        assert_eq!(fmt_duration_ms(125_000), "2m5s");
+        assert_eq!(fmt_duration_ms(59_999), "59s");
+    }
+
+    #[test]
+    fn every_config_section_reports_loading_and_errors() {
+        for section in ConfigSection::ALL {
+            let mut state = config_state(empty_config());
+            state.config_section = *section;
+            state.config = None;
+            assert!(
+                render_state(&state, 120, 28).contains("Loading config…"),
+                "{section:?}"
+            );
+            state.config = Some(Err("upstream 403: no".into()));
+            assert!(
+                render_state(&state, 120, 28).contains("error: upstream 403: no"),
+                "{section:?}"
+            );
+        }
+    }
+
+    /// A tiny window must degrade row by row instead of panicking on a
+    /// zero-height area.
+    #[test]
+    fn config_drops_rows_as_the_window_shrinks() {
+        for section in ConfigSection::ALL {
+            let mut state = config_state(empty_config());
+            state.config_section = *section;
+            // 5 rows go to the tab bar and footer, 2 to the config border.
+            for height in 5..=8 {
+                assert!(!render_state(&state, 120, height).contains("[a] Add"));
+            }
+        }
+        let state = config_state(empty_config());
+        assert!(!render_state(&state, 120, 8).contains("Credentials: 0 total"));
+        assert!(render_state(&state, 120, 9).contains("Credentials: 0 total"));
+        assert!(!render_state(&state, 120, 9).contains("[a] Add"));
+        assert!(render_state(&state, 120, 10).contains("[a] Add"));
+    }
+
+    #[test]
+    fn credentials_table_hides_secrets_and_labels_logins() {
+        let mut cfg = empty_config();
+        let base = CredentialPayload {
+            name: "long".into(),
+            kind: "zai".into(),
+            mode: Some("disabled".into()),
+            enabled: false,
+            auth: AuthPayload::Bearer {
+                value: "abcdefgh-middle-wxyz".into(),
+            },
+            anthropic_base_url: None,
+            openai_base_url: Some("https://openai.test".into()),
+            thinking_mode: None,
+            format_mode: None,
+            max_concurrent: None,
+            sanitize_empty_tools: None,
+        };
+        let tokens = || ("at".to_string(), "rt".to_string());
+        let with = |name: &str, auth| CredentialPayload {
+            name: name.into(),
+            auth,
+            ..base.clone()
+        };
+        let ((a, r), (a2, r2)) = (tokens(), tokens());
+        cfg.credentials = vec![
+            base.clone(),
+            with(
+                "short",
+                AuthPayload::ApiKey {
+                    value: "1234567".into(),
+                },
+            ),
+            with(
+                "blank",
+                AuthPayload::ApiKey {
+                    value: String::new(),
+                },
+            ),
+            with(
+                "claude",
+                AuthPayload::AnthropicOAuth {
+                    access_token: a,
+                    refresh_token: r,
+                    expires_at_ms: 1,
+                },
+            ),
+            with(
+                "gpt",
+                AuthPayload::OpenAiOAuth {
+                    access_token: a2,
+                    refresh_token: r2,
+                    expires_at_ms: 1,
+                },
+            ),
+        ];
+        let state = config_state(cfg);
+        for (name, row) in [
+            (
+                "long zai",
+                "long zai disabled bearer: abcde…yz https://openai.test",
+            ),
+            (
+                "short zai",
+                "short zai disabled api_key: ******* https://openai.test",
+            ),
+            (
+                "blank zai",
+                "blank zai disabled api_key: <empty> https://openai.test",
+            ),
+            (
+                "claude zai",
+                "claude zai disabled anthropic_oauth https://openai.test",
+            ),
+            (
+                "gpt zai",
+                "gpt zai disabled openai_oauth https://openai.test",
+            ),
+        ] {
+            assert_eq!(row_with(&state, 120, 28, name), row);
+        }
+        assert_eq!(
+            row_with(&state, 120, 28, "Credentials: "),
+            "Credentials: 5 total · 2 OAuth · 2 API key · 1 Bearer"
+        );
+        assert!(
+            row_with(&state, 120, 28, "Selected:").contains("Bearer: abcde…yz"),
+            "the footer masks the secret too"
+        );
+        assert!(!render_state(&state, 120, 28).contains("middle"));
+    }
+
+    #[test]
+    fn redact_never_shows_most_of_a_secret() {
+        let secret: String = ('0'..='z').filter(char::is_ascii_alphanumeric).collect();
+        for len in 1..=secret.len() {
+            let shown = redact(&secret[..len])
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .count();
+            assert!(shown * 2 < len, "{shown} of {len} characters shown");
+            assert!(shown <= 12, "{shown} of {len} characters shown");
+            if len < 16 {
+                assert_eq!(redact(&secret[..len]), "*".repeat(len));
+            }
+        }
+        assert_eq!(redact("ééééééééé"), "*********");
+    }
+
+    #[test]
+    fn quota_footer_lists_every_limit_and_settings_show_no_headers() {
+        let mut cfg = empty_config();
+        cfg.affinity = AffinityPayload {
+            enabled: false,
+            headers: vec![],
+        };
+        cfg.quota = vec![QuotaPayload {
+            provider: "zai".into(),
+            window: "1d".into(),
+            max_requests: None,
+            max_input_tokens: Some(1_500_000),
+            max_output_tokens: Some(2_000),
+            warn_pct: 75,
+        }];
+        let mut state = config_state(cfg);
+        state.config_section = ConfigSection::Quotas;
+        assert_eq!(
+            row_with(&state, 120, 28, "Selected:"),
+            "Selected: zai · 1d window · 1,500,000 input tok · 2,000 output tok · warn 75%"
+        );
+        state.config_section = ConfigSection::Settings;
+        assert_eq!(row_with(&state, 120, 28, "Headers:"), "Headers: —");
+        assert!(row_with(&state, 120, 28, "Status:").contains("disabled"));
+    }
+
+    fn request(model: &str, direction: Option<&str>) -> hub_api::RecentRequestItem {
+        hub_api::RecentRequestItem {
+            id: model.into(),
+            started_at_ms: i64::MAX,
+            finished_at_ms: None,
+            provider: "zai".into(),
+            model: model.into(),
+            status: "completed".into(),
+            input_tokens: Some(120),
+            output_tokens: None,
+            cache_read_tokens: None,
+            cache_creation_tokens: None,
+            cost_usd: Some(0.01234),
+            error_message: None,
+            translation_direction: direction.map(str::to_string),
+            api_key_id: None,
+            upstream_model: None,
+        }
+    }
+
+    fn requests_state(items: Vec<hub_api::RecentRequestItem>, total_count: u64) -> AppState {
+        let mut state = AppState::new();
+        state.view = View::Requests;
+        state.requests.items = items;
+        state.requests.total_count = total_count;
+        state
+    }
+
+    #[test]
+    fn request_rows_show_translation_tokens_and_cost() {
+        let state = requests_state(
+            vec![
+                request("plain", None),
+                request("to-openai", Some("anthropic→openai")),
+                request("to-anthropic", Some("openai→anthropic")),
+                request("strange", Some("zzz")),
+                request("a-model-name-longer-than-24-chars", None),
+            ],
+            5,
+        );
+        // The timestamp is out of range on purpose: it must render as "-".
+        for (model, row) in [
+            ("plain", "- zai plain — completed 120 $0.0123"),
+            ("to-openai", "- zai to-openai A→O completed 120 $0.0123"),
+            (
+                "to-anthropic",
+                "- zai to-anthropic O→A completed 120 $0.0123",
+            ),
+            ("strange", "- zai strange z completed 120 $0.0123"),
+            (
+                "a-model",
+                "- zai a-model-name-longer-tha… — completed 120 $0.0123",
+            ),
+        ] {
+            assert_eq!(row_with(&state, 120, 24, model), row);
+        }
+        assert_eq!(
+            row_with(&state, 120, 24, "Showing"),
+            "Showing 1–5 of 5",
+            "no hint when everything is loaded"
+        );
+    }
+
+    #[test]
+    fn requests_footer_offers_more_only_while_there_is_more() {
+        let state = requests_state(vec![request("m", None)], 9);
+        let footer = row_with(&state, 120, 24, "Showing");
+        assert!(footer.starts_with("Showing 1–1 of 9"), "{footer}");
+        assert!(footer.ends_with("↓/PgDn=more"), "{footer}");
+        let state = requests_state(vec![request("m", None)], 0);
+        assert!(render_state(&state, 120, 24).contains("no requests"));
+    }
+
+    #[test]
+    fn requests_loading_error_and_empty_states() {
+        let mut state = requests_state(vec![], 0);
+        assert!(render_state(&state, 120, 24).contains("(no requests recorded yet)"));
+        state.requests.loading = true;
+        assert!(render_state(&state, 120, 24).contains("loading…"));
+        state.requests.loading = false;
+        state.requests.last_error = Some("upstream 500: r".into());
+        assert!(render_state(&state, 120, 24).contains("error: upstream 500: r"));
+    }
+
+    #[test]
+    fn login_screen_shows_why_sign_in_failed() {
+        let mut state = AppState::new();
+        state.mode = AppMode::Login;
+        state.login.error = Some("Wrong username or password".into());
+        assert!(render_state(&state, 80, 24).contains("Wrong username or password"));
+    }
+
+    #[test]
+    fn test_modal_tells_the_outcomes_apart() {
+        let mut state = AppState::new();
+        let mut show = |test_state| {
+            state.modal = Modal::TestProvider(TestProviderModal {
+                credential_name: "zai".into(),
+                model_input: "glm-5".into(),
+                state: test_state,
+            });
+            render_state(&state, 120, 40)
+        };
+        assert!(show(TestState::Editing).contains("Enter: send  Esc: cancel"));
+        assert!(show(TestState::InFlight).contains("sending…"));
+        let ok = show(TestState::Done(hub_api::TestProviderResponse {
+            success: true,
+            status_code: None,
+            latency_ms: 87,
+            error: None,
+        }));
+        assert!(ok.contains("OK • status=- • latency=87ms"));
+        assert!(!ok.contains("error:"));
+        assert!(show(TestState::Failed("offline".into())).contains("transport error: offline"));
+    }
+
+    #[test]
+    fn credential_form_shows_the_fields_of_its_kind() {
+        let mut state = AppState::new();
+        let mut show = |kind, auth_kind| {
+            let mut m = ProviderFormModal::new_for_add();
+            m.kind = kind;
+            m.auth_kind = auth_kind;
+            m.auth_value = "secret".into();
+            m.sanitize_empty_tools = true;
+            m.error = Some("name is required".into());
+            state.modal = Modal::ProviderForm(m);
+            render_state(&state, 120, 50)
+        };
+        use crate::app::ProviderKind;
+        let codex = show(ProviderKind::Codex, AuthInputKind::Bearer);
+        assert!(!codex.contains("Format Mode:"));
+        assert!(codex.contains("Auth Value:       ******"));
+        assert!(!codex.contains("secret"));
+        assert!(codex.contains("⚠ name is required"));
+        let minimax = show(ProviderKind::Minimax, AuthInputKind::OAuthOpenAi);
+        assert!(minimax.contains("Thinking Mode:    < unset >"));
+        assert!(minimax.contains("Format Mode:      < both >"));
+        assert!(!minimax.contains("Auth Value:"));
+        let kimi = show(ProviderKind::Kimi, AuthInputKind::ApiKey);
+        assert!(kimi.contains("Sanitize empty tools:< on >"));
+    }
+
+    #[test]
+    fn credential_form_shows_each_step_of_a_login() {
+        let mut state = AppState::new();
+        let mut show = |form_state| {
+            let mut m = ProviderFormModal::new_for_add();
+            m.mode = FormMode::Edit {
+                original_index: 0,
+                original_name: "claude".into(),
+            };
+            m.state = form_state;
+            state.modal = Modal::ProviderForm(m);
+            render_state(&state, 120, 60)
+        };
+        let awaiting = |code: &str| FormState::OAuthAwaitingCode {
+            authorization_url: "https://login.test".into(),
+            state_id: "s".into(),
+            code_input: code.into(),
+            user_code: None,
+        };
+        let empty = show(awaiting(""));
+        assert!(empty.contains("Edit credential: claude"));
+        assert!(empty.contains("https://login.test"));
+        assert!(empty.contains("code: <paste here>"));
+        assert!(show(awaiting("ab#c")).contains("code: ab#c"));
+        assert!(show(FormState::Saving).contains("saving…"));
+        assert!(show(FormState::OAuthExchanging).contains("exchanging code for token…"));
+        let failed = show(FormState::Failed("denied".into()));
+        assert!(failed.contains("error: denied"));
+        assert!(failed.contains("Enter on Save: retry"));
+    }
+
+    #[test]
+    fn delete_modal_offers_yes_only_when_nothing_uses_the_credential() {
+        let mut state = AppState::new();
+        let mut show = |refs: Vec<String>| {
+            state.modal = Modal::DeleteConfirm(DeleteConfirmModal {
+                credential_index: 0,
+                credential_name: "zai".into(),
+                blocking_refs: refs,
+            });
+            render_state(&state, 120, 40)
+        };
+        let free = show(vec![]);
+        assert!(free.contains("Delete credential 'zai'?"));
+        assert!(free.contains("[y] yes"));
+        let used = show(vec!["quota rule 0".into()]);
+        assert!(used.contains("• quota rule 0"));
+        assert!(!used.contains("[y] yes"));
+    }
+
+    #[test]
+    fn quota_form_shows_its_error_and_edit_title() {
+        let mut m = QuotaFormModal::new_for_add();
+        m.mode = FormMode::Edit {
+            original_index: 0,
+            original_name: "zai".into(),
+        };
+        m.error = Some("window is required".into());
+        let mut state = AppState::new();
+        state.modal = Modal::QuotaForm(m);
+        let text = render_state(&state, 120, 40);
+        assert!(text.contains(" Edit quota rule "));
+        assert!(text.contains("⚠ window is required"));
     }
 }

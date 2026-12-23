@@ -257,11 +257,11 @@ pub enum ProviderAction {
 impl ProviderAction {
     pub fn label(self) -> &'static str {
         match self {
-            ProviderAction::Add => "[ Add ]",
-            ProviderAction::Edit => "[ Edit ]",
-            ProviderAction::Delete => "[ Delete ]",
-            ProviderAction::Test => "[ Test ]",
-            ProviderAction::Refresh => "[ Refresh ]",
+            ProviderAction::Add => "[a] Add",
+            ProviderAction::Edit => "[e/Enter] Edit",
+            ProviderAction::Delete => "[d] Delete",
+            ProviderAction::Test => "[t] Test",
+            ProviderAction::Refresh => "[r] Refresh",
         }
     }
 }
@@ -274,8 +274,7 @@ pub const PROVIDER_TOOLBAR: &[ProviderAction] = &[
     ProviderAction::Refresh,
 ];
 
-/// Joiner rendered between toolbar buttons. Hit-test math depends on this
-/// matching the renderer exactly.
+/// Joiner between toolbar buttons, used by the renderer and the hit test.
 pub const PROVIDER_TOOLBAR_GAP: &str = "  ";
 
 #[derive(Debug, Clone)]
@@ -948,6 +947,9 @@ impl AppState {
             if self.models_selected >= cfg.models.len() {
                 self.models_selected = cfg.models.len().saturating_sub(1);
             }
+            if self.quota_selected >= cfg.quota.len() {
+                self.quota_selected = cfg.quota.len().saturating_sub(1);
+            }
         }
         self.config = Some(r);
     }
@@ -1338,5 +1340,170 @@ mod range_preset_tests {
     fn all_starts_at_epoch() {
         let now = 1_730_086_400_000;
         assert_eq!(RangePreset::All.to_range(now, 0), (0, now));
+    }
+}
+
+#[cfg(test)]
+mod state_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn config(credentials: usize, models: usize, quota: usize) -> ConfigPayload {
+        let credential = |i: usize| {
+            json!({"name": format!("c{i}"), "kind": "zai",
+                   "auth": {"type": "bearer", "value": "k"}})
+        };
+        serde_json::from_value(json!({
+            "port": 1,
+            "credentials": (0..credentials).map(credential).collect::<Vec<_>>(),
+            "models": (0..models)
+                .map(|i| json!({"name": format!("m{i}"), "targets": []}))
+                .collect::<Vec<_>>(),
+            "quota": (0..quota)
+                .map(|i| json!({"provider": format!("c{i}"), "window": "1d"}))
+                .collect::<Vec<_>>(),
+        }))
+        .unwrap()
+    }
+
+    fn recent(count: usize) -> RecentRequestsResponse {
+        let items: Vec<_> = (0..count)
+            .map(|i| {
+                json!({"id": i.to_string(), "started_at_ms": 0, "provider": "p",
+                       "model": "m", "status": "completed"})
+            })
+            .collect();
+        serde_json::from_value(json!({"items": items, "total_count": count})).unwrap()
+    }
+
+    fn selections(s: &AppState) -> [usize; 3] {
+        [s.credentials_selected, s.models_selected, s.quota_selected]
+    }
+
+    #[test]
+    fn each_section_moves_its_own_selection_and_stops_at_the_ends() {
+        let mut s = AppState::new();
+        s.view = View::Config;
+        s.set_config(Ok(config(3, 3, 3)));
+        for (section, down, up) in [
+            (ConfigSection::Credentials, [2, 0, 0], [1, 0, 0]),
+            (ConfigSection::Models, [1, 2, 0], [1, 1, 0]),
+            (ConfigSection::Quotas, [1, 1, 2], [1, 1, 1]),
+            (ConfigSection::Settings, [1, 1, 1], [1, 1, 1]),
+        ] {
+            s.config_section = section;
+            for _ in 0..5 {
+                s.move_selection_down();
+            }
+            assert_eq!(selections(&s), down, "{section:?} down");
+            s.move_selection_up();
+            assert_eq!(selections(&s), up, "{section:?} up");
+        }
+        s.view = View::Status;
+        s.move_selection_down();
+        s.move_selection_up();
+        assert_eq!(selections(&s), [1, 1, 1], "other tabs leave it alone");
+    }
+
+    #[test]
+    fn a_shorter_config_pulls_the_selection_back_in_range() {
+        let mut s = AppState::new();
+        s.set_config(Ok(config(3, 3, 0)));
+        s.credentials_selected = 2;
+        s.models_selected = 2;
+        s.set_config(Ok(config(2, 1, 0)));
+        assert_eq!(selections(&s), [1, 0, 0]);
+        assert_eq!(s.selected_credential().unwrap().name, "c1");
+    }
+
+    #[test]
+    fn a_shorter_request_list_pulls_the_selection_back_and_an_error_keeps_it() {
+        let mut s = AppState::new();
+        s.view = View::Requests;
+        s.set_recent(Ok(recent(5)));
+        for _ in 0..9 {
+            s.move_selection_down();
+        }
+        assert_eq!(s.requests.selected, 4);
+        s.move_selection_up();
+        s.set_recent(Ok(recent(2)));
+        assert_eq!(s.requests.selected, 1);
+        s.set_recent(Err("offline".into()));
+        assert_eq!(s.requests.items.len(), 2);
+        assert_eq!(s.requests.last_error.as_deref(), Some("offline"));
+    }
+
+    #[test]
+    fn d30_goes_back_thirty_days() {
+        assert_eq!(
+            RangePreset::D30.to_range(2_592_000_123, 0),
+            (123, 2_592_000_123)
+        );
+    }
+
+    #[test]
+    fn every_label_the_form_writes_parses_back_to_its_kind() {
+        let mut kind = ProviderKind::Anthropic;
+        for label in [
+            "anthropic",
+            "zai",
+            "deepseek",
+            "openai",
+            "codex",
+            "minimax",
+            "kimi",
+            "opencode_go",
+            "muse",
+        ] {
+            assert_eq!(kind.label(), label);
+            assert_eq!(ProviderKind::parse(label), Some(kind));
+            kind = kind.cycle_next();
+        }
+        assert_eq!(ProviderKind::parse("moonshot"), Some(ProviderKind::Kimi));
+        assert_eq!(ProviderKind::parse("groq"), None);
+    }
+
+    #[test]
+    fn mode_cycles_backwards_through_all_three() {
+        let m = ProviderModeInput::Disabled;
+        assert_eq!(m.cycle_prev(), ProviderModeInput::Monitor);
+        assert_eq!(m.cycle_prev().cycle_prev(), ProviderModeInput::Enabled);
+    }
+
+    #[test]
+    fn editing_opens_with_the_stored_auth_kind_and_never_shows_login_tokens() {
+        let tokens = |ty: &str| json!({"type": ty, "access_token": "at", "refresh_token": "rt", "expires_at_ms": 1});
+        for (auth, kind, value) in [
+            (
+                json!({"type": "api_key", "value": "k"}),
+                AuthInputKind::ApiKey,
+                "k",
+            ),
+            (
+                json!({"type": "bearer", "value": "b"}),
+                AuthInputKind::Bearer,
+                "b",
+            ),
+            (tokens("anthropic_oauth"), AuthInputKind::OAuthAnthropic, ""),
+            (tokens("openai_oauth"), AuthInputKind::OAuthOpenAi, ""),
+        ] {
+            let credential: CredentialPayload = serde_json::from_value(json!({
+                "name": "c", "kind": "minimax", "mode": "monitor", "enabled": false,
+                "auth": auth, "thinking_mode": "strip_all", "format_mode": "openai"
+            }))
+            .unwrap();
+            let m = ProviderFormModal::from_credential(4, &credential);
+            assert_eq!((m.auth_kind, m.auth_value.as_str()), (kind, value));
+            assert_eq!(m.thinking_mode, ThinkingModeInput::StripAll);
+            assert_eq!(m.format_mode, FormatModeInput::OpenAi);
+            assert_eq!(m.provider_mode, ProviderModeInput::Monitor);
+            assert!(matches!(
+                m.mode,
+                FormMode::Edit {
+                    original_index: 4,
+                    ..
+                }
+            ));
+        }
     }
 }
