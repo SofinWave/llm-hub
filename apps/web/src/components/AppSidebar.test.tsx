@@ -37,16 +37,16 @@ describe("Sidebar", () => {
   it("shows only the pages a usage.read user can open", async () => {
     renderAs(["usage.read"]);
     expect(await screen.findByText("viewer")).toBeInTheDocument();
-    for (const name of ["Status", "Usage", "Local usage", "Requests"]) {
-      expect(screen.getByRole("link", { name })).toBeInTheDocument();
-    }
     for (const name of [
-      "Account",
-      "Credentials",
-      "Models",
-      "Quota",
+      "Status",
+      "Usage",
+      "Local usage",
+      "Requests",
       "Settings",
     ]) {
+      expect(screen.getByRole("link", { name })).toBeInTheDocument();
+    }
+    for (const name of ["Account", "Credentials", "Models", "Quota", "Proxy"]) {
       expect(screen.queryByRole("link", { name })).toBeNull();
     }
   });
@@ -56,7 +56,7 @@ describe("Sidebar", () => {
     expect(
       await screen.findByRole("link", { name: "Credentials" }),
     ).toBeInTheDocument();
-    for (const name of ["Models", "Quota", "Settings", "Account"]) {
+    for (const name of ["Models", "Quota", "Proxy", "Account"]) {
       expect(screen.getByRole("link", { name })).toBeInTheDocument();
     }
     expect(screen.queryByRole("link", { name: "Usage" })).toBeNull();

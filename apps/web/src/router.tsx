@@ -68,6 +68,12 @@ const quotaRoute = createRoute({
   component: lazyRouteComponent(() => import("./routes/quota"), "QuotaScreen"),
 });
 
+const proxyRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/proxy",
+  component: lazyRouteComponent(() => import("./routes/proxy"), "ProxyScreen"),
+});
+
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings",
@@ -141,6 +147,7 @@ const appRoutes = appRoute.addChildren([
   usageRoute,
   localUsageRoute,
   accountRoute,
+  proxyRoute,
   settingsRoute,
   museRoute,
   keysRoute,

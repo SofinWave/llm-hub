@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App, createQueryClient } from "./app";
 import { createAppRouter } from "./router";
 import "./index.css";
+import "./lib/theme";
 
 const router = createAppRouter();
 const queryClient = createQueryClient(router);

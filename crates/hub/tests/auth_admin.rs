@@ -171,6 +171,78 @@ async fn logout_invalidates_the_session() {
 }
 
 #[tokio::test]
+async fn a_user_changes_their_own_password() {
+    let h = hub().await;
+    h.user("alice", &[], &[]).await;
+    let token = h.token("alice").await;
+    let other = h.token("alice").await;
+    let change = |token: &str, current: &str, new: &str| {
+        h.client
+            .put(format!("{}/auth/password", h.base))
+            .bearer_auth(token)
+            .json(&json!({"current_password": current, "new_password": new}))
+            .send()
+    };
+
+    let r = change("not-a-session", PASSWORD, "battery staple")
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 401);
+    let r = change(&token, "wrong", "battery staple").await.unwrap();
+    assert_eq!(r.status(), 403);
+    let r = change(&token, PASSWORD, "short").await.unwrap();
+    assert_eq!(r.status(), 400);
+    // Nothing changed so far.
+    let r = h.get("/auth/me", &other).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+
+    let r = change(&token, PASSWORD, "battery staple").await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert!(r.headers().get("set-cookie").is_some());
+    let body: Value = r.json().await.unwrap();
+    let fresh = body["token"].as_str().unwrap();
+    let r = h.get("/auth/me", fresh).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    for old in [&token, &other] {
+        let r = h.get("/auth/me", old).send().await.unwrap();
+        assert_eq!(r.status(), 401);
+    }
+    assert_eq!(
+        h.login_as("alice", PASSWORD, "10.0.0.1").await.status(),
+        401
+    );
+    assert_eq!(
+        h.login_as("alice", "battery staple", "10.0.0.1")
+            .await
+            .status(),
+        200
+    );
+}
+
+#[tokio::test]
+async fn wrong_current_passwords_are_rate_limited_apart_from_login() {
+    let h = hub().await;
+    h.user("alice", &[], &[]).await;
+    let token = h.token("alice").await;
+    let change = |current: &str| {
+        h.client
+            .put(format!("{}/auth/password", h.base))
+            .bearer_auth(&token)
+            .json(&json!({"current_password": current, "new_password": "battery staple"}))
+            .send()
+    };
+    for _ in 0..5 {
+        assert_eq!(change("wrong").await.unwrap().status(), 403);
+    }
+    let r = change(PASSWORD).await.unwrap();
+    assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        h.login_as("alice", PASSWORD, "10.0.0.1").await.status(),
+        200
+    );
+}
+
+#[tokio::test]
 async fn permission_map_is_enforced() {
     let h = hub().await;
     h.user("reader", &[], &["usage.read"]).await;

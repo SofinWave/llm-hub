@@ -1,281 +1,249 @@
-import { useMemo, useState } from "react";
-import { useConfig, useStatus, useUpdateSettings } from "@/api/queries";
-import type { components } from "@/api/schema";
-import { ErrorBanner } from "@/components/ErrorBanner";
-import { notifySaved, notifySaveFailed } from "@/components/notify";
+import { Monitor, Moon, Sun } from "lucide-react";
+import { type FormEvent, type ReactNode, useState } from "react";
+import { errorText, hasStatus } from "@/api/errors";
+import { useChangePassword, useMe } from "@/auth/session";
+import { notifySaved } from "@/components/notify";
 import { PageHeader } from "@/components/PageHeader";
-import { PageSkeleton } from "@/components/PageSkeleton";
-import { SaveBar } from "@/components/SaveBar";
 import { SectionCard } from "@/components/SectionCard";
-import { UnsavedGuard } from "@/components/UnsavedGuard";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { useSectionDraft } from "@/components/useSectionDraft";
-import { t } from "@/i18n";
-import { Field, SwitchField } from "./accounts/fields";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { type Language, language, switchLanguage, t } from "@/i18n";
+import { setTheme, type Theme, useTheme } from "@/lib/theme";
+import { Field } from "./accounts/fields";
 
-type Draft = {
-  port: string;
-  affinityEnabled: boolean;
-  /** One header per line. */
-  affinityHeaders: string;
-  retries: string;
-  /** Seconds; empty means no limit. */
-  timeout: string;
-};
+const MIN_PASSWORD_LENGTH = 8;
 
-const toDraft = (c: components["schemas"]["ConfigPayload"]): Draft => ({
-  port: String(c.port),
-  affinityEnabled: c.affinity?.enabled ?? false,
-  affinityHeaders: (c.affinity?.headers ?? []).join("\n"),
-  retries: String(c.router?.num_retries ?? 0),
-  timeout:
-    c.router?.request_timeout_secs == null
-      ? ""
-      : String(c.router.request_timeout_secs),
-});
+const THEME_OPTIONS: Choice<Theme>[] = [
+  { value: "system", label: t("System"), icon: <Monitor aria-hidden /> },
+  { value: "light", label: t("Light"), icon: <Sun aria-hidden /> },
+  { value: "dark", label: t("Dark"), icon: <Moon aria-hidden /> },
+];
 
-export const MAX_RETRIES = 5;
-export const MAX_TIMEOUT_SECS = 3600;
+/** Each language is named in itself so its readers recognise it. */
+const LANGUAGE_OPTIONS: Choice<Language>[] = [
+  { value: "en", label: "English", lang: "en" },
+  { value: "vi", label: "Tiếng Việt", lang: "vi" },
+];
 
-function retriesError(value: string) {
-  const v = value.trim();
-  return v === "" || (/^\d+$/.test(v) && Number(v) <= MAX_RETRIES)
-    ? undefined
-    : t("Retries must be a whole number from 0 to {max}", {
-        max: MAX_RETRIES,
-      });
-}
-
-function timeoutError(value: string) {
-  const v = value.trim();
-  const n = Number(v);
-  return v === "" || (/^\d+$/.test(v) && n >= 1 && n <= MAX_TIMEOUT_SECS)
-    ? undefined
-    : t("Timeout must be 1 to {max} seconds", { max: MAX_TIMEOUT_SECS });
-}
-
-const toPayload = (d: Draft): components["schemas"]["SettingsPayload"] => ({
-  port: Number(d.port),
-  affinity: {
-    enabled: d.affinityEnabled,
-    headers: d.affinityHeaders
-      .split("\n")
-      .map((h) => h.trim())
-      .filter(Boolean),
-  },
-  router: {
-    num_retries: Number(d.retries.trim() || 0),
-    request_timeout_secs:
-      d.timeout.trim() === "" ? null : Number(d.timeout.trim()),
-  },
-});
-
-/** The port the daemon listens on after a restart, when this save changed it. */
-type Restart = { port: number };
-
-function pendingRestart(server: Draft, draft: Draft): Restart | null {
-  return draft.port.trim() !== server.port
-    ? { port: Number(draft.port) }
-    : null;
-}
-
-function portError(port: string) {
-  const n = Number(port);
-  return port.trim() !== "" && Number.isInteger(n) && n >= 1 && n <= 65535
-    ? undefined
-    : t("Port must be a whole number between 1 and 65535");
-}
-
+/** What each user sets for themselves; needs no permission. */
 export function SettingsScreen() {
-  const config = useConfig();
-  const status = useStatus();
-  const update = useUpdateSettings();
-  const [restart, setRestart] = useState<Restart | null>(null);
-  const managed = status.data?.managed_by_container === true;
-
-  const server = useMemo(
-    () => (config.data ? toDraft(config.data) : null),
-    [config.data],
-  );
-  const { draft, dirty, showErrors, edit, discard, revealErrors, saved } =
-    useSectionDraft(server, (d) => JSON.stringify(d), update);
-
-  const change = (patch: Partial<Draft>) =>
-    draft && edit({ ...draft, ...patch });
-
-  const save = () => {
-    if (!draft || !server) return;
-    // The port is fixed by the Docker setup: send the server's value and take
-    // only affinity and router from the draft.
-    const sent: Draft = managed ? { ...draft, port: server.port } : draft;
-    revealErrors();
-    if (
-      portError(sent.port) ||
-      retriesError(sent.retries) ||
-      timeoutError(sent.timeout)
-    ) {
-      return;
-    }
-    const next = managed ? null : pendingRestart(server, sent);
-    if (managed) edit(sent);
-    update.mutate(toPayload(sent), {
-      onSuccess: () => {
-        saved(sent);
-        setRestart(next);
-        notifySaved(t("Settings"));
-      },
-      onError: (e) => notifySaveFailed(t("Settings"), e),
-    });
-  };
-
-  const error = draft && showErrors ? portError(draft.port) : undefined;
-  const retriesMessage =
-    draft && showErrors ? retriesError(draft.retries) : undefined;
-  const timeoutMessage =
-    draft && showErrors ? timeoutError(draft.timeout) : undefined;
-
+  const theme = useTheme();
   return (
     <>
-      <UnsavedGuard dirty={dirty} />
       <PageHeader
         title={t("Settings")}
-        description={t(
-          "Where the proxy listens, how it retries upstream calls, and how it keeps conversations on one credential. A port change needs a restart.",
-        )}
+        description={t("Your account, and how the app looks in this browser.")}
       />
-
-      {config.error && (
-        <ErrorBanner error={config.error} onRetry={() => config.refetch()} />
-      )}
-      {update.isError && (
-        <ErrorBanner error={update.error} title={t("Not saved")} />
-      )}
-      {restart && !dirty && (
-        <Alert>
-          <AlertTitle>{t("Restart required")}</AlertTitle>
-          <AlertDescription>
-            <p>
-              {t(
-                "The proxy keeps listening on its current port until it is restarted. After a restart it will listen on {port}.",
-                { port: restart.port },
-              )}
-            </p>
-          </AlertDescription>
-        </Alert>
-      )}
-      {config.isPending && !config.error && <PageSkeleton rows={1} />}
-
-      {draft && (
-        <SectionCard
-          title={t("Daemon")}
-          description={
-            managed ? t("The port is managed by the Docker setup.") : undefined
-          }
-        >
-          <div className="grid max-w-xl gap-4">
-            <Field label={t("Port")} error={error}>
-              {(id, describedBy) => (
-                <Input
-                  id={id}
-                  aria-describedby={describedBy}
-                  type="number"
-                  value={draft.port}
-                  disabled={managed}
-                  onChange={(e) => change({ port: e.target.value })}
-                />
-              )}
-            </Field>
-          </div>
-        </SectionCard>
-      )}
-
-      {draft && (
-        <SectionCard
-          title={t("Session affinity")}
-          description={t(
-            "Keep a conversation on the same account when a model has several credentials.",
-          )}
-        >
-          <div className="grid max-w-xl gap-4">
-            <SwitchField
-              label={t("Sticky sessions")}
-              hint={t(
-                "Requests with the same header values go to the same credential.",
-              )}
-              checked={draft.affinityEnabled}
-              onChange={(affinityEnabled) => change({ affinityEnabled })}
-            />
-            <Field
-              label={t("Affinity headers")}
-              hint={t("One header name per line.")}
-            >
-              {(id, describedBy) => (
-                <Textarea
-                  id={id}
-                  aria-describedby={describedBy}
-                  className="font-mono"
-                  rows={3}
-                  value={draft.affinityHeaders}
-                  onChange={(e) => change({ affinityHeaders: e.target.value })}
-                />
-              )}
-            </Field>
-          </div>
-        </SectionCard>
-      )}
-
-      {draft && (
-        <SectionCard
-          title={t("Retries and timeout")}
-          description={t("Apply to every model.")}
-        >
-          <div className="grid max-w-xl grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field
-              label={t("Retries")}
-              error={retriesMessage}
-              hint={t(
-                "Extra attempts after a 429, 5xx, 529, network error or timeout.",
-              )}
-            >
-              {(id, describedBy) => (
-                <Input
-                  id={id}
-                  aria-describedby={describedBy}
-                  inputMode="numeric"
-                  value={draft.retries}
-                  onChange={(e) => change({ retries: e.target.value })}
-                />
-              )}
-            </Field>
-            <Field
-              label={t("Request timeout (seconds)")}
-              error={timeoutMessage}
-              hint={t(
-                "Per attempt, until the upstream starts answering. Empty means no limit.",
-              )}
-            >
-              {(id, describedBy) => (
-                <Input
-                  id={id}
-                  aria-describedby={describedBy}
-                  inputMode="numeric"
-                  value={draft.timeout}
-                  onChange={(e) => change({ timeout: e.target.value })}
-                />
-              )}
-            </Field>
-          </div>
-        </SectionCard>
-      )}
-
-      <SaveBar
-        dirty={dirty}
-        pending={update.isPending}
-        onSave={save}
-        onDiscard={discard}
-      />
+      <AccountCard />
+      <SectionCard
+        title={t("Theme")}
+        description={t("System follows your device's light or dark setting.")}
+      >
+        <Choices
+          label={t("Theme")}
+          options={THEME_OPTIONS}
+          value={theme}
+          onChange={setTheme}
+        />
+      </SectionCard>
+      <SectionCard
+        title={t("Language")}
+        description={t("Changing the language reloads the page.")}
+      >
+        <Choices
+          label={t("Language")}
+          options={LANGUAGE_OPTIONS}
+          value={language}
+          onChange={switchLanguage}
+        />
+      </SectionCard>
     </>
+  );
+}
+
+type Choice<T extends string> = {
+  value: T;
+  label: string;
+  icon?: ReactNode;
+  lang?: string;
+};
+
+function Choices<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: Choice<T>[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <ToggleGroup
+      type="single"
+      variant="outline"
+      aria-label={label}
+      value={value}
+      onValueChange={(next) => {
+        // Empty when the chosen option is pressed again.
+        if (next) onChange(next as T);
+      }}
+    >
+      {options.map((o) => (
+        <ToggleGroupItem key={o.value} value={o.value} lang={o.lang}>
+          {o.icon}
+          {o.label}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+}
+
+function AccountCard() {
+  const { data: me } = useMe();
+  return (
+    <SectionCard
+      title={t("My account")}
+      description={t("Permissions are given by someone who can manage users.")}
+    >
+      <dl className="grid gap-3 text-sm">
+        <div className="grid gap-1">
+          <dt className="text-muted-foreground">{t("Username")}</dt>
+          <dd className="font-medium">{me?.username}</dd>
+        </div>
+        <div className="grid gap-1">
+          <dt className="text-muted-foreground">{t("Permissions")}</dt>
+          <dd className="flex flex-wrap gap-1">
+            {me?.permissions.length
+              ? me.permissions.map((p) => (
+                  <Badge key={p} variant="secondary" className="font-mono">
+                    {p}
+                  </Badge>
+                ))
+              : t("None")}
+          </dd>
+        </div>
+      </dl>
+      <PasswordForm username={me?.username} />
+    </SectionCard>
+  );
+}
+
+function PasswordForm({ username }: { username?: string }) {
+  const change = useChangePassword();
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [repeat, setRepeat] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+
+  const tooShort = [...next].length < MIN_PASSWORD_LENGTH;
+  const differs = next !== repeat;
+  const wrongCurrent = hasStatus(change.error, 403);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setSubmitted(true);
+    if (tooShort || differs) return;
+    change.mutate(
+      { current_password: current, new_password: next },
+      {
+        onSuccess: () => {
+          setCurrent("");
+          setNext("");
+          setRepeat("");
+          setSubmitted(false);
+          notifySaved(t("Password"));
+        },
+      },
+    );
+  };
+
+  return (
+    <form
+      className="grid max-w-sm gap-4 border-t pt-4"
+      aria-label={t("Change password")}
+      onSubmit={submit}
+    >
+      <div>
+        <h3 className="font-medium text-sm">{t("Change password")}</h3>
+        <p className="text-muted-foreground text-xs">
+          {t("Signs you out on every other device. Virtual keys keep working.")}
+        </p>
+      </div>
+      {/* Lets password managers update the right entry. */}
+      <input
+        type="text"
+        autoComplete="username"
+        value={username ?? ""}
+        readOnly
+        hidden
+      />
+      <Field
+        label={t("Current password")}
+        error={wrongCurrent ? t("The current password is wrong") : undefined}
+      >
+        {(id, describedBy) => (
+          <Input
+            id={id}
+            aria-describedby={describedBy}
+            type="password"
+            autoComplete="current-password"
+            required
+            value={current}
+            onChange={(e) => setCurrent(e.target.value)}
+          />
+        )}
+      </Field>
+      <Field
+        label={t("New password")}
+        hint={t("At least {min} characters.", { min: MIN_PASSWORD_LENGTH })}
+        error={
+          submitted && tooShort
+            ? t("Use at least {min} characters", { min: MIN_PASSWORD_LENGTH })
+            : undefined
+        }
+      >
+        {(id, describedBy) => (
+          <Input
+            id={id}
+            aria-describedby={describedBy}
+            type="password"
+            autoComplete="new-password"
+            required
+            value={next}
+            onChange={(e) => setNext(e.target.value)}
+          />
+        )}
+      </Field>
+      <Field
+        label={t("Repeat new password")}
+        error={submitted && differs ? t("The two passwords differ") : undefined}
+      >
+        {(id, describedBy) => (
+          <Input
+            id={id}
+            aria-describedby={describedBy}
+            type="password"
+            autoComplete="new-password"
+            required
+            value={repeat}
+            onChange={(e) => setRepeat(e.target.value)}
+          />
+        )}
+      </Field>
+      {change.isError && !wrongCurrent && (
+        <p role="alert" className="text-destructive text-sm">
+          {hasStatus(change.error, 429)
+            ? t("Too many attempts, try again later")
+            : errorText(change.error)}
+        </p>
+      )}
+      <Button type="submit" className="w-fit" disabled={change.isPending}>
+        {t("Change password")}
+      </Button>
+    </form>
   );
 }

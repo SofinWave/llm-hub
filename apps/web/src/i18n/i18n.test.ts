@@ -63,7 +63,7 @@ describe("i18n", () => {
     expect(t("Not translated" as "Save")).toBe("Not translated");
   });
 
-  it("shows the app in Vietnamese and offers English", async () => {
+  it("shows the app in Vietnamese", async () => {
     await reloadIn("vi");
     const { renderApp } = await import("@/test/renderApp");
     renderApp("/ui/keys", {
@@ -73,7 +73,6 @@ describe("i18n", () => {
     expect(
       await screen.findByRole("link", { name: "Cài đặt" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "English" })).toBeInTheDocument();
     expect(document.documentElement).toHaveAttribute("lang", "vi");
     expect(await screen.findByText("Chưa có key nào")).toBeInTheDocument();
   });

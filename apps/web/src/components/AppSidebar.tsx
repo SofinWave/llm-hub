@@ -15,11 +15,11 @@ import {
   type LucideIcon,
   Route,
   Settings,
+  SlidersHorizontal,
   UserRound,
   Users,
 } from "lucide-react";
 import { useLogout, useMe } from "@/auth/session";
-import { SidebarLanguageSwitch } from "@/components/LanguageSwitch";
 import {
   Sidebar,
   SidebarContent,
@@ -103,9 +103,9 @@ const GROUPS: { id: string; label: string; items: NavItem[] }[] = [
         permission: "credentials.read",
       },
       {
-        to: "/settings",
-        label: t("Settings"),
-        icon: Settings,
+        to: "/proxy",
+        label: t("Proxy"),
+        icon: SlidersHorizontal,
         permission: "credentials.read",
       },
       {
@@ -199,14 +199,21 @@ export function AppSidebar() {
         </nav>
       </SidebarContent>
       <SidebarFooter>
-        <SignOut username={me?.username} />
+        <UserMenu username={me?.username} pathname={pathname} />
       </SidebarFooter>
       <SidebarEdgeToggle />
     </Sidebar>
   );
 }
 
-function SignOut({ username }: { username?: string }) {
+/** What every signed-in user gets, whatever their permissions. */
+function UserMenu({
+  username,
+  pathname,
+}: {
+  username?: string;
+  pathname: string;
+}) {
   const navigate = useNavigate();
   const logout = useLogout();
   return (
@@ -220,7 +227,20 @@ function SignOut({ username }: { username?: string }) {
           ),
         })}
       </SidebarMenuItem>
-      <SidebarLanguageSwitch />
+      <SidebarMenuItem>
+        <SidebarMenuButton
+          asChild
+          tooltip={t("Settings")}
+          isActive={pathname === "/settings"}
+        >
+          <Link to="/settings">
+            <Settings aria-hidden />
+            <span className="group-data-[collapsible=icon]:hidden">
+              {t("Settings")}
+            </span>
+          </Link>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
       <SidebarMenuItem>
         <SidebarMenuButton
           tooltip={t("Sign out")}

@@ -10,7 +10,7 @@ type ConfigPayload = components["schemas"]["ConfigPayload"];
 
 describe("App shell", () => {
   it("groups navigation into Overview and Configure", async () => {
-    renderApp("/ui/settings", {
+    renderApp("/ui/proxy", {
       "GET /admin/config": () => json<ConfigPayload>(config),
       "GET /admin/status": () => json({}),
     });
@@ -32,17 +32,17 @@ describe("App shell", () => {
       "Credentials",
       "Models",
       "Quota",
-      "Settings",
+      "Proxy",
       "Muse video",
     ]);
-    expect(within(nav).getByRole("link", { name: "Settings" })).toHaveAttribute(
+    expect(within(nav).getByRole("link", { name: "Proxy" })).toHaveAttribute(
       "aria-current",
       "page",
     );
   });
 
   it("is branded llm-hub", async () => {
-    renderApp("/ui/settings", {
+    renderApp("/ui/proxy", {
       "GET /admin/config": () => json<ConfigPayload>(config),
       "GET /admin/status": () => json({}),
     });
@@ -54,7 +54,7 @@ describe("App shell", () => {
 
   it("collapses and expands the sidebar from the edge arrow", async () => {
     const user = userEvent.setup();
-    renderApp("/ui/settings", {
+    renderApp("/ui/proxy", {
       "GET /admin/config": () => json<ConfigPayload>(config),
       "GET /admin/status": () => json({}),
     });
@@ -76,7 +76,7 @@ describe("App shell", () => {
   });
 
   it("has no Routing link", async () => {
-    renderApp("/ui/settings", {
+    renderApp("/ui/proxy", {
       "GET /admin/config": () => json<ConfigPayload>(config),
       "GET /admin/status": () => json({}),
     });
@@ -86,7 +86,7 @@ describe("App shell", () => {
 
   it("shows the save bar only when a section has unsaved changes", async () => {
     const user = userEvent.setup();
-    renderApp("/ui/settings", {
+    renderApp("/ui/proxy", {
       "GET /admin/config": () => json<ConfigPayload>(config),
       "GET /admin/status": () => json({}),
     });

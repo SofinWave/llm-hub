@@ -10,9 +10,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
 use hub_api::{
-    ApiKeyPayload, CreateApiKeyRequest, CreateApiKeyResponse, CreateUserRequest, LoginRequest,
-    LoginResponse, MeResponse, PermissionCatalogue, RolePayload, RoleRequest, UpdateUserRequest,
-    UserPayload,
+    ApiKeyPayload, ChangePasswordRequest, CreateApiKeyRequest, CreateApiKeyResponse,
+    CreateUserRequest, LoginRequest, LoginResponse, MeResponse, PermissionCatalogue, RolePayload,
+    RoleRequest, UpdateUserRequest, UserPayload,
 };
 use parking_lot::Mutex;
 use shared::application::ports::Clock;
@@ -175,6 +175,17 @@ fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>) -> String {
         .unwrap_or_else(|| "unknown".into())
 }
 
+fn signed_in(token: String, principal: &Principal) -> Response {
+    let cookie = session_cookie(&token, SESSION_TTL_MS / 1000);
+    let mut resp = Json(LoginResponse {
+        user: me(principal),
+        token,
+    })
+    .into_response();
+    resp.headers_mut().insert(SET_COOKIE, cookie);
+    resp
+}
+
 #[utoipa::path(
     post,
     path = "/auth/login",
@@ -204,14 +215,7 @@ pub async fn login_handler(
     match a.service.login(body.username.trim(), &body.password).await {
         Ok((token, principal)) => {
             a.limiter.clear(&user_key);
-            let mut resp = Json(LoginResponse {
-                user: me(&principal),
-                token: token.clone(),
-            })
-            .into_response();
-            resp.headers_mut()
-                .insert(SET_COOKIE, session_cookie(&token, SESSION_TTL_MS / 1000));
-            Ok(resp)
+            Ok(signed_in(token, &principal))
         }
         Err(e @ ProxyError::Unauthorized(_)) => {
             a.limiter.fail(&keys, now);
@@ -250,6 +254,48 @@ pub async fn logout_handler(
 )]
 pub async fn me_handler(Extension(p): Extension<Principal>) -> Json<MeResponse> {
     Json(me(&p))
+}
+
+#[utoipa::path(
+    put,
+    path = "/auth/password",
+    request_body = ChangePasswordRequest,
+    responses(
+        (status = 200, description = "Changed. Every session of the user is signed out; this answer opens a new one, like login", body = LoginResponse),
+        (status = 400, description = "The new password is too short"),
+        (status = 401, description = "Not signed in"),
+        (status = 403, description = "The current password is wrong"),
+        (status = 429, description = "Too many wrong current passwords"),
+    ),
+    tag = "Auth"
+)]
+pub async fn change_password_handler(
+    State(a): State<Arc<Access>>,
+    Extension(p): Extension<Principal>,
+    Json(body): Json<ChangePasswordRequest>,
+) -> Result<Response, ProxyError> {
+    let now = a.clock.now_ms();
+    // Apart from the login counter, so a mistake here never blocks signing in.
+    let key = format!("password:{}", p.user_id);
+    let keys = [key.clone()];
+    if let Some(retry_after_secs) = a.limiter.blocked(&keys, now) {
+        return Err(ProxyError::TooManyRequests { retry_after_secs });
+    }
+    match a
+        .users
+        .change_own_password(&p, &body.current_password, &body.new_password)
+        .await
+    {
+        Ok(()) => a.limiter.clear(&key),
+        Err(e) => {
+            if matches!(e, ProxyError::Forbidden(_)) {
+                a.limiter.fail(&keys, now);
+            }
+            return Err(e);
+        }
+    }
+    let (token, principal) = a.service.login(&p.username, &body.new_password).await?;
+    Ok(signed_in(token, &principal))
 }
 
 #[utoipa::path(
@@ -505,7 +551,8 @@ pub fn build_access_router(access: Arc<Access>, authenticator: Arc<dyn Authentic
         .with_state(access.clone());
     let session = Router::new()
         .route("/auth/logout", post(logout_handler))
-        .route("/auth/me", get(me_handler));
+        .route("/auth/me", get(me_handler))
+        .route("/auth/password", put(change_password_handler));
     let keys = with_permissions(
         Router::new()
             .route(

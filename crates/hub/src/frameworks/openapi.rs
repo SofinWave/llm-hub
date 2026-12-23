@@ -130,6 +130,7 @@ pub struct CountTokensRequest {
         crate::frameworks::access::login_handler,
         crate::frameworks::access::logout_handler,
         crate::frameworks::access::me_handler,
+        crate::frameworks::access::change_password_handler,
         crate::frameworks::access::list_keys_handler,
         crate::frameworks::access::create_key_handler,
         crate::frameworks::access::revoke_key_handler,
@@ -177,6 +178,7 @@ pub struct CountTokensRequest {
     components(
         schemas(
             hub_api::LoginRequest,
+            hub_api::ChangePasswordRequest,
             hub_api::LoginResponse,
             hub_api::MeResponse,
             hub_api::ApiKeyPayload,
