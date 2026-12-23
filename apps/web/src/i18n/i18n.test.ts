@@ -58,6 +58,11 @@ describe("i18n", () => {
     ).toBe("Hiện 1-5 trên tổng 9");
   });
 
+  it("shows the English text when a translation is missing", async () => {
+    const { t } = await reloadIn("vi");
+    expect(t("Not translated" as "Save")).toBe("Not translated");
+  });
+
   it("shows the app in Vietnamese and offers English", async () => {
     await reloadIn("vi");
     const { renderApp } = await import("@/test/renderApp");

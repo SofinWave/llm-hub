@@ -29,7 +29,9 @@ export function switchLanguage(next: Language) {
   window.location.reload();
 }
 
-const lookup = (key: TextKey): string => (language === "vi" ? vi[key] : key);
+/** Falls back to English: a stale `vi.json` must not take the page down. */
+const lookup = (key: TextKey): string =>
+  (language === "vi" ? (vi as Partial<typeof vi>)[key] : undefined) ?? key;
 
 /** The `{name}` placeholders in a text. */
 type VarName<K> = K extends `${string}{${infer Name}}${infer Rest}`
