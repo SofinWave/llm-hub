@@ -1,4 +1,5 @@
 import { Skeleton } from "@/components/ui/skeleton";
+import { t } from "@/i18n";
 
 /** Placeholder while a page's data loads. */
 export function PageSkeleton({ rows = 3 }: { rows?: number }) {
@@ -7,7 +8,7 @@ export function PageSkeleton({ rows = 3 }: { rows?: number }) {
       className="space-y-4"
       role="status"
       aria-busy="true"
-      aria-label="Loading"
+      aria-label={t("Loading")}
     >
       {Array.from({ length: rows }, (_, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders

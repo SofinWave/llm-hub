@@ -1,6 +1,7 @@
 import { LogIn } from "lucide-react";
 import { type ComponentType, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
 import type { CredentialPayload } from "./accountModel";
 import { MuseLoginDialog } from "./MuseLoginDialog";
 import {
@@ -23,10 +24,10 @@ const STORED_AUTH: Record<string, string> = {
 };
 
 const AUTH_NAMES: Record<string, string> = {
-  api_key: "API key",
-  bearer: "bearer token",
-  anthropic_oauth: "Anthropic OAuth",
-  openai_oauth: "OpenAI OAuth",
+  api_key: t("API key auth"),
+  bearer: t("bearer token auth"),
+  anthropic_oauth: t("Anthropic OAuth auth"),
+  openai_oauth: t("OpenAI OAuth auth"),
 };
 
 /**
@@ -56,7 +57,9 @@ export function SignInAction({ credential, loginFlow }: SignInActionProps) {
     <>
       <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
         <LogIn aria-hidden />
-        <span className="sr-only">Sign in {credential.name}</span>
+        <span className="sr-only">
+          {t("Sign in {name}", { name: credential.name })}
+        </span>
       </Button>
       {open && (
         <LoginDialog

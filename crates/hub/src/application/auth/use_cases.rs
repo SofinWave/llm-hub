@@ -421,6 +421,32 @@ impl ManageUsers {
         self.view(user).await
     }
 
+    /// Lets a user set their own password. Signs out every session they have,
+    /// so the caller needs a new one.
+    pub async fn change_own_password(
+        &self,
+        caller: &Principal,
+        current: &str,
+        new: &str,
+    ) -> Result<(), ProxyError> {
+        if !self
+            .service
+            .password_matches(caller.user_id, current)
+            .await?
+        {
+            return Err(ProxyError::Forbidden(
+                "the current password is wrong".into(),
+            ));
+        }
+        check_password(new)?;
+        self.auth
+            .update_user(caller.user_id, None, Some(self.hasher.hash(new)?))
+            .await?;
+        self.auth.delete_user_sessions(caller.user_id).await?;
+        self.service.invalidate();
+        Ok(())
+    }
+
     pub async fn update(
         &self,
         caller: &Principal,

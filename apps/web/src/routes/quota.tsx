@@ -14,6 +14,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useSectionDraft } from "@/components/useSectionDraft";
+import { t } from "@/i18n";
 import {
   CALENDAR_UNITS,
   type CalendarUnit,
@@ -58,9 +59,9 @@ export function QuotaScreen() {
         onSuccess: () => {
           saved(rules);
           setRestartNeeded(true);
-          notifySaved("Quota");
+          notifySaved(t("Quota"));
         },
-        onError: (e) => notifySaveFailed("Quota", e),
+        onError: (e) => notifySaveFailed(t("Quota"), e),
       },
     );
   };
@@ -69,15 +70,17 @@ export function QuotaScreen() {
     <>
       <UnsavedGuard dirty={dirty} />
       <PageHeader
-        title="Quota"
-        description="Cap how much each credential is used per time window. Leave a limit empty for unlimited."
+        title={t("Quota")}
+        description={t(
+          "Cap how much each credential is used per time window. Leave a limit empty for unlimited.",
+        )}
         actions={
           rules && (
             <Button
               onClick={() => edit([...rules, newQuota(credentials[0] ?? "")])}
             >
               <Plus aria-hidden />
-              Add quota rule
+              {t("Add quota rule")}
             </Button>
           )
         }
@@ -86,14 +89,16 @@ export function QuotaScreen() {
       {config.error && (
         <ErrorBanner error={config.error} onRetry={() => config.refetch()} />
       )}
-      {update.isError && <ErrorBanner error={update.error} title="Not saved" />}
+      {update.isError && (
+        <ErrorBanner error={update.error} title={t("Not saved")} />
+      )}
       {restartNeeded && (
         <Alert>
-          <AlertTitle>Restart required</AlertTitle>
+          <AlertTitle>{t("Restart required")}</AlertTitle>
           <AlertDescription>
-            The saved quota rules take effect after the proxy is restarted.
-            Until then the proxy keeps enforcing its current rules, and the
-            Account screen keeps showing them.
+            {t(
+              "The saved quota rules take effect after the proxy is restarted. Until then the proxy keeps enforcing its current rules, and the Account screen keeps showing them.",
+            )}
           </AlertDescription>
         </Alert>
       )}
@@ -102,8 +107,8 @@ export function QuotaScreen() {
       {rules && rules.length === 0 && (
         <ListEmpty
           icon={Gauge}
-          title="No quota rules yet"
-          description="Add one to cap a credential's usage."
+          title={t("No quota rules yet")}
+          description={t("Add one to cap a credential's usage.")}
         />
       )}
       {rules && rules.length > 0 && (
@@ -155,7 +160,7 @@ function QuotaRow({
     field: "maxRequests" | "maxInputTokens" | "maxOutputTokens",
   ) => (
     <Input
-      aria-label={`${label}, rule ${n}`}
+      aria-label={t("{label}, rule {n}", { label, n })}
       placeholder={label}
       inputMode="numeric"
       value={rule[field]}
@@ -166,21 +171,28 @@ function QuotaRow({
     <li className="space-y-3 rounded-xl border bg-card p-4 text-card-foreground">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_auto_auto]">
         <CredentialPicker
-          label={`Credential, rule ${n}`}
+          label={t("Credential, rule {n}", { n })}
           value={rule.provider}
           credentials={credentials}
           onChange={(provider) => onChange({ provider })}
         />
         <OptionSelect
-          label={`Window, rule ${n}`}
+          label={t("Window, rule {n}", { n })}
           className="w-36"
           value={rule.windowKind}
           options={[
             ...(rule.windowKind === "custom"
-              ? [{ value: "custom", label: `custom: ${rule.rawWindow}` }]
+              ? [
+                  {
+                    value: "custom",
+                    label: t("custom: {rawWindow}", {
+                      rawWindow: rule.rawWindow,
+                    }),
+                  },
+                ]
               : []),
-            { value: "rolling", label: "Rolling" },
-            { value: "calendar", label: "Calendar" },
+            { value: "rolling", label: t("Rolling") },
+            { value: "calendar", label: t("Calendar") },
           ]}
           onChange={(v) =>
             onChange({ windowKind: v as QuotaDraft["windowKind"] })
@@ -190,7 +202,7 @@ function QuotaRow({
           <span aria-hidden />
         ) : rule.windowKind === "rolling" ? (
           <Input
-            aria-label={`Rolling window, rule ${n}`}
+            aria-label={t("Rolling window, rule {n}", { n })}
             placeholder="5h"
             className="w-24"
             value={rule.rolling}
@@ -198,7 +210,7 @@ function QuotaRow({
           />
         ) : (
           <OptionSelect
-            label={`Calendar unit, rule ${n}`}
+            label={t("Calendar unit, rule {n}", { n })}
             className="w-28"
             value={rule.calendar}
             options={CALENDAR_UNITS.map((u) => ({ value: u, label: u }))}
@@ -208,19 +220,19 @@ function QuotaRow({
         <Button
           size="icon"
           variant="ghost"
-          aria-label={`Delete rule ${n}`}
+          aria-label={t("Delete rule {n}", { n })}
           onClick={onDelete}
         >
           <Trash2 aria-hidden />
         </Button>
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {limitInput("Max requests", "maxRequests")}
-        {limitInput("Max input tokens", "maxInputTokens")}
-        {limitInput("Max output tokens", "maxOutputTokens")}
+        {limitInput(t("Max requests"), "maxRequests")}
+        {limitInput(t("Max input tokens"), "maxInputTokens")}
+        {limitInput(t("Max output tokens"), "maxOutputTokens")}
         <Input
-          aria-label={`Warn %, rule ${n}`}
-          placeholder="Warn %"
+          aria-label={t("Warn %, rule {n}", { n })}
+          placeholder={t("Warn %")}
           inputMode="numeric"
           value={rule.warnPct}
           onChange={(e) => onChange({ warnPct: e.target.value })}

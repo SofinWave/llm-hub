@@ -27,6 +27,9 @@ pub struct Quirks {
     /// Rename `max_tokens` → `max_completion_tokens` in the OpenAI request
     /// body (OpenAI).
     pub rename_max_tokens: bool,
+    /// Rename `max_completion_tokens` → `max_tokens` (catalog providers that
+    /// only understand the older field).
+    pub legacy_max_tokens: bool,
 }
 
 impl Quirks {
@@ -65,6 +68,10 @@ pub fn quirks_for(
         | ProviderKind::Muse => Quirks::none(),
         // Codex is bespoke and never built as an UpstreamProvider.
         ProviderKind::Codex => Quirks::none(),
+        ProviderKind::Compatible(entry) => Quirks {
+            legacy_max_tokens: entry.legacy_max_tokens,
+            ..Quirks::none()
+        },
     }
 }
 
@@ -92,6 +99,7 @@ pub fn default_urls(kind: ProviderKind) -> (Option<&'static str>, Option<&'stati
             Some("https://opencode.ai/zen/go/v1"),
         ),
         ProviderKind::Muse => (Some("https://api.meta.ai"), Some("https://api.meta.ai/v1")),
+        ProviderKind::Compatible(entry) => (None, entry.openai_base_url.as_deref()),
     }
 }
 
@@ -121,6 +129,7 @@ pub struct UpstreamProvider {
     auth: AuthHeader,
     quirks: Quirks,
     format_mode: FormatMode,
+    pricing_prefix: Option<&'static str>,
     thinking_anthropic: Option<super::thinking::ThinkingInjection>,
     thinking_openai: Option<super::thinking::ThinkingInjection>,
     http: reqwest::Client,
@@ -142,6 +151,7 @@ impl UpstreamProvider {
             auth,
             quirks,
             format_mode: FormatMode::Both,
+            pricing_prefix: None,
             thinking_anthropic: None,
             thinking_openai: None,
             http,
@@ -152,6 +162,12 @@ impl UpstreamProvider {
     /// [`FormatMode`].
     pub fn with_format_mode(mut self, mode: FormatMode) -> Self {
         self.format_mode = mode;
+        self
+    }
+
+    /// See [`Provider::pricing_prefix`].
+    pub fn with_pricing_prefix(mut self, prefix: Option<&'static str>) -> Self {
+        self.pricing_prefix = prefix;
         self
     }
 
@@ -201,6 +217,9 @@ impl UpstreamProvider {
         }
         if self.quirks.rename_max_tokens {
             body = rename_max_tokens(body);
+        }
+        if self.quirks.legacy_max_tokens {
+            body = rename_field(body, "max_completion_tokens", "max_tokens");
         }
         if let Some(injection) = &self.thinking_openai {
             body = injection.apply(body);
@@ -355,21 +374,27 @@ fn strip_tool_choice_if_unsupported(body: Bytes) -> Bytes {
 /// `max_completion_tokens` wins; the legacy field is then merely dropped.
 /// Non-JSON or non-object bodies are returned verbatim.
 fn rename_max_tokens(body: Bytes) -> Bytes {
+    rename_field(body, "max_tokens", "max_completion_tokens")
+}
+
+/// Move the top-level field `from` to `to`. A `to` the client already sent
+/// wins; `from` is then merely dropped.
+fn rename_field(body: Bytes, from: &str, to: &str) -> Bytes {
     let Ok(mut v) = serde_json::from_slice::<Value>(&body) else {
         return body;
     };
     let Some(obj) = v.as_object_mut() else {
         return body;
     };
-    let Some(max_tokens) = obj.remove("max_tokens") else {
+    let Some(value) = obj.remove(from) else {
         return body;
     };
-    obj.entry("max_completion_tokens").or_insert(max_tokens);
+    obj.entry(to).or_insert(value);
 
     serde_json::to_vec(obj)
         .map(Bytes::from)
         .unwrap_or_else(|e| {
-            tracing::warn!(error = %e, "failed to re-serialize body after renaming max_tokens");
+            tracing::warn!(error = %e, from, to, "failed to re-serialize body after renaming a field");
             body
         })
 }
@@ -411,6 +436,10 @@ impl Provider for UpstreamProvider {
                 openai: has_openai,
             },
         }
+    }
+
+    fn pricing_prefix(&self, _credential: &str) -> Option<&'static str> {
+        self.pricing_prefix
     }
 
     // parse_model / usage parsers / forward / forward_openai — Task 4.

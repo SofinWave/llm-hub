@@ -220,6 +220,59 @@ describe("Credentials screen", () => {
     });
   });
 
+  it("finds a provider by typing and prefills its URL", async () => {
+    const { user } = renderAccounts();
+    await user.click(
+      await screen.findByRole("button", { name: "Add credential" }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+
+    await user.click(dialog.getByLabelText("Kind"));
+    await user.type(
+      await screen.findByPlaceholderText("Search providers…"),
+      "gro",
+    );
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Groq",
+    ]);
+    await user.keyboard("{Enter}");
+
+    expect(dialog.getByLabelText("OpenAI base URL")).toHaveValue(
+      "https://api.groq.com/openai/v1",
+    );
+  });
+
+  it("requires a base URL for a custom provider", async () => {
+    const post = capture<Schemas["CredentialPayload"]>(() =>
+      json<ConfigPayload>(config),
+    );
+    const { user } = renderAccounts({
+      "POST /admin/credentials": post.handler,
+    });
+    await user.click(
+      await screen.findByRole("button", { name: "Add credential" }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+
+    await user.type(dialog.getByLabelText("Name"), "local");
+    await chooseOption(user, dialog.getByLabelText("Kind"), /^Custom/);
+    await user.type(dialog.getByLabelText("API key"), "k");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(dialog.getByText("enter at least one base URL")).toBeInTheDocument();
+    expect(post.bodies).toHaveLength(0);
+
+    await user.type(
+      dialog.getByLabelText("OpenAI base URL"),
+      "http://localhost:8000/v1",
+    );
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(post.bodies).toHaveLength(1));
+    expect(post.bodies[0]).toMatchObject({
+      kind: "custom",
+      openai_base_url: "http://localhost:8000/v1",
+    });
+  });
+
   it("server 400 keeps edits and shows message", async () => {
     const { user } = renderAccounts({
       "PUT /admin/credentials/main-anthropic": () =>
@@ -446,5 +499,53 @@ describe("Credentials screen", () => {
       "Kind 'retired_kind' is unknown to this proxy",
     );
     expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("explains a field and its options in a side panel", async () => {
+    const { user } = renderAccounts();
+    const row = await rowFor("main-anthropic");
+    await user.click(row.getByRole("button", { name: "Edit main-anthropic" }));
+    const form = within(await screen.findByRole("dialog"));
+
+    await user.click(form.getByRole("button", { name: "Help: Mode" }));
+    const panel = await screen.findByRole("dialog", { name: "Mode" });
+    const options = within(panel).getAllByRole("listitem");
+    expect(options).toHaveLength(3);
+    expect(options[0]).toHaveTextContent(/^Enabled.*Selected/);
+
+    // The form stays usable, and another "?" switches the same panel.
+    await user.type(form.getByLabelText("Anthropic base URL"), "x");
+    expect(panel).toBeInTheDocument();
+    await user.click(form.getByRole("button", { name: "Help: Auth type" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Auth type" }),
+    ).toHaveTextContent(/For Anthropic: .*Anthropic OAuth.*When to use/);
+    expect(
+      screen.queryByRole("dialog", { name: "Mode" }),
+    ).not.toBeInTheDocument();
+
+    // Escape closes the panel only.
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("dialog", { name: "Auth type" }),
+    ).not.toBeInTheDocument();
+    expect(form.getByLabelText("Name")).toBeInTheDocument();
+  });
+
+  it("has a help button on every field of the form", async () => {
+    const { user } = renderAccounts();
+    const row = await rowFor("zai-coder");
+    await user.click(row.getByRole("button", { name: "Edit zai-coder" }));
+    const form = within(await screen.findByRole("dialog"));
+
+    const labels = [...document.querySelectorAll("form label")].map(
+      (l) => l.textContent,
+    );
+    expect(labels.length).toBeGreaterThan(5);
+    for (const label of labels) {
+      expect(
+        form.getByRole("button", { name: `Help: ${label}` }),
+      ).toBeInTheDocument();
+    }
   });
 });

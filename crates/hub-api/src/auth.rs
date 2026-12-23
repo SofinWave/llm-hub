@@ -10,6 +10,13 @@ pub struct LoginRequest {
     pub password: String,
 }
 
+/// `PUT /auth/password` — the signed-in user changes their own password.
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ChangePasswordRequest {
+    pub current_password: String,
+    pub new_password: String,
+}
+
 /// `GET /auth/me`, and the user part of a login response.
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct MeResponse {

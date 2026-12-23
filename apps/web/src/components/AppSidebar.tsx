@@ -15,6 +15,7 @@ import {
   type LucideIcon,
   Route,
   Settings,
+  SlidersHorizontal,
   UserRound,
   Users,
 } from "lucide-react";
@@ -32,6 +33,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { rich, t } from "@/i18n";
 
 type NavItem = {
   to: string;
@@ -41,89 +43,92 @@ type NavItem = {
   permission?: string;
 };
 
-const GROUPS: { label: string; items: NavItem[] }[] = [
+const GROUPS: { id: string; label: string; items: NavItem[] }[] = [
   {
-    label: "Overview",
+    id: "overview",
+    label: t("Overview"),
     items: [
       {
         to: "/status",
-        label: "Status",
+        label: t("Status"),
         icon: Activity,
         permission: "usage.read",
       },
       {
         to: "/usage",
-        label: "Usage",
+        label: t("Usage"),
         icon: BarChart3,
         permission: "usage.read",
       },
       {
         to: "/local-usage",
-        label: "Local usage",
+        label: t("Local usage"),
         icon: Laptop,
         permission: "usage.read",
       },
       {
         to: "/requests",
-        label: "Requests",
+        label: t("Requests"),
         icon: ArrowLeftRight,
         permission: "usage.read",
       },
       {
         to: "/account",
-        label: "Account",
+        label: t("Account"),
         icon: UserRound,
         permission: "usage.read_all",
       },
     ],
   },
   {
-    label: "Configure",
+    id: "configure",
+    label: t("Configure"),
     items: [
       {
         to: "/credentials",
-        label: "Credentials",
+        label: t("Credentials"),
         icon: KeyRound,
         permission: "credentials.read",
       },
       {
         to: "/models",
-        label: "Models",
+        label: t("Models"),
         icon: Boxes,
         permission: "credentials.read",
       },
       {
         to: "/quota",
-        label: "Quota",
+        label: t("Quota"),
         icon: Gauge,
         permission: "credentials.read",
       },
       {
-        to: "/settings",
-        label: "Settings",
-        icon: Settings,
+        to: "/proxy",
+        label: t("Proxy"),
+        icon: SlidersHorizontal,
         permission: "credentials.read",
       },
       {
         to: "/muse",
-        label: "Muse video",
+        label: t("Muse video"),
         icon: Clapperboard,
         permission: "settings.write",
       },
     ],
   },
   {
-    label: "Access",
+    id: "access",
+    label: t("Access"),
     items: [
       {
         to: "/keys",
-        label: "Keys",
+        label: t("Keys"),
         icon: KeySquare,
         permission: "keys.manage",
       },
       {
         to: "/users",
-        label: "Users & Roles",
+        label: t("Users & Roles"),
         icon: Users,
         permission: "users.manage",
       },
@@ -145,7 +150,7 @@ export function AppSidebar() {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
-              <Link to="/status" aria-label="llm-hub home">
+              <Link to="/status" aria-label={t("llm-hub home")}>
                 <span className="flex size-8 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground">
                   <Route className="size-4" aria-hidden />
                 </span>
@@ -159,14 +164,14 @@ export function AppSidebar() {
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <nav aria-label="Main">
+        <nav aria-label={t("Main")}>
           {groups.map((group) => (
             <SidebarGroup
               key={group.label}
               role="group"
-              aria-labelledby={`nav-${group.label}`}
+              aria-labelledby={`nav-${group.id}`}
             >
-              <SidebarGroupLabel id={`nav-${group.label}`}>
+              <SidebarGroupLabel id={`nav-${group.id}`}>
                 {group.label}
               </SidebarGroupLabel>
               <SidebarGroupContent>
@@ -194,25 +199,51 @@ export function AppSidebar() {
         </nav>
       </SidebarContent>
       <SidebarFooter>
-        <SignOut username={me?.username} />
+        <UserMenu username={me?.username} pathname={pathname} />
       </SidebarFooter>
       <SidebarEdgeToggle />
     </Sidebar>
   );
 }
 
-function SignOut({ username }: { username?: string }) {
+/** What every signed-in user gets, whatever their permissions. */
+function UserMenu({
+  username,
+  pathname,
+}: {
+  username?: string;
+  pathname: string;
+}) {
   const navigate = useNavigate();
   const logout = useLogout();
   return (
     <SidebarMenu>
       <SidebarMenuItem className="px-2 text-muted-foreground text-xs group-data-[collapsible=icon]:hidden">
-        Signed in as{" "}
-        <span className="font-medium text-sidebar-foreground">{username}</span>
+        {rich("Signed in as {username}", {
+          username: (
+            <span className="font-medium text-sidebar-foreground">
+              {username}
+            </span>
+          ),
+        })}
       </SidebarMenuItem>
       <SidebarMenuItem>
         <SidebarMenuButton
-          tooltip="Sign out"
+          asChild
+          tooltip={t("Settings")}
+          isActive={pathname === "/settings"}
+        >
+          <Link to="/settings">
+            <Settings aria-hidden />
+            <span className="group-data-[collapsible=icon]:hidden">
+              {t("Settings")}
+            </span>
+          </Link>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+      <SidebarMenuItem>
+        <SidebarMenuButton
+          tooltip={t("Sign out")}
           disabled={logout.isPending}
           onClick={() =>
             logout.mutate(undefined, {
@@ -221,7 +252,9 @@ function SignOut({ username }: { username?: string }) {
           }
         >
           <LogOut aria-hidden />
-          <span className="group-data-[collapsible=icon]:hidden">Sign out</span>
+          <span className="group-data-[collapsible=icon]:hidden">
+            {t("Sign out")}
+          </span>
         </SidebarMenuButton>
       </SidebarMenuItem>
     </SidebarMenu>
@@ -241,9 +274,9 @@ function SidebarEdgeToggle() {
     <button
       type="button"
       onClick={toggleSidebar}
-      aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
+      aria-label={expanded ? t("Collapse sidebar") : t("Expand sidebar")}
       aria-expanded={expanded}
-      title={expanded ? "Collapse sidebar" : "Expand sidebar"}
+      title={expanded ? t("Collapse sidebar") : t("Expand sidebar")}
       className="absolute top-[20%] -right-[15px] z-30 hidden h-8 w-4 items-center justify-center rounded-r-md border border-sidebar-border border-l-0 bg-sidebar text-muted-foreground transition-colors hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring md:flex"
     >
       <Icon className="size-4" aria-hidden />

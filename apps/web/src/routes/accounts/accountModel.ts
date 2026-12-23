@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { components } from "@/api/schema";
+import { t } from "@/i18n";
 
 type Schemas = components["schemas"];
 export type CredentialPayload = Schemas["CredentialPayload"];
@@ -110,28 +111,33 @@ type ValidationContext = {
   existingNames: string[];
   /** Type of the stored auth the form may keep (see `keepableStoredAuth`). */
   storedAuthType: string | undefined;
+  /** Whether the kind has no default URL, so the user must enter one. */
+  needsBaseUrl?: boolean;
 };
 
 function accountFormSchema({
   existingNames,
   storedAuthType,
+  needsBaseUrl,
 }: ValidationContext) {
   return z
     .object({
       name: z
         .string()
         .trim()
-        .min(1, "name is required")
+        .min(1, t("name is required"))
         .regex(
           /^[A-Za-z0-9_-]+$/,
-          "name may contain only letters, digits, '-' and '_'",
+          t("name may contain only letters, digits, '-' and '_'"),
         )
         .refine(
           (name) => !existingNames.includes(name),
-          "a credential with this name already exists",
+          t("a credential with this name already exists"),
         ),
       authType: z.string(),
       secret: z.string(),
+      anthropicBaseUrl: z.string(),
+      openaiBaseUrl: z.string(),
     })
     .superRefine((v, ctx) => {
       const keepsStored = v.authType === storedAuthType && v.secret === "";
@@ -143,7 +149,18 @@ function accountFormSchema({
         ctx.addIssue({
           code: "custom",
           path: ["secret"],
-          message: "auth value is required for api_key and bearer",
+          message: t("auth value is required for api_key and bearer"),
+        });
+      }
+      if (
+        needsBaseUrl &&
+        v.anthropicBaseUrl.trim() === "" &&
+        v.openaiBaseUrl.trim() === ""
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["openaiBaseUrl"],
+          message: t("enter at least one base URL"),
         });
       }
     });

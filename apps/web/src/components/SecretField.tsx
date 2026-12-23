@@ -1,6 +1,7 @@
 import { Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
 import { CopyStatusIcon, copyStatusText, useCopy } from "./CopyButton";
 
 const MASK = "••••••••";
@@ -27,7 +28,7 @@ export function SecretField({ value, label }: SecretFieldProps) {
         type="button"
         size="icon-xs"
         variant="ghost"
-        aria-label={`${revealed ? "Hide" : "Reveal"} ${label}`}
+        aria-label={`${revealed ? t("Hide") : t("Reveal")} ${label}`}
         onClick={() => setRevealed((r) => !r)}
       >
         {revealed ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
@@ -36,7 +37,7 @@ export function SecretField({ value, label }: SecretFieldProps) {
         type="button"
         size="icon-xs"
         variant="ghost"
-        aria-label={`Copy ${label}`}
+        aria-label={t("Copy {label}", { label })}
         onClick={() => void copy()}
       >
         <CopyStatusIcon status={status} />

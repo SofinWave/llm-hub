@@ -1,45 +1,58 @@
 import { Input } from "@/components/ui/input";
+import { t } from "@/i18n";
 import { FORMAT_MODES, THINKING_MODES } from "./accountModel";
 import { CheckboxField, Field, type SectionProps, SelectField } from "./fields";
 
 const FORMAT_MODE_LABELS: Record<(typeof FORMAT_MODES)[number], string> = {
-  both: "Both (follow the client's format)",
-  anthropic: "Anthropic only (translate OpenAI clients)",
-  openai: "OpenAI only (translate Anthropic clients)",
+  both: t("Both (follow the client's format)"),
+  anthropic: t("Anthropic only (translate OpenAI clients)"),
+  openai: t("OpenAI only (translate Anthropic clients)"),
 };
 
 const THINKING_MODE_LABELS: Record<(typeof THINKING_MODES)[number], string> = {
-  split_only: "Split only (keep reasoning for the client)",
-  strip_all: "Strip all thinking",
+  split_only: t("Split only (keep reasoning for the client)"),
+  strip_all: t("Strip all thinking"),
 };
 
-export function EndpointSection({ values, kind, onChange }: SectionProps) {
+export function EndpointSection({
+  values,
+  kind,
+  errors,
+  onChange,
+}: SectionProps) {
   return (
     <fieldset className="grid gap-3">
-      <legend className="mb-1 font-medium">Endpoints</legend>
-      <Field label="Anthropic base URL">
+      <legend className="mb-1 font-medium">{t("Endpoints")}</legend>
+      <Field label={t("Anthropic base URL")} help="anthropicBaseUrl">
         {(id) => (
           <Input
             id={id}
             value={values.anthropicBaseUrl}
-            placeholder={kind.default_anthropic_base_url ?? "Not used"}
+            placeholder={kind.default_anthropic_base_url ?? t("Not used")}
             onChange={(e) => onChange({ anthropicBaseUrl: e.target.value })}
           />
         )}
       </Field>
-      <Field label="OpenAI base URL">
-        {(id) => (
+      <Field
+        label={t("OpenAI base URL")}
+        help="openaiBaseUrl"
+        error={errors.openaiBaseUrl}
+      >
+        {(id, describedBy) => (
           <Input
             id={id}
+            aria-describedby={describedBy}
+            aria-invalid={errors.openaiBaseUrl ? true : undefined}
             value={values.openaiBaseUrl}
-            placeholder={kind.default_openai_base_url ?? "Not used"}
+            placeholder={kind.default_openai_base_url ?? t("Not used")}
             onChange={(e) => onChange({ openaiBaseUrl: e.target.value })}
           />
         )}
       </Field>
       {kind.supports_format_mode && (
         <SelectField
-          label="Format mode"
+          label={t("Format mode")}
+          help="formatMode"
           value={values.formatMode}
           options={FORMAT_MODES.map((m) => ({
             value: m,
@@ -50,7 +63,8 @@ export function EndpointSection({ values, kind, onChange }: SectionProps) {
       )}
       {kind.supports_thinking_mode && (
         <SelectField
-          label="Thinking mode"
+          label={t("Thinking mode")}
+          help="thinkingMode"
           value={values.thinkingMode}
           options={THINKING_MODES.map((m) => ({
             value: m,
@@ -61,7 +75,8 @@ export function EndpointSection({ values, kind, onChange }: SectionProps) {
       )}
       {kind.supports_sanitize_empty_tools && (
         <CheckboxField
-          label="Drop empty tools arrays"
+          label={t("Drop empty bash tool calls")}
+          help="sanitizeEmptyTools"
           checked={values.sanitizeEmptyTools}
           onChange={(sanitizeEmptyTools) => onChange({ sanitizeEmptyTools })}
         />

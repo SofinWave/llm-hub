@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 /** Error thrown by `unwrap` for any non-2xx admin API response. */
 export class ApiRequestError extends Error {
   readonly status: number;
@@ -34,14 +35,17 @@ export function apiErrorMessage(body: unknown, response: Response): string {
   }
   if (typeof body === "string" && body.trim()) return body.trim();
   const statusText = response.statusText ? ` ${response.statusText}` : "";
-  return `Request failed: HTTP ${response.status}${statusText}`;
+  return t("Request failed: HTTP {status}{statusText}", {
+    status: response.status,
+    statusText,
+  });
 }
 
 /** Message for any thrown value, for display in `ErrorBanner`. */
 export function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === "string") return error;
-  return "Unknown error";
+  return t("Unknown error");
 }
 
 type ClientResult<T> = { data?: T; error?: unknown; response: Response };

@@ -59,6 +59,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { dateLocale, t } from "@/i18n";
 import {
   formatCompact,
   formatCost,
@@ -83,21 +84,21 @@ const STATUS_META: Record<
   { label: string; dot: string; bar: string; text: string; badge: string }
 > = {
   completed: {
-    label: "Completed",
+    label: t("Completed"),
     dot: "bg-success",
     bar: "bg-success",
     text: "text-success",
     badge: "border-success/30 bg-success/10 text-success",
   },
   started: {
-    label: "In progress",
+    label: t("In progress"),
     dot: "bg-info",
     bar: "bg-info",
     text: "text-info",
     badge: "border-info/30 bg-info/10 text-info",
   },
   errored: {
-    label: "Errored",
+    label: t("Errored"),
     dot: "bg-destructive",
     bar: "bg-destructive",
     text: "text-destructive",
@@ -127,7 +128,7 @@ function formatPct(value: number): string {
 }
 
 function formatClock(epochMs: number): string {
-  return new Date(epochMs).toLocaleTimeString("en-US", {
+  return new Date(epochMs).toLocaleTimeString(dateLocale, {
     hour12: false,
     hour: "2-digit",
     minute: "2-digit",
@@ -146,7 +147,7 @@ function shortDayLabel(dateKey: string): string {
   const parts = dateKey.split("-").map(Number);
   if (parts.length !== 3 || parts.some(Number.isNaN)) return dateKey;
   const d = new Date(parts[0], parts[1] - 1, parts[2]);
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return d.toLocaleDateString(dateLocale, { month: "short", day: "numeric" });
 }
 
 function lastNDaysWindow(days: number): {
@@ -218,14 +219,21 @@ function deriveSummary(data: StatusResponse) {
 
   const reasons: string[] = [];
   if (settled > 0 && errorRatePct >= DEGRADED_ERROR_RATE_PCT) {
-    reasons.push(`${formatPct(errorRatePct)} request error rate`);
+    reasons.push(
+      t("{errorRatePct} request error rate", {
+        errorRatePct: formatPct(errorRatePct),
+      }),
+    );
   }
   if (
     translationsTotal > 0 &&
     data.translations_failed > data.translations_completed
   ) {
     reasons.push(
-      `${formatNumber(data.translations_failed)} of ${formatNumber(translationsTotal)} translations failed`,
+      t("{translations_failed} of {translationsTotal} translations failed", {
+        translations_failed: formatNumber(data.translations_failed),
+        translationsTotal: formatNumber(translationsTotal),
+      }),
     );
   }
 
@@ -255,7 +263,7 @@ function StatusSkeleton() {
       className="space-y-6"
       role="status"
       aria-busy="true"
-      aria-label="Loading"
+      aria-label={t("Loading")}
     >
       <Skeleton className="h-12 w-full rounded-xl" />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -291,15 +299,15 @@ function HealthStrip({
 }) {
   const isWarning = stale || health === "degraded";
   const label = stale
-    ? "Stale data"
+    ? t("Stale data")
     : health === "degraded"
-      ? "Degraded"
-      : "Operational";
+      ? t("Degraded")
+      : t("Operational");
   const detail = stale
-    ? "Last refresh failed — showing the most recent snapshot."
+    ? t("Last refresh failed — showing the most recent snapshot.")
     : health === "degraded"
       ? reasons.join(" · ")
-      : "All tracked proxy signals are within healthy thresholds.";
+      : t("All tracked proxy signals are within healthy thresholds.");
 
   return (
     <div
@@ -348,12 +356,12 @@ function HealthStrip({
             ) : (
               <Server className="size-3" aria-hidden />
             )}
-            {managedByContainer ? "Docker" : "Local"}
+            {managedByContainer ? t("Docker") : t("Local")}
           </Badge>
         )}
         {updatedAtMs > 0 && (
           <span className="text-muted-foreground tabular-nums">
-            Updated {formatClock(updatedAtMs)}
+            {t("Updated {time}", { time: formatClock(updatedAtMs) })}
           </span>
         )}
       </div>
@@ -452,15 +460,15 @@ function RequestsByStatusCard({ counts }: { counts: Record<string, number> }) {
       <CardHeader className="border-b">
         <CardTitle className="flex items-center gap-2">
           <Activity className="size-4 text-muted-foreground" aria-hidden />
-          Requests by status
+          {t("Requests by status")}
         </CardTitle>
         <CardDescription className="text-xs">
-          Distribution across recorded proxy requests.
+          {t("Distribution across recorded proxy requests.")}
         </CardDescription>
         <CardAction>
           <Button variant="ghost" size="sm" asChild className="-mr-2 h-7 px-2">
             <Link to="/requests" search={{ key: undefined }}>
-              View requests
+              {t("View requests")}
               <ArrowRight className="size-3.5" aria-hidden />
             </Link>
           </Button>
@@ -468,7 +476,10 @@ function RequestsByStatusCard({ counts }: { counts: Record<string, number> }) {
       </CardHeader>
       <CardContent className="space-y-4">
         {rows.length === 0 || total === 0 ? (
-          <CardEmptyState icon={Activity} message="No requests recorded yet." />
+          <CardEmptyState
+            icon={Activity}
+            message={t("No requests recorded yet.")}
+          />
         ) : (
           <>
             <div
@@ -544,15 +555,15 @@ function RequestsByProviderCard({
       <CardHeader className="border-b">
         <CardTitle className="flex items-center gap-2">
           <Server className="size-4 text-muted-foreground" aria-hidden />
-          Requests by provider
+          {t("Requests by provider")}
         </CardTitle>
         <CardDescription className="text-xs">
-          Share of traffic handled by each provider.
+          {t("Share of traffic handled by each provider.")}
         </CardDescription>
         {total > 0 && (
           <CardAction>
             <Badge variant="secondary" className="tabular-nums">
-              {formatNumber(total)} total
+              {t("{n} total", { n: formatNumber(total) })}
             </Badge>
           </CardAction>
         )}
@@ -561,7 +572,7 @@ function RequestsByProviderCard({
         {rows.length === 0 || total === 0 ? (
           <CardEmptyState
             icon={Server}
-            message="No provider traffic recorded yet."
+            message={t("No provider traffic recorded yet.")}
           />
         ) : (
           <dl className="space-y-3.5 text-sm">
@@ -637,17 +648,17 @@ function TranslationDirectionsCard({
       <CardHeader className="border-b">
         <CardTitle className="flex items-center gap-2">
           <Languages className="size-4 text-muted-foreground" aria-hidden />
-          Translation directions
+          {t("Translation directions")}
         </CardTitle>
         <CardDescription className="text-xs">
-          Cross-format API translations performed by the router.
+          {t("Cross-format API translations performed by the router.")}
         </CardDescription>
       </CardHeader>
       <CardContent>
         {rows.length === 0 || total === 0 ? (
           <CardEmptyState
             icon={Languages}
-            message="No cross-format translations yet."
+            message={t("No cross-format translations yet.")}
           />
         ) : (
           <dl className="space-y-3.5 text-sm">
@@ -696,19 +707,19 @@ function RuntimeAffinityCard({
       <CardHeader className="border-b">
         <CardTitle className="flex items-center gap-2">
           <ShieldCheck className="size-4 text-muted-foreground" aria-hidden />
-          Runtime &amp; affinity
+          {t("Runtime & affinity")}
         </CardTitle>
         <CardDescription className="text-xs">
-          Process environment and sticky session routing configuration.
+          {t("Process environment and sticky session routing configuration.")}
         </CardDescription>
       </CardHeader>
       <CardContent>
         <dl className="divide-y text-sm">
           <div className="flex items-center justify-between gap-4 py-2.5 first:pt-0">
-            <dt className="text-muted-foreground">Environment</dt>
+            <dt className="text-muted-foreground">{t("Environment")}</dt>
             <dd>
               {data.managed_by_container === undefined ? (
-                <Badge variant="outline">Standard</Badge>
+                <Badge variant="outline">{t("Standard")}</Badge>
               ) : (
                 <Badge variant="outline" className="gap-1">
                   {data.managed_by_container ? (
@@ -717,14 +728,14 @@ function RuntimeAffinityCard({
                     <Server className="size-3" aria-hidden />
                   )}
                   {data.managed_by_container
-                    ? "Docker container"
-                    : "Local process"}
+                    ? t("Docker container")
+                    : t("Local process")}
                 </Badge>
               )}
             </dd>
           </div>
           <div className="flex items-center justify-between gap-4 py-2.5">
-            <dt className="text-muted-foreground">Session affinity</dt>
+            <dt className="text-muted-foreground">{t("Session affinity")}</dt>
             <dd>
               <Badge
                 variant="outline"
@@ -734,12 +745,14 @@ function RuntimeAffinityCard({
                     : "text-muted-foreground",
                 )}
               >
-                {data.affinity.enabled ? "Enabled" : "Disabled"}
+                {data.affinity.enabled ? t("Enabled") : t("Disabled")}
               </Badge>
             </dd>
           </div>
           <div className="flex items-start justify-between gap-4 py-2.5">
-            <dt className="shrink-0 text-muted-foreground">Affinity headers</dt>
+            <dt className="shrink-0 text-muted-foreground">
+              {t("Affinity headers")}
+            </dt>
             <dd className="flex flex-wrap justify-end gap-1.5">
               {data.affinity.headers.length > 0 ? (
                 data.affinity.headers.map((header) => (
@@ -753,21 +766,23 @@ function RuntimeAffinityCard({
                 ))
               ) : (
                 <span className="text-muted-foreground text-xs">
-                  None configured
+                  {t("None configured")}
                 </span>
               )}
             </dd>
           </div>
           <div className="flex items-center justify-between gap-4 py-2.5">
-            <dt className="text-muted-foreground">Started at</dt>
+            <dt className="text-muted-foreground">{t("Started at")}</dt>
             <dd className="text-xs tabular-nums">
               {formatDateTime(data.started_at_ms)}
             </dd>
           </div>
           <div className="flex items-center justify-between gap-4 py-2.5 last:pb-0">
-            <dt className="text-muted-foreground">Polling</dt>
+            <dt className="text-muted-foreground">{t("Polling")}</dt>
             <dd className="text-xs tabular-nums">
-              {live ? `Every ${STATUS_REFRESH_MS / 1000}s` : "Paused"}
+              {live
+                ? t("Every {seconds}s", { seconds: STATUS_REFRESH_MS / 1000 })
+                : t("Paused")}
             </dd>
           </div>
         </dl>
@@ -821,34 +836,38 @@ function TrafficOverviewCard({
       <CardHeader className="border-b">
         <CardTitle className="flex items-center gap-2">
           <BarChart3 className="size-4 text-muted-foreground" aria-hidden />
-          Last {TRAFFIC_DAYS} days
+          {t("Last {n} days", { n: TRAFFIC_DAYS })}
         </CardTitle>
         <CardDescription className="text-xs tabular-nums">
           {daily
-            ? `${formatNumber(totals.requests)} requests · ${formatCompact(totals.tokens)} tokens · ${formatCost(totals.cost)}`
-            : "Daily traffic and estimated spend."}
+            ? t("{requests} requests · {tokens} tokens · {cost}", {
+                requests: formatNumber(totals.requests),
+                tokens: formatCompact(totals.tokens),
+                cost: formatCost(totals.cost),
+              })
+            : t("Daily traffic and estimated spend.")}
         </CardDescription>
         <CardAction className="flex flex-wrap items-center gap-2">
           <ToggleGroup
             type="single"
             variant="outline"
             size="sm"
-            aria-label="Chart metric"
+            aria-label={t("Chart metric")}
             value={metric}
             onValueChange={(value) => {
               if (value) setMetric(value as TrafficMetric);
             }}
           >
-            <ToggleGroupItem value="requests" aria-label="Requests">
-              Requests
+            <ToggleGroupItem value="requests" aria-label={t("Requests")}>
+              {t("Requests")}
             </ToggleGroupItem>
-            <ToggleGroupItem value="cost_usd" aria-label="Cost">
-              Cost
+            <ToggleGroupItem value="cost_usd" aria-label={t("Cost")}>
+              {t("Cost")}
             </ToggleGroupItem>
           </ToggleGroup>
           <Button variant="ghost" size="sm" asChild className="-mr-2 h-7 px-2">
             <Link to="/usage">
-              Full usage
+              {t("Full usage")}
               <ArrowRight className="size-3.5" aria-hidden />
             </Link>
           </Button>
@@ -862,7 +881,9 @@ function TrafficOverviewCard({
         {daily && !hasActivity && (
           <CardEmptyState
             icon={BarChart3}
-            message={`No usage recorded in the last ${TRAFFIC_DAYS} days.`}
+            message={t("No usage recorded in the last {n} days.", {
+              n: TRAFFIC_DAYS,
+            })}
           />
         )}
         {daily && hasActivity && (
@@ -910,8 +931,8 @@ function TrafficOverviewCard({
                   }}
                   formatter={(v) =>
                     metric === "cost_usd"
-                      ? [formatCost(Number(v)), "Cost"]
-                      : [formatNumber(Number(v)), "Requests"]
+                      ? [formatCost(Number(v)), t("Cost")]
+                      : [formatNumber(Number(v)), t("Requests")]
                   }
                   labelFormatter={(label) => String(label)}
                 />
@@ -948,15 +969,17 @@ function RecentActivityCard({
       <CardHeader className="border-b">
         <CardTitle className="flex items-center gap-2">
           <History className="size-4 text-muted-foreground" aria-hidden />
-          Recent activity
+          {t("Recent activity")}
         </CardTitle>
         <CardDescription className="text-xs">
-          Latest {RECENT_ACTIVITY_LIMIT} requests handled by the proxy.
+          {t("Latest {n} requests handled by the proxy.", {
+            n: RECENT_ACTIVITY_LIMIT,
+          })}
         </CardDescription>
         <CardAction>
           <Button variant="ghost" size="sm" asChild className="-mr-2 h-7 px-2">
             <Link to="/requests" search={{ key: undefined }}>
-              View all
+              {t("View all")}
               <ArrowRight className="size-3.5" aria-hidden />
             </Link>
           </Button>
@@ -979,7 +1002,7 @@ function RecentActivityCard({
           <div className="px-3 pb-3">
             <CardEmptyState
               icon={ArrowLeftRight}
-              message="No recent requests yet."
+              message={t("No recent requests yet.")}
             />
           </div>
         )}
@@ -987,12 +1010,12 @@ function RecentActivityCard({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="pl-3">Time</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Provider</TableHead>
-                <TableHead>Model</TableHead>
-                <TableHead className="text-right">Tokens</TableHead>
-                <TableHead className="pr-3 text-right">Cost</TableHead>
+                <TableHead className="pl-3">{t("Time")}</TableHead>
+                <TableHead>{t("Status")}</TableHead>
+                <TableHead>{t("Provider")}</TableHead>
+                <TableHead>{t("Model")}</TableHead>
+                <TableHead className="text-right">{t("Tokens")}</TableHead>
+                <TableHead className="pr-3 text-right">{t("Cost")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1085,8 +1108,8 @@ export function StatusScreen() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Status"
-        description="Proxy uptime, request health, and routing snapshot."
+        title={t("Status")}
+        description={t("Proxy uptime, request health, and routing snapshot.")}
         actions={
           <>
             <Button
@@ -1099,13 +1122,15 @@ export function StatusScreen() {
               {live ? (
                 <>
                   <span className="size-1.5 rounded-full bg-success" />
-                  Live · {STATUS_REFRESH_MS / 1000}s
+                  {t("Live · {seconds}s", {
+                    seconds: STATUS_REFRESH_MS / 1000,
+                  })}
                   <Pause className="size-3 text-muted-foreground" aria-hidden />
                 </>
               ) : (
                 <>
                   <Play className="size-3" aria-hidden />
-                  Paused
+                  {t("Paused")}
                 </>
               )}
             </Button>
@@ -1114,13 +1139,13 @@ export function StatusScreen() {
               size="sm"
               onClick={refreshAll}
               disabled={refreshing}
-              aria-label="Refresh status"
+              aria-label={t("Refresh status")}
             >
               <RefreshCw
                 aria-hidden
                 className={cn("size-3.5", refreshing && "animate-spin")}
               />
-              Refresh
+              {t("Refresh")}
             </Button>
           </>
         }
@@ -1129,7 +1154,7 @@ export function StatusScreen() {
       {error && (
         <ErrorBanner
           error={error}
-          title={data ? "Refresh failed" : undefined}
+          title={data ? t("Refresh failed") : undefined}
           onRetry={refreshAll}
         />
       )}
@@ -1149,10 +1174,10 @@ export function StatusScreen() {
 
           <section
             className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
-            aria-label="Key metrics"
+            aria-label={t("Key metrics")}
           >
             <KpiCard
-              label="Success rate"
+              label={t("Success rate")}
               value={
                 summary.successRatePct == null
                   ? "—"
@@ -1187,32 +1212,39 @@ export function StatusScreen() {
               }
               hint={
                 summary.settled > 0
-                  ? `${formatNumber(summary.completed)} completed · ${formatNumber(summary.errored)} errored`
-                  : "No completed requests yet"
+                  ? t("{completed} completed · {errored} errored", {
+                      completed: formatNumber(summary.completed),
+                      errored: formatNumber(summary.errored),
+                    })
+                  : t("No completed requests yet")
               }
             />
             <KpiCard
-              label="Total requests"
+              label={t("Total requests")}
               value={formatNumber(data.total_requests)}
               icon={ArrowLeftRight}
               hint={
                 summary.inProgress > 0 ? (
                   <span className="font-medium text-info">
-                    {formatNumber(summary.inProgress)} in progress
+                    {t("{n} in progress", {
+                      n: formatNumber(summary.inProgress),
+                    })}
                   </span>
                 ) : (
-                  "All recorded requests"
+                  t("All recorded requests")
                 )
               }
             />
             <KpiCard
-              label="Uptime"
+              label={t("Uptime")}
               value={formatUptime(data.uptime_seconds)}
               icon={Clock}
-              hint={`Since ${formatDateTime(data.started_at_ms)}`}
+              hint={t("Since {time}", {
+                time: formatDateTime(data.started_at_ms),
+              })}
             />
             <KpiCard
-              label="Translations"
+              label={t("Translations")}
               value={formatNumber(data.translations_completed)}
               icon={Languages}
               iconClassName={
@@ -1223,11 +1255,13 @@ export function StatusScreen() {
               hint={
                 data.translations_failed > 0 ? (
                   <span className="font-medium text-destructive">
-                    {formatNumber(data.translations_failed)} failed (
-                    {formatPct(summary.translationErrorPct)})
+                    {t("{n} failed ({pct})", {
+                      n: formatNumber(data.translations_failed),
+                      pct: formatPct(summary.translationErrorPct),
+                    })}
                   </span>
                 ) : (
-                  "0 failed"
+                  t("0 failed")
                 )
               }
             />
@@ -1235,7 +1269,7 @@ export function StatusScreen() {
 
           <section
             className="grid gap-4 lg:grid-cols-2"
-            aria-label="Traffic and routing breakdown"
+            aria-label={t("Traffic and routing breakdown")}
           >
             <RequestsByStatusCard counts={data.requests_by_status} />
             <RequestsByProviderCard counts={data.requests_by_provider} />
@@ -1246,7 +1280,10 @@ export function StatusScreen() {
       )}
 
       {canReadUsage && (
-        <section className="space-y-4" aria-label="Usage and recent activity">
+        <section
+          className="space-y-4"
+          aria-label={t("Usage and recent activity")}
+        >
           <TrafficOverviewCard
             daily={usage.data?.daily}
             keys={keys}

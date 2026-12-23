@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { rich, t } from "@/i18n";
 
 type StartOAuthResponse = components["schemas"]["StartOAuthResponse"];
 
@@ -32,7 +33,9 @@ export function ReplacesAuthNote({ replacesAuth }: { replacesAuth?: string }) {
   if (!replacesAuth) return null;
   return (
     <p className="text-muted-foreground text-sm">
-      Signing in replaces this credential's stored {replacesAuth} auth.
+      {t("Signing in replaces this credential's stored {auth}.", {
+        auth: replacesAuth,
+      })}
     </p>
   );
 }
@@ -112,37 +115,42 @@ export function AnthropicOAuthDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Sign in {credentialName}</DialogTitle>
+          <DialogTitle>
+            {t("Sign in {name}", { name: credentialName })}
+          </DialogTitle>
           <DialogDescription>
-            Sign in with your Claude account to store OAuth tokens on this
-            credential.
+            {t(
+              "Sign in with your Claude account to store OAuth tokens on this credential.",
+            )}
           </DialogDescription>
         </DialogHeader>
         <ReplacesAuthNote replacesAuth={replacesAuth} />
-        {start.isPending && <p className="text-sm">Starting sign-in…</p>}
+        {start.isPending && <p className="text-sm">{t("Starting sign-in…")}</p>}
         {start.isError && (
           <ErrorBanner
             error={start.error}
-            title="Could not start sign-in"
+            title={t("Could not start sign-in")}
             onRetry={restart}
           />
         )}
         {session && (
           <form className="grid gap-3" onSubmit={submit}>
             <p className="text-sm">
-              A sign-in page opened in a new tab. Approve access, then paste the
-              code it shows (<code>code#state</code>).{" "}
+              {rich(
+                "A sign-in page opened in a new tab. Approve access, then paste the code it shows ({code}).",
+                { code: <code>code#state</code> },
+              )}{" "}
               <a
                 className="underline"
                 href={session.authorization_url}
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Open the sign-in page
+                {t("Open the sign-in page")}
               </a>
             </p>
             <div className="grid gap-1.5">
-              <Label htmlFor="oauth-code">Authorization code</Label>
+              <Label htmlFor="oauth-code">{t("Authorization code")}</Label>
               <Input
                 id="oauth-code"
                 autoComplete="off"
@@ -151,19 +159,19 @@ export function AnthropicOAuthDialog({
               />
             </div>
             {failure != null && (
-              <ErrorBanner error={failure} title="Sign-in failed" />
+              <ErrorBanner error={failure} title={t("Sign-in failed")} />
             )}
             <div className="flex justify-end gap-2">
               {failure != null && (
                 <Button type="button" variant="outline" onClick={startOver}>
-                  Start over
+                  {t("Start over")}
                 </Button>
               )}
               <Button
                 type="submit"
                 disabled={complete.isPending || !codeFromPaste(pasted)}
               >
-                {complete.isPending ? "Signing in…" : "Sign in"}
+                {complete.isPending ? t("Signing in…") : t("Sign in")}
               </Button>
             </div>
           </form>
@@ -200,18 +208,25 @@ export function OpenAiOAuthDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Sign in {credentialName}</DialogTitle>
+          <DialogTitle>
+            {t("Sign in {name}", { name: credentialName })}
+          </DialogTitle>
           <DialogDescription>
-            Imports the ChatGPT token that <code>codex login</code> caches in{" "}
-            <code>~/.codex/auth.json</code> on the proxy's machine.
+            {rich(
+              "Imports the ChatGPT token that {command} caches in {file} on the proxy's machine.",
+              {
+                command: <code>codex login</code>,
+                file: <code>~/.codex/auth.json</code>,
+              },
+            )}
           </DialogDescription>
         </DialogHeader>
         <ReplacesAuthNote replacesAuth={replacesAuth} />
-        {start.isPending && <p className="text-sm">Checking…</p>}
+        {start.isPending && <p className="text-sm">{t("Checking…")}</p>}
         {start.isError && (
           <ErrorBanner
             error={start.error}
-            title="Could not start sign-in"
+            title={t("Could not start sign-in")}
             onRetry={restart}
           />
         )}
@@ -221,13 +236,13 @@ export function OpenAiOAuthDialog({
               {session.authorization_url}
             </p>
             {failure != null && (
-              <ErrorBanner error={failure} title="Import failed" />
+              <ErrorBanner error={failure} title={t("Import failed")} />
             )}
             <div className="flex justify-end">
               <Button onClick={importToken} disabled={complete.isPending}>
                 {complete.isPending
-                  ? "Importing…"
-                  : "I've run codex login — import token"}
+                  ? t("Importing…")
+                  : t("I've run codex login — import token")}
               </Button>
             </div>
           </>

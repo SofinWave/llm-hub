@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
 
 type SaveBarProps = {
   dirty: boolean;
@@ -26,20 +27,20 @@ export function SaveBar({
       {/* Keeps the last form field clear of the bar. */}
       <div aria-hidden className="h-16" />
       <section
-        aria-label="Unsaved changes"
+        aria-label={t("Unsaved changes")}
         className="fixed inset-x-0 bottom-4 z-20 mx-auto flex w-fit items-center gap-3 rounded-xl border bg-popover px-4 py-2 text-popover-foreground shadow-lg"
       >
-        <span className="text-sm">Unsaved changes</span>
+        <span className="text-sm">{t("Unsaved changes")}</span>
         <Button
           variant="ghost"
           size="sm"
           disabled={pending}
           onClick={onDiscard}
         >
-          Discard
+          {t("Discard")}
         </Button>
         <Button size="sm" disabled={pending || saveDisabled} onClick={onSave}>
-          {pending ? "Saving…" : "Save"}
+          {pending ? t("Saving…") : t("Save")}
         </Button>
       </section>
     </>

@@ -87,16 +87,26 @@ pub fn build_credential_leaf(
         crate::config::ThinkingMode::StripAll => minimax_stream::ThinkingMode::StripAll,
     };
     let quirks = quirks_for(c.kind, thinking, c.sanitize_empty_tools);
+    let pricing_prefix = match c.kind {
+        ProviderKind::Compatible(entry) if entry.openai_base_url.is_some() => {
+            Some(entry.slug.as_str())
+        }
+        _ => None,
+    };
+    // Paths are appended as `/…`, so a hand-typed trailing slash would double.
+    let trimmed =
+        |url: &Option<String>| url.as_deref().map(|u| u.trim_end_matches('/').to_string());
     Ok(Arc::new(
         UpstreamProvider::new(
             c.name.clone(),
-            c.anthropic_base_url.clone(),
-            c.openai_base_url.clone(),
+            trimmed(&c.anthropic_base_url),
+            trimmed(&c.openai_base_url),
             auth,
             quirks,
             http,
         )
-        .with_format_mode(c.format_mode),
+        .with_format_mode(c.format_mode)
+        .with_pricing_prefix(pricing_prefix),
     ))
 }
 
@@ -268,7 +278,7 @@ pub fn build_account_usage(
                     let token = resolve_auth_token(&p.auth);
                     Arc::new(DeepSeekAccountUsage::new(p.name.clone(), token))
                 }
-                ProviderKind::OpenAi | ProviderKind::Muse => {
+                ProviderKind::OpenAi | ProviderKind::Muse | ProviderKind::Compatible(_) => {
                     Arc::new(super::account_usage::noop::NoopAccountUsage)
                 }
                 ProviderKind::Codex => Arc::new(CodexAccountUsage::new(

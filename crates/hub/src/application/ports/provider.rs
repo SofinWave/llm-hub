@@ -100,6 +100,13 @@ pub trait Provider: Send + Sync {
     /// and OpenAI shapes.
     fn supported_formats(&self) -> FormatSupport;
 
+    /// Provider name that prefixes this credential's models in the price list
+    /// (`groq` for `groq/llama-…`). `None` prices the bare model name.
+    fn pricing_prefix(&self, credential: &str) -> Option<&'static str> {
+        let _ = credential;
+        None
+    }
+
     fn parse_model(&self, body: &[u8]) -> Result<String, String>;
 
     /// Parse model and stream flag in a single JSON pass. Default implementation

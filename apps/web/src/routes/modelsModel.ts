@@ -1,4 +1,5 @@
 import type { components } from "@/api/schema";
+import { t } from "@/i18n";
 import { type CredentialMode, credentialMode } from "./accounts/accountModel";
 
 type Schemas = components["schemas"];
@@ -8,16 +9,16 @@ type CredentialPayload = Schemas["CredentialPayload"];
 type CredentialKindInfo = Schemas["CredentialKindInfo"];
 
 export const STRATEGIES: readonly { value: Strategy; label: string }[] = [
-  { value: "failover", label: "Failover" },
-  { value: "round_robin", label: "Round robin" },
+  { value: "failover", label: t("Failover") },
+  { value: "round_robin", label: t("Round robin") },
 ];
 
 /** `""` lets the credential's URLs and format mode decide. */
 export const FORMATS: readonly { value: string; label: string }[] = [
-  { value: "", label: "Default" },
-  { value: "anthropic", label: "Anthropic" },
-  { value: "openai", label: "OpenAI chat" },
-  { value: "responses", label: "OpenAI Responses" },
+  { value: "", label: t("Default") },
+  { value: "anthropic", label: t("Anthropic") },
+  { value: "openai", label: t("OpenAI chat") },
+  { value: "responses", label: t("OpenAI Responses") },
 ];
 
 export const UNSET_LEVEL = "unset";
@@ -177,24 +178,34 @@ export function validateModels(
   const names = draft.map((m) => m.name.trim());
   return draft.map((m, i) => {
     const name = names[i];
-    if (name === "") return "Name is required";
-    if (/\s/.test(name)) return "Name must not contain spaces";
-    if (names.indexOf(name) !== i) return "Name is already used";
-    if (m.targets.length === 0) return "Add at least one target";
-    for (const [t, target] of m.targets.entries()) {
-      const at = `Target ${t + 1}`;
-      if (target.credential === "") return `${at}: choose a credential`;
+    if (name === "") return t("Name is required");
+    if (/\s/.test(name)) return t("Name must not contain spaces");
+    if (names.indexOf(name) !== i) return t("Name is already used");
+    if (m.targets.length === 0) return t("Add at least one target");
+    for (const [index, target] of m.targets.entries()) {
+      const at = t("Target {n}", { n: index + 1 });
+      if (target.credential === "")
+        return t("{at}: choose a credential", { at });
       const credential = context.credentials.find(
         (c) => c.name === target.credential,
       );
       if (!credential) {
-        return `${at}: credential '${target.credential}' does not exist`;
+        return t("{at}: credential '{credential}' does not exist", {
+          at,
+          credential: target.credential,
+        });
       }
       if (credentialMode(credential) === "disabled") {
-        return `${at}: credential '${target.credential}' is disabled`;
+        return t("{at}: credential '{credential}' is disabled", {
+          at,
+          credential: target.credential,
+        });
       }
       if (target.model.trim() === "") {
-        return `${at}: enter an upstream model (or * to pass the client's through)`;
+        return t(
+          "{at}: enter an upstream model (or * to pass the client's through)",
+          { at },
+        );
       }
       if (
         target.thinkingLevel !== UNSET_LEVEL &&
@@ -202,7 +213,14 @@ export function validateModels(
           target.thinkingLevel,
         )
       ) {
-        return `${at}: thinking level '${target.thinkingLevel}' is not offered by '${target.credential}'`;
+        return t(
+          "{at}: thinking level '{thinkingLevel}' is not offered by '{credential}'",
+          {
+            at,
+            thinkingLevel: target.thinkingLevel,
+            credential: target.credential,
+          },
+        );
       }
     }
     return undefined;

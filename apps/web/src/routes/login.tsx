@@ -3,6 +3,7 @@ import { Route } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { errorText, hasStatus } from "@/api/errors";
 import { safeRedirect, useLogin } from "@/auth/session";
+import { LanguageSwitch } from "@/components/LanguageSwitch";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,10 +15,11 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { t } from "@/i18n";
 
 function loginErrorText(error: unknown): string {
-  if (hasStatus(error, 401)) return "Wrong username or password";
-  if (hasStatus(error, 429)) return "Too many attempts, try again later";
+  if (hasStatus(error, 401)) return t("Wrong username or password");
+  if (hasStatus(error, 429)) return t("Too many attempts, try again later");
   return errorText(error);
 }
 
@@ -47,12 +49,12 @@ export function LoginScreen() {
             <Route className="size-4" aria-hidden />
             llm-hub
           </CardTitle>
-          <CardDescription>Sign in to manage the proxy.</CardDescription>
+          <CardDescription>{t("Sign in to manage the proxy.")}</CardDescription>
         </CardHeader>
         <CardContent>
           <form className="space-y-4" onSubmit={submit}>
             <div className="space-y-2">
-              <Label htmlFor="login-username">Username</Label>
+              <Label htmlFor="login-username">{t("Username")}</Label>
               <Input
                 id="login-username"
                 autoComplete="username"
@@ -63,7 +65,7 @@ export function LoginScreen() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="login-password">Password</Label>
+              <Label htmlFor="login-password">{t("Password")}</Label>
               <Input
                 id="login-password"
                 type="password"
@@ -81,9 +83,12 @@ export function LoginScreen() {
               </Alert>
             )}
             <Button type="submit" className="w-full" disabled={login.isPending}>
-              Sign in
+              {t("Sign in")}
             </Button>
           </form>
+          <div className="mt-4 flex justify-center">
+            <LanguageSwitch />
+          </div>
         </CardContent>
       </Card>
     </main>

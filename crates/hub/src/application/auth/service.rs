@@ -101,6 +101,12 @@ impl AuthService {
         Ok((token, principal))
     }
 
+    /// Whether `password` is this user's current one.
+    pub async fn password_matches(&self, id: i64, password: &str) -> Result<bool, ProxyError> {
+        let user = self.active_user(id, "session").await?;
+        Ok(self.hasher.verify(password, &user.password_hash))
+    }
+
     pub async fn logout(&self, token: &str) -> Result<(), ProxyError> {
         self.auth.delete_session(&self.digest(token)).await?;
         self.invalidate();

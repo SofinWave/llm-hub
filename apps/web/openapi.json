@@ -1294,6 +1294,48 @@
         }
       }
     },
+    "/auth/password": {
+      "put": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "change_password_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed. Every session of the user is signed out; this answer opens a new one, like login",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The new password is too short"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "The current password is wrong"
+          },
+          "429": {
+            "description": "Too many wrong current passwords"
+          }
+        }
+      }
+    },
     "/metrics": {
       "get": {
         "tags": [
@@ -1814,6 +1856,22 @@
             }
           }
         ]
+      },
+      "ChangePasswordRequest": {
+        "type": "object",
+        "description": "`PUT /auth/password` — the signed-in user changes their own password.",
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "properties": {
+          "current_password": {
+            "type": "string"
+          },
+          "new_password": {
+            "type": "string"
+          }
+        }
       },
       "CollectedTotalItem": {
         "type": "object",

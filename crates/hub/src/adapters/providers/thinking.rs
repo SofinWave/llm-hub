@@ -51,7 +51,7 @@ pub fn thinking_levels(kind: ProviderKind) -> &'static [ThinkingLevel] {
         ProviderKind::DeepSeek => &[High, Max],
         ProviderKind::Kimi => &[Low, High, Max],
         ProviderKind::Minimax => &[Off, Adaptive],
-        ProviderKind::OpencodeGo | ProviderKind::Muse => &[],
+        ProviderKind::OpencodeGo | ProviderKind::Muse | ProviderKind::Compatible(_) => &[],
     }
 }
 
@@ -97,12 +97,14 @@ pub fn thinking_patch(kind: ProviderKind, level: ThinkingLevel) -> Option<Thinki
             both(json!({"thinking": {"type": "disabled", "budget_tokens": null}}))
         }
         (ProviderKind::Minimax, _) => both(json!({"thinking": {"type": "adaptive"}})),
-        // OpencodeGo offers no thinking levels, so this arm never actually
+        // These kinds offer no thinking levels, so this arm never actually
         // runs — the guard above already returns `None` first. Expressed as
         // a plain `None` return (not `unreachable!()`) so a future change
         // that adds a level here without updating this arm degrades to no
         // patch instead of panicking in the request hot path.
-        (ProviderKind::OpencodeGo | ProviderKind::Muse, _) => return None,
+        (ProviderKind::OpencodeGo | ProviderKind::Muse | ProviderKind::Compatible(_), _) => {
+            return None;
+        }
     })
 }
 

@@ -1,6 +1,7 @@
 import { Check, Copy, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
 
 const COPIED_MS = 1_500;
 
@@ -39,7 +40,11 @@ export function useCopy(value: string) {
 }
 
 export const copyStatusText = (status: CopyStatus) =>
-  status === "copied" ? "Copied" : status === "failed" ? "Copy failed" : "Copy";
+  status === "copied"
+    ? t("Copied")
+    : status === "failed"
+      ? t("Copy failed")
+      : t("Copy");
 
 export function CopyStatusIcon({ status }: { status: CopyStatus }) {
   return status === "copied" ? (

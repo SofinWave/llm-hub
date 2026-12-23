@@ -28,6 +28,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { t } from "@/i18n";
 import { formatCost, formatDateTime, formatNumber } from "@/lib/format";
 
 type Item = components["schemas"]["RecentRequestItem"];
@@ -37,6 +38,13 @@ const STATUSES = ["started", "completed", "errored"];
 
 const tokens = (n?: number | null) => (n == null ? "-" : formatNumber(n));
 
+const STATUS_LABELS: Record<string, string> = {
+  started: t("started"),
+  completed: t("completed"),
+  errored: t("errored"),
+};
+const statusLabel = (status: string) => STATUS_LABELS[status] ?? status;
+
 function StatusBadge({ status }: { status: string }) {
   const variant =
     status === "errored"
@@ -44,7 +52,7 @@ function StatusBadge({ status }: { status: string }) {
       : status === "completed"
         ? "secondary"
         : "outline";
-  return <Badge variant={variant}>{status}</Badge>;
+  return <Badge variant={variant}>{statusLabel(status)}</Badge>;
 }
 
 /** `alias → upstream` when routing sent a different model upstream. */
@@ -96,7 +104,7 @@ function RequestRow({ item, onOpen }: { item: Item; onOpen: () => void }) {
         <Button
           size="icon"
           variant="ghost"
-          aria-label={`Details for ${item.id}`}
+          aria-label={t("Details for {id}", { id: item.id })}
           onClick={(e) => {
             e.stopPropagation();
             onOpen();
@@ -134,35 +142,35 @@ function RequestDetails({
         {item && (
           <>
             <SheetHeader>
-              <SheetTitle>Request</SheetTitle>
+              <SheetTitle>{t("Request")}</SheetTitle>
               <SheetDescription className="font-mono text-xs">
                 {item.id}
               </SheetDescription>
             </SheetHeader>
             <dl className="divide-y px-4">
               <DetailRow
-                label="Status"
+                label={t("Status")}
                 value={<StatusBadge status={item.status} />}
               />
               <DetailRow
-                label="Started"
+                label={t("Started")}
                 value={formatDateTime(item.started_at_ms)}
               />
               <DetailRow
-                label="Finished"
+                label={t("Finished")}
                 value={
                   item.finished_at_ms == null
                     ? "-"
                     : formatDateTime(item.finished_at_ms)
                 }
               />
-              <DetailRow label="Provider" value={item.provider} />
+              <DetailRow label={t("Provider")} value={item.provider} />
               <DetailRow
-                label="Model"
+                label={t("Model")}
                 value={<span className="font-mono">{item.model}</span>}
               />
               <DetailRow
-                label="Upstream model"
+                label={t("Upstream model")}
                 value={
                   <span className="font-mono">
                     {item.upstream_model ?? "-"}
@@ -170,32 +178,32 @@ function RequestDetails({
                 }
               />
               <DetailRow
-                label="Translation"
+                label={t("Translation")}
                 value={item.translation_direction ?? "none"}
               />
               <DetailRow
-                label="Input tokens"
+                label={t("Input tokens")}
                 value={tokens(item.input_tokens)}
               />
               <DetailRow
-                label="Output tokens"
+                label={t("Output tokens")}
                 value={tokens(item.output_tokens)}
               />
               <DetailRow
-                label="Cache read"
+                label={t("Cache read")}
                 value={tokens(item.cache_read_tokens)}
               />
               <DetailRow
-                label="Cache write"
+                label={t("Cache write")}
                 value={tokens(item.cache_creation_tokens)}
               />
               <DetailRow
-                label="Cost"
+                label={t("Cost")}
                 value={item.cost_usd == null ? "-" : formatCost(item.cost_usd)}
               />
               {item.error_message && (
                 <DetailRow
-                  label="Error"
+                  label={t("Error")}
                   value={
                     <pre className="whitespace-pre-wrap font-mono text-destructive text-xs">
                       {item.error_message}
@@ -224,11 +232,11 @@ function KeyFilter({
   if (!canManage) return null;
   return (
     <OptionSelect
-      label="Key"
+      label={t("Key")}
       className="w-44"
       value={value === undefined ? "" : String(value)}
       options={[
-        { value: "", label: "All keys" },
+        { value: "", label: t("All keys") },
         ...(keys ?? []).map((k) => ({ value: String(k.id), label: k.name })),
       ]}
       onChange={(v) => onChange(v === "" ? undefined : Number(v))}
@@ -287,8 +295,8 @@ export function RequestsScreen() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Requests"
-        description="Every request the proxy served, newest first."
+        title={t("Requests")}
+        description={t("Every request the proxy served, newest first.")}
         actions={
           <>
             <KeyFilter
@@ -312,7 +320,7 @@ export function RequestsScreen() {
                 aria-hidden
                 className={isFetching ? "animate-spin" : ""}
               />
-              Refresh
+              {t("Refresh")}
             </Button>
           </>
         }
@@ -325,9 +333,11 @@ export function RequestsScreen() {
         <ListEmpty
           icon={ArrowLeftRight}
           title={
-            key === undefined ? "No requests yet" : "No requests with this key"
+            key === undefined
+              ? t("No requests yet")
+              : t("No requests with this key")
           }
-          description="They appear here once the proxy serves traffic."
+          description={t("They appear here once the proxy serves traffic.")}
         />
       )}
 
@@ -335,57 +345,60 @@ export function RequestsScreen() {
         <>
           <div className="flex flex-wrap items-center gap-2">
             <OptionSelect
-              label="Provider"
+              label={t("Provider")}
               className="w-44"
               value={provider}
               options={[
-                { value: "", label: "All providers" },
+                { value: "", label: t("All providers") },
                 ...providers.map((p) => ({ value: p, label: p })),
               ]}
               onChange={setProvider}
             />
             <OptionSelect
-              label="Status"
+              label={t("Status")}
               className="w-40"
               value={status}
               options={[
-                { value: "", label: "All statuses" },
-                ...STATUSES.map((st) => ({ value: st, label: st })),
+                { value: "", label: t("All statuses") },
+                ...STATUSES.map((st) => ({
+                  value: st,
+                  label: statusLabel(st),
+                })),
               ]}
               onChange={setStatus}
             />
             <Input
-              aria-label="Model"
-              placeholder="Model contains…"
+              aria-label={t("Model")}
+              placeholder={t("Model contains…")}
               className="w-56"
               value={model}
               onChange={(e) => setModel(e.target.value)}
             />
             <span className="text-muted-foreground text-xs">
-              Filters this page only
+              {t("Filters this page only")}
             </span>
           </div>
 
           {visible.length === 0 ? (
             <p className="text-muted-foreground text-sm">
-              No requests match the filters on this page.
+              {t("No requests match the filters on this page.")}
             </p>
           ) : (
             <Card className="py-0">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Started</TableHead>
-                    <TableHead>Provider</TableHead>
-                    <TableHead>Model</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Input</TableHead>
-                    <TableHead className="text-right">Output</TableHead>
-                    <TableHead className="text-right">Cache</TableHead>
-                    <TableHead className="text-right">Cost</TableHead>
-                    <TableHead>Translation</TableHead>
+                    <TableHead>{t("Started")}</TableHead>
+                    <TableHead>{t("Provider")}</TableHead>
+                    <TableHead>{t("Model")}</TableHead>
+                    <TableHead>{t("Status")}</TableHead>
+                    <TableHead className="text-right">{t("Input")}</TableHead>
+                    <TableHead className="text-right">{t("Output")}</TableHead>
+                    <TableHead className="text-right">{t("Cache")}</TableHead>
+                    <TableHead className="text-right">{t("Cost")}</TableHead>
+                    <TableHead>{t("Translation")}</TableHead>
                     <TableHead>
-                      <span className="sr-only">Details</span>
+                      <span className="sr-only">{t("Details")}</span>
                     </TableHead>
                   </TableRow>
                 </TableHeader>
@@ -405,11 +418,11 @@ export function RequestsScreen() {
           <div className="flex items-center justify-between gap-4">
             <p className="text-muted-foreground text-sm">
               {isPlaceholderData
-                ? "Loading page…"
-                : `Showing ${from}-${to} of ${total}`}
+                ? t("Loading page…")
+                : t("Showing {from}-{to} of {total}", { from, to, total })}
               {!isPlaceholderData &&
                 filtering &&
-                ` (${visible.length} match on this page)`}
+                ` ${t("({n} match on this page)", { n: visible.length })}`}
             </p>
             <div className="flex gap-2">
               <Button
@@ -418,7 +431,7 @@ export function RequestsScreen() {
                 disabled={offset === 0 || isPlaceholderData}
                 onClick={() => goTo(Math.max(0, offset - REQUESTS_PAGE_SIZE))}
               >
-                Previous
+                {t("Previous")}
               </Button>
               <Button
                 variant="outline"
@@ -428,7 +441,7 @@ export function RequestsScreen() {
                 }
                 onClick={() => goTo(offset + REQUESTS_PAGE_SIZE)}
               >
-                Next
+                {t("Next")}
               </Button>
             </div>
           </div>

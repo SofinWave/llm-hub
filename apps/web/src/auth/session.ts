@@ -40,6 +40,16 @@ export function useLogin() {
   });
 }
 
+/** Changes the user's own password; the answer is a new session. */
+export function useChangePassword() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: Schemas["ChangePasswordRequest"]) =>
+      unwrap(await api.PUT("/auth/password", { body })),
+    onSuccess: ({ user }) => queryClient.setQueryData(meQueryKey, user),
+  });
+}
+
 export function useLogout() {
   const queryClient = useQueryClient();
   return useMutation({

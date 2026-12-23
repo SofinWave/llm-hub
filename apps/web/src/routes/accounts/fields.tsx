@@ -8,6 +8,8 @@ import type {
   AccountFormValues,
   CredentialKindInfo,
 } from "./accountModel";
+import { HelpButton } from "./FieldHelpPanel";
+import type { HelpTopic } from "./fieldHelp";
 
 /** Props every form section receives. */
 export type SectionProps = {
@@ -19,19 +21,24 @@ export type SectionProps = {
 
 type FieldProps = {
   label: string;
+  /** Shows a "?" after the label that explains the field. */
+  help?: HelpTopic;
   hint?: ReactNode;
   error?: string;
   children: (id: string, describedBy: string | undefined) => ReactNode;
 };
 
 /** Label + control + hint/error, wired up for accessibility. */
-export function Field({ label, hint, error, children }: FieldProps) {
+export function Field({ label, help, hint, error, children }: FieldProps) {
   const id = useId();
   const noteId = `${id}-note`;
   const note = error ?? hint;
   return (
     <div className="grid gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
+      <div className="flex items-center gap-1">
+        <Label htmlFor={id}>{label}</Label>
+        {help && <HelpButton topic={help} label={label} />}
+      </div>
       {children(id, note ? noteId : undefined)}
       {note && (
         <p
@@ -49,6 +56,7 @@ export function Field({ label, hint, error, children }: FieldProps) {
 
 type SelectFieldProps = {
   label: string;
+  help?: HelpTopic;
   value: string;
   options: readonly { value: string; label: string }[];
   onChange: (value: string) => void;
@@ -57,13 +65,14 @@ type SelectFieldProps = {
 
 export function SelectField({
   label,
+  help,
   value,
   options,
   onChange,
   hint,
 }: SelectFieldProps) {
   return (
-    <Field label={label} hint={hint}>
+    <Field label={label} help={help} hint={hint}>
       {(id, describedBy) => (
         <OptionSelect
           id={id}
@@ -79,10 +88,12 @@ export function SelectField({
 
 export function CheckboxField({
   label,
+  help,
   checked,
   onChange,
 }: {
   label: string;
+  help?: HelpTopic;
   checked: boolean;
   onChange: (checked: boolean) => void;
 }) {
@@ -94,7 +105,10 @@ export function CheckboxField({
         checked={checked}
         onCheckedChange={(c) => onChange(c === true)}
       />
-      <Label htmlFor={id}>{label}</Label>
+      <div className="flex items-center gap-1">
+        <Label htmlFor={id}>{label}</Label>
+        {help && <HelpButton topic={help} label={label} />}
+      </div>
     </div>
   );
 }
