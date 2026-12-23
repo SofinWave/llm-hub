@@ -4,7 +4,6 @@ import { useCreateKey, useKeys, useRevokeKey, useRoles } from "@/api/queries";
 import type { components } from "@/api/schema";
 import { useCan, useMe } from "@/auth/session";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { CopyButton } from "@/components/CopyButton";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ListEmpty } from "@/components/ListEmpty";
 import { PageHeader } from "@/components/PageHeader";
@@ -57,11 +56,9 @@ function expiryMs(date: string): number | undefined {
 function CreateKeyDialog({
   open,
   onOpenChange,
-  onCreated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreated: (secret: string) => void;
 }) {
   const { data: me } = useMe();
   const canListRoles = useCan("users.manage");
@@ -90,9 +87,9 @@ function CreateKeyDialog({
         permissions,
       },
       {
-        onSuccess: ({ key }) => {
+        onSuccess: () => {
           reset();
-          onCreated(key);
+          onOpenChange(false);
         },
       },
     );
@@ -159,43 +156,10 @@ function CreateKeyDialog({
   );
 }
 
-function SecretDialog({
-  secret,
-  onClose,
-}: {
-  secret: string | null;
-  onClose: () => void;
-}) {
-  return (
-    <Dialog open={secret !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("Key created")}</DialogTitle>
-          <DialogDescription>
-            {t("This key is shown only once.")}
-          </DialogDescription>
-        </DialogHeader>
-        {secret && (
-          <div className="flex items-center gap-2">
-            <code className="min-w-0 flex-1 break-all rounded-md bg-muted px-2 py-1.5 font-mono text-xs">
-              {secret}
-            </code>
-            <CopyButton value={secret} label={t("Copy key")} />
-          </div>
-        )}
-        <DialogFooter>
-          <Button onClick={onClose}>{t("Done")}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 export function KeysScreen() {
   const { data, error, isPending, refetch } = useKeys();
   const revoke = useRevokeKey();
   const [creating, setCreating] = useState(false);
-  const [secret, setSecret] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<Key | null>(null);
   const now = Date.now();
 
@@ -290,15 +254,7 @@ export function KeysScreen() {
         </Card>
       )}
 
-      <CreateKeyDialog
-        open={creating}
-        onOpenChange={setCreating}
-        onCreated={(key) => {
-          setCreating(false);
-          setSecret(key);
-        }}
-      />
-      <SecretDialog secret={secret} onClose={() => setSecret(null)} />
+      <CreateKeyDialog open={creating} onOpenChange={setCreating} />
       <ConfirmDialog
         open={revoking !== null}
         onOpenChange={(open) => !open && setRevoking(null)}

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
-import { unwrap } from "@/api/errors";
+import { hasStatus, unwrap } from "@/api/errors";
 import type { components } from "@/api/schema";
 import type { AppRouter } from "@/router";
 
@@ -50,11 +50,18 @@ export function useChangePassword() {
   });
 }
 
+/** Signs out. A 401 means the session is already gone, which is as good. */
 export function useLogout() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async () => unwrap(await api.POST("/auth/logout")),
-    onSettled: () => queryClient.clear(),
+    mutationFn: async () => {
+      try {
+        unwrap(await api.POST("/auth/logout"));
+      } catch (error) {
+        if (!hasStatus(error, 401)) throw error;
+      }
+    },
+    onSuccess: () => queryClient.clear(),
   });
 }
 

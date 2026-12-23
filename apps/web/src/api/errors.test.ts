@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ApiRequestError, apiErrorMessage, unwrap } from "./errors";
+import { ApiRequestError, apiErrorMessage, errorText, unwrap } from "./errors";
 
 const res = (status: number, statusText = "") =>
   new Response(null, { status, statusText });
@@ -34,6 +34,15 @@ describe("apiErrorMessage", () => {
       "Request failed: HTTP 500 Internal Server Error",
     );
   });
+
+  it("falls back to the HTTP status when the envelope says nothing", () => {
+    expect(apiErrorMessage({ error: { type: "" } }, res(502))).toBe(
+      "Request failed: HTTP 502",
+    );
+    expect(apiErrorMessage({ error: null }, res(502))).toBe(
+      "Request failed: HTTP 502",
+    );
+  });
 });
 
 describe("unwrap", () => {
@@ -55,5 +64,12 @@ describe("unwrap", () => {
       message: "no such provider",
       body,
     });
+  });
+});
+
+describe("errorText", () => {
+  it("shows a string as is and never prints an unknown value", () => {
+    expect(errorText("Sign-in failed")).toBe("Sign-in failed");
+    expect(errorText({ code: 1 })).toBe("Unknown error");
   });
 });

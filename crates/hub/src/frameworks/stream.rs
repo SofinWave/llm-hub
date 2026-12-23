@@ -1,14 +1,15 @@
 //! Tees an upstream byte stream to a UsageParser while forwarding bytes downstream.
 //!
-//! The teed stream finalises usage on either path:
-//!   * stream EOF — `on_finish(usage, true)`
-//!   * the consumer drops the stream before EOF — `on_finish(usage, false)`
-//!   * idle timeout exceeded (no chunk received within `idle_timeout`) — `on_finish(usage, false)`
+//! The teed stream finalises usage once, telling `on_finish` why it ended:
+//!   * stream EOF — `StreamEnd::Complete`
+//!   * the consumer drops the stream before EOF — `StreamEnd::ClientDisconnected`
+//!   * no chunk received within `idle_timeout` — `StreamEnd::Stalled`
+//!   * the upstream connection broke — `StreamEnd::UpstreamFailed`
 //!
 //! The Drop guard is what lets the proxy mark a row `errored` with
 //! `'client disconnected'` when axum drops the response body mid-flight.
 
-use crate::application::ports::{BoxedError, UsageParser};
+use crate::application::ports::{BoxedError, StreamEnd, UsageParser};
 use crate::domain::UsageRecord;
 use bytes::Bytes;
 use futures::stream::Stream;
@@ -23,16 +24,14 @@ use tokio::time::Instant;
 /// etc.) that may think silently before emitting tokens.
 const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(180);
 
-type FinishCb = Box<dyn FnOnce(UsageRecord, bool) + Send>;
+type FinishCb = Box<dyn FnOnce(UsageRecord, StreamEnd) + Send>;
 
 /// Wraps an upstream stream so each chunk is fed to a `UsageParser`. The
-/// finalising callback fires exactly once — on EOF (`normal=true`), on
-/// Drop before EOF (`normal=false`), or on idle timeout (`normal=false`).
+/// finalising callback fires exactly once, with the [`StreamEnd`] that came first.
 pub struct TeedStream<S> {
     upstream: Pin<Box<S>>,
     parser: Option<Box<dyn UsageParser>>,
     on_finish: Option<FinishCb>,
-    finished_normally: bool,
     idle_timeout: Duration,
     deadline: Instant,
 }
@@ -43,11 +42,10 @@ where
 {
     /// Build a `TeedStream` that feeds each upstream chunk to `parser` and forwards
     /// it downstream unchanged. `on_finish` runs once when the stream terminates,
-    /// receiving the parser-finalised `UsageRecord` and a `bool` that is `true` on
-    /// stream EOF and `false` if the stream was dropped before EOF.
+    /// receiving the parser-finalised `UsageRecord` and why the stream ended.
     pub fn new<F>(upstream: S, parser: Box<dyn UsageParser>, on_finish: F) -> Self
     where
-        F: FnOnce(UsageRecord, bool) + Send + 'static,
+        F: FnOnce(UsageRecord, StreamEnd) + Send + 'static,
     {
         Self::with_idle_timeout(upstream, parser, on_finish, DEFAULT_IDLE_TIMEOUT)
     }
@@ -60,13 +58,12 @@ where
         idle_timeout: Duration,
     ) -> Self
     where
-        F: FnOnce(UsageRecord, bool) + Send + 'static,
+        F: FnOnce(UsageRecord, StreamEnd) + Send + 'static,
     {
         Self {
             upstream: Box::pin(upstream),
             parser: Some(parser),
             on_finish: Some(Box::new(on_finish)),
-            finished_normally: false,
             idle_timeout,
             deadline: Instant::now() + idle_timeout,
         }
@@ -74,9 +71,9 @@ where
 }
 
 impl<S> TeedStream<S> {
-    fn fire_finish(&mut self, normal: bool) {
+    fn fire_finish(&mut self, end: StreamEnd) {
         if let (Some(parser), Some(cb)) = (self.parser.take(), self.on_finish.take()) {
-            cb(parser.finish(), normal);
+            cb(parser.finish(), end);
         }
     }
 
@@ -98,7 +95,7 @@ where
                 idle_timeout_secs = self.idle_timeout.as_secs(),
                 "stream idle timeout exceeded — terminating upstream connection"
             );
-            self.fire_finish(false);
+            self.fire_finish(StreamEnd::Stalled);
             return Poll::Ready(None);
         }
 
@@ -116,12 +113,11 @@ where
                 Poll::Ready(Some(Ok(chunk)))
             }
             Poll::Ready(Some(Err(e))) => {
-                self.reset_deadline();
+                self.fire_finish(StreamEnd::UpstreamFailed(e.to_string()));
                 Poll::Ready(Some(Err(e)))
             }
             Poll::Ready(None) => {
-                self.finished_normally = true;
-                self.fire_finish(true);
+                self.fire_finish(StreamEnd::Complete);
                 Poll::Ready(None)
             }
             Poll::Pending => Poll::Pending,
@@ -131,9 +127,7 @@ where
 
 impl<S> Drop for TeedStream<S> {
     fn drop(&mut self) {
-        if !self.finished_normally {
-            self.fire_finish(false);
-        }
+        self.fire_finish(StreamEnd::ClientDisconnected);
     }
 }
 
@@ -162,12 +156,12 @@ mod tests {
         ];
         let upstream = futures::stream::iter(chunks);
 
-        let captured: Arc<Mutex<Option<(UsageRecord, bool)>>> = Arc::new(Mutex::new(None));
+        let captured: Arc<Mutex<Option<(UsageRecord, StreamEnd)>>> = Arc::new(Mutex::new(None));
         let captured_clone = captured.clone();
 
         let parser: Box<dyn UsageParser> = Box::new(TestParser(AnthropicSseParser::new()));
-        let mut s = TeedStream::new(upstream, parser, move |rec, normal| {
-            *captured_clone.lock().unwrap() = Some((rec, normal));
+        let mut s = TeedStream::new(upstream, parser, move |rec, end| {
+            *captured_clone.lock().unwrap() = Some((rec, end));
         });
 
         let mut forwarded = Vec::new();
@@ -175,10 +169,10 @@ mod tests {
             forwarded.extend_from_slice(&item.unwrap());
         }
         assert!(forwarded.starts_with(b"event: message_start"));
-        let (rec, normal) = captured.lock().unwrap().clone().unwrap();
+        let (rec, end) = captured.lock().unwrap().clone().unwrap();
         assert_eq!(rec.input_tokens, Some(11));
         assert_eq!(rec.output_tokens, Some(22));
-        assert!(normal, "callback should report normal termination on EOF");
+        assert_eq!(end, StreamEnd::Complete);
     }
 
     #[tokio::test]
@@ -190,15 +184,15 @@ mod tests {
         // Use a very long idle timeout so the test relies on Drop, not idle expiry.
         let upstream = futures::stream::iter(first).chain(futures::stream::pending());
 
-        let captured: Arc<Mutex<Option<(UsageRecord, bool)>>> = Arc::new(Mutex::new(None));
+        let captured: Arc<Mutex<Option<(UsageRecord, StreamEnd)>>> = Arc::new(Mutex::new(None));
         let captured_clone = captured.clone();
 
         let parser: Box<dyn UsageParser> = Box::new(TestParser(AnthropicSseParser::new()));
         let mut s = TeedStream::with_idle_timeout(
             upstream,
             parser,
-            move |rec, normal| {
-                *captured_clone.lock().unwrap() = Some((rec, normal));
+            move |rec, end| {
+                *captured_clone.lock().unwrap() = Some((rec, end));
             },
             Duration::from_secs(3600),
         );
@@ -207,16 +201,13 @@ mod tests {
         let _ = s.next().await.unwrap().unwrap();
         drop(s);
 
-        let (rec, normal) = captured
+        let (rec, end) = captured
             .lock()
             .unwrap()
             .clone()
             .expect("on_finish should have fired on Drop");
         assert_eq!(rec.input_tokens, Some(11));
-        assert!(
-            !normal,
-            "callback should report abnormal termination on drop"
-        );
+        assert_eq!(end, StreamEnd::ClientDisconnected);
     }
 
     #[tokio::test]
@@ -227,15 +218,15 @@ mod tests {
         ))];
         let upstream = futures::stream::iter(first).chain(futures::stream::pending());
 
-        let captured: Arc<Mutex<Option<(UsageRecord, bool)>>> = Arc::new(Mutex::new(None));
+        let captured: Arc<Mutex<Option<(UsageRecord, StreamEnd)>>> = Arc::new(Mutex::new(None));
         let captured_clone = captured.clone();
 
         let parser: Box<dyn UsageParser> = Box::new(TestParser(AnthropicSseParser::new()));
         let mut s = TeedStream::with_idle_timeout(
             upstream,
             parser,
-            move |rec, normal| {
-                *captured_clone.lock().unwrap() = Some((rec, normal));
+            move |rec, end| {
+                *captured_clone.lock().unwrap() = Some((rec, end));
             },
             Duration::from_millis(50),
         );
@@ -253,15 +244,12 @@ mod tests {
         let next = s.next().await;
         assert!(next.is_none(), "stream should terminate on idle timeout");
 
-        let (rec, normal) = captured
+        let (rec, end) = captured
             .lock()
             .unwrap()
             .clone()
             .expect("on_finish should have fired on idle timeout");
         assert_eq!(rec.input_tokens, Some(5));
-        assert!(
-            !normal,
-            "callback should report abnormal termination on idle timeout"
-        );
+        assert_eq!(end, StreamEnd::Stalled);
     }
 }

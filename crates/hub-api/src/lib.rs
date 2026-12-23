@@ -990,4 +990,33 @@ mod config_payload_tests {
         .unwrap();
         assert_eq!(json, serde_json::json!({"credential_name": "claude"}));
     }
+
+    #[test]
+    fn redacted_auth_keeps_only_the_type_and_expiry() {
+        let oauth = |kind: &str, access: &str, refresh: &str| {
+            serde_json::json!({"type": kind, "access_token": access,
+                               "refresh_token": refresh, "expires_at_ms": 7})
+        };
+        for (auth, expected) in [
+            (
+                serde_json::json!({"type": "api_key", "value": "s"}),
+                serde_json::json!({"type": "api_key", "value": ""}),
+            ),
+            (
+                serde_json::json!({"type": "bearer", "value": "s"}),
+                serde_json::json!({"type": "bearer", "value": ""}),
+            ),
+            (
+                oauth("anthropic_oauth", "s", "s"),
+                oauth("anthropic_oauth", "", ""),
+            ),
+            (
+                oauth("openai_oauth", "s", "s"),
+                oauth("openai_oauth", "", ""),
+            ),
+        ] {
+            let auth: AuthPayload = serde_json::from_value(auth).unwrap();
+            assert_eq!(serde_json::to_value(auth.redacted()).unwrap(), expected);
+        }
+    }
 }

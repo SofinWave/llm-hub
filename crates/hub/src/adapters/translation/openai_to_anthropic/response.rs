@@ -119,26 +119,7 @@ fn translate_value(v: &Value) -> Result<Value, ProxyError> {
     };
 
     // 4. Usage mapping
-    let usage_in = v.get("usage").unwrap_or(&Value::Null);
-    let input_tokens = usage_in
-        .get("input_tokens")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(0);
-    let output_tokens = usage_in
-        .get("output_tokens")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(0);
-    let total_tokens = input_tokens + output_tokens;
-
-    let mut usage_out = json!({
-        "prompt_tokens": input_tokens,
-        "completion_tokens": output_tokens,
-        "total_tokens": total_tokens,
-    });
-
-    if let Some(cached) = usage_in.get("cache_read_input_tokens") {
-        usage_out["prompt_tokens_details"] = json!({"cached_tokens": cached});
-    }
+    let usage_out = chat_usage(v.get("usage").unwrap_or(&Value::Null), &Value::Null);
 
     // 5. id — keep as-is (stripping msg_ prefix is optional per spec; we keep it)
     let id = v
@@ -159,6 +140,35 @@ fn translate_value(v: &Value) -> Result<Value, ProxyError> {
         }],
         "usage": usage_out,
     }))
+}
+
+/// Anthropic usage as OpenAI usage. A count missing from `usage` is taken from
+/// `earlier` (a stream reports input counts in its first event).
+///
+/// Anthropic counts cached tokens beside `input_tokens`; OpenAI's
+/// `prompt_tokens` includes them, with the parts in `prompt_tokens_details`.
+pub(crate) fn chat_usage(usage: &Value, earlier: &Value) -> Value {
+    let count = |key: &str| {
+        [usage, earlier]
+            .iter()
+            .find_map(|u| u.get(key).and_then(Value::as_u64))
+    };
+    let cached = count("cache_read_input_tokens");
+    let written = count("cache_creation_input_tokens").filter(|n| *n > 0);
+    let prompt = count("input_tokens").unwrap_or(0) + cached.unwrap_or(0) + written.unwrap_or(0);
+    let output = count("output_tokens").unwrap_or(0);
+    let mut out = json!({
+        "prompt_tokens": prompt,
+        "completion_tokens": output,
+        "total_tokens": prompt + output,
+    });
+    if let Some(cached) = cached {
+        out["prompt_tokens_details"]["cached_tokens"] = json!(cached);
+    }
+    if let Some(written) = written {
+        out["prompt_tokens_details"]["cache_write_tokens"] = json!(written);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -309,9 +319,9 @@ mod tests {
             }),
         );
         let out = run(&body);
-        assert_eq!(out["usage"]["prompt_tokens"], 100);
+        assert_eq!(out["usage"]["prompt_tokens"], 140);
         assert_eq!(out["usage"]["completion_tokens"], 50);
-        assert_eq!(out["usage"]["total_tokens"], 150);
+        assert_eq!(out["usage"]["total_tokens"], 190);
         assert_eq!(out["usage"]["prompt_tokens_details"]["cached_tokens"], 40);
     }
 

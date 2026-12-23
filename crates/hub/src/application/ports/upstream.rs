@@ -9,6 +9,17 @@ pub type BoxedError = Box<dyn std::error::Error + Send + Sync>;
 
 pub type BoxedByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, BoxedError>> + Send>>;
 
+/// Why a streamed response stopped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StreamEnd {
+    Complete,
+    ClientDisconnected,
+    /// No bytes arrived within the idle timeout.
+    Stalled,
+    /// The connection to the upstream broke mid-stream.
+    UpstreamFailed(String),
+}
+
 pub enum UpstreamResponse {
     Buffered {
         status: u16,

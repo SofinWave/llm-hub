@@ -3,6 +3,8 @@
 //! Directory `openai_to_anthropic/` = client speaks OpenAI, upstream speaks Anthropic.
 //! Stream direction: upstream → client, so we translate Anthropic events → OpenAI chunks.
 
+use super::response::chat_usage;
+use crate::adapters::translation::error::error_object;
 use serde_json::{Value, json};
 
 fn chunk(
@@ -41,10 +43,9 @@ pub struct AnthropicToOpenAiStream {
     next_tool_idx: usize,
     finish_reason: Option<&'static str>,
     pending_usage: Option<Value>,
-    /// Input and cache-read counts from `message_start`. Anthropic reports
+    /// Usage from `message_start` (input and cache counts). Anthropic reports
     /// them there; `message_delta` usually carries only `output_tokens`.
-    start_input_tokens: u64,
-    start_cached_tokens: u64,
+    start_usage: Value,
     closed: bool,
 }
 
@@ -64,8 +65,7 @@ impl AnthropicToOpenAiStream {
             next_tool_idx: 0,
             finish_reason: None,
             pending_usage: None,
-            start_input_tokens: 0,
-            start_cached_tokens: 0,
+            start_usage: Value::Null,
             closed: false,
         }
     }
@@ -94,15 +94,7 @@ impl AnthropicToOpenAiStream {
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
-                let usage = message.get("usage").unwrap_or(&Value::Null);
-                self.start_input_tokens = usage
-                    .get("input_tokens")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(0);
-                self.start_cached_tokens = usage
-                    .get("cache_read_input_tokens")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(0);
+                self.start_usage = message.get("usage").cloned().unwrap_or(Value::Null);
 
                 // Emit the role chunk
                 out.push(chunk(
@@ -230,36 +222,18 @@ impl AnthropicToOpenAiStream {
                 }
 
                 // Capture usage
-                let usage = data.get("usage");
-                if let Some(u) = usage {
-                    let output_tokens =
-                        u.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-                    let input_tokens = u
-                        .get("input_tokens")
-                        .and_then(|v| v.as_u64())
-                        .unwrap_or(self.start_input_tokens);
-                    let cached = u
-                        .get("cache_read_input_tokens")
-                        .and_then(|v| v.as_u64())
-                        .unwrap_or(self.start_cached_tokens);
-                    self.pending_usage = Some(json!({
-                        "prompt_tokens": input_tokens,
-                        "completion_tokens": output_tokens,
-                        "total_tokens": input_tokens + output_tokens,
-                        "prompt_tokens_details": {"cached_tokens": cached}
-                    }));
+                if let Some(usage) = data.get("usage") {
+                    self.pending_usage = Some(chat_usage(usage, &self.start_usage));
                 }
             }
 
             "message_stop" => {
                 // Emit final chunk + [DONE]
                 let fr = self.finish_reason.unwrap_or("stop");
-                let usage = self.pending_usage.clone().unwrap_or(json!({
-                    "prompt_tokens": self.start_input_tokens,
-                    "completion_tokens": 0,
-                    "total_tokens": self.start_input_tokens,
-                    "prompt_tokens_details": {"cached_tokens": self.start_cached_tokens}
-                }));
+                let usage = self
+                    .pending_usage
+                    .clone()
+                    .unwrap_or_else(|| chat_usage(&self.start_usage, &Value::Null));
                 out.push(chunk(
                     &self.chunk_id,
                     &self.model,
@@ -268,6 +242,12 @@ impl AnthropicToOpenAiStream {
                     Some(usage),
                 ));
                 out.push("data: [DONE]\n\n".to_string());
+                self.closed = true;
+            }
+
+            "error" => {
+                let error = error_object(data.get("error").unwrap_or(data));
+                out.push(format!("data: {}\n\n", json!({"error": error})));
                 self.closed = true;
             }
 
@@ -394,9 +374,9 @@ mod tests {
         ];
         let chunks: Vec<Value> = collect(&mut fsm, &events).into_iter().flatten().collect();
         let usage = &chunks.last().unwrap()["usage"];
-        assert_eq!(usage["prompt_tokens"], 120);
+        assert_eq!(usage["prompt_tokens"], 220);
         assert_eq!(usage["completion_tokens"], 5);
-        assert_eq!(usage["total_tokens"], 125);
+        assert_eq!(usage["total_tokens"], 225);
         assert_eq!(usage["prompt_tokens_details"]["cached_tokens"], 100);
     }
 
@@ -716,8 +696,8 @@ mod tests {
         let final_chunk = data_chunks.last().unwrap();
 
         assert_eq!(final_chunk["usage"]["completion_tokens"], 50u64);
-        assert_eq!(final_chunk["usage"]["prompt_tokens"], 100u64);
-        assert_eq!(final_chunk["usage"]["total_tokens"], 150u64);
+        assert_eq!(final_chunk["usage"]["prompt_tokens"], 130u64);
+        assert_eq!(final_chunk["usage"]["total_tokens"], 180u64);
         assert_eq!(
             final_chunk["usage"]["prompt_tokens_details"]["cached_tokens"],
             30u64

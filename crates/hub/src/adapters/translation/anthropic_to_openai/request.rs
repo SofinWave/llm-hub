@@ -37,7 +37,16 @@ fn translate_value(v: &Value) -> Result<Value, ProxyError> {
             m.insert(k.into(), val.clone());
         }
     }
-    if let Some(stops) = v.get("stop_sequences") {
+    // The final chunk carries `usage` only when asked for.
+    if v.get("stream").and_then(|s| s.as_bool()) == Some(true) {
+        m.insert("stream_options".into(), json!({"include_usage": true}));
+    }
+    // OpenAI rejects empty lists where Anthropic accepts them.
+    let non_empty = |key: &str| {
+        v.get(key)
+            .filter(|l| l.as_array().is_some_and(|l| !l.is_empty()))
+    };
+    if let Some(stops) = non_empty("stop_sequences") {
         m.insert("stop".into(), stops.clone());
     }
     // top_k: drop with no error.
@@ -48,19 +57,19 @@ fn translate_value(v: &Value) -> Result<Value, ProxyError> {
     }
 
     // tools — wrap each in function envelope
-    if let Some(tools) = v.get("tools").and_then(|t| t.as_array()) {
+    let tools = non_empty("tools");
+    if let Some(tools) = tools.and_then(|t| t.as_array()) {
         let translated_tools: Vec<Value> = tools.iter().map(translate_tool_def).collect();
         m.insert("tools".into(), Value::Array(translated_tools));
     }
 
     // tool_choice
-    if let Some(tc) = v.get("tool_choice") {
+    if let Some(tc) = v.get("tool_choice").filter(|_| tools.is_some()) {
         m.insert("tool_choice".into(), translate_tool_choice(tc));
         if tc
             .get("disable_parallel_tool_use")
             .and_then(|d| d.as_bool())
             == Some(true)
-            && v.get("tools").is_some()
         {
             m.insert("parallel_tool_calls".into(), json!(false));
         }
@@ -174,8 +183,17 @@ fn strip_schema_keywords(mut v: Value) -> Value {
         }
         // Recurse into remaining values FIRST (depth-first) so that nested
         // objects are already clean before we fix `required` below.
-        for (_, child) in obj.iter_mut() {
-            *child = strip_schema_keywords(child.clone());
+        for (key, child) in obj.iter_mut() {
+            match child.as_object_mut() {
+                // Keys in here are the tool's own parameter names (`pattern`,
+                // `title`, …), not keywords.
+                Some(params) if key == "properties" => {
+                    for (_, schema) in params.iter_mut() {
+                        *schema = strip_schema_keywords(schema.take());
+                    }
+                }
+                _ => *child = strip_schema_keywords(child.take()),
+            }
         }
         // Flatten `additionalProperties` that is an object schema (not a boolean).
         // Codex Responses API only accepts `additionalProperties: false` (boolean).
@@ -783,7 +801,7 @@ mod tests {
 
     #[test]
     fn tool_choice_any_becomes_required() {
-        let body = br#"{"model":"x","max_tokens":10,"messages":[],"tool_choice":"any"}"#;
+        let body = br#"{"model":"x","max_tokens":10,"messages":[],"tools":[{"name":"search"}],"tool_choice":"any"}"#;
         let out: Value = serde_json::from_slice(&translate(body).unwrap()).unwrap();
         assert_eq!(out["tool_choice"], "required");
     }
@@ -800,7 +818,7 @@ mod tests {
             (r#"{"type":"none"}"#, "none"),
         ] {
             let body = format!(
-                r#"{{"model":"x","max_tokens":10,"messages":[],"tool_choice":{anthropic}}}"#
+                r#"{{"model":"x","max_tokens":10,"messages":[],"tools":[{{"name":"search"}}],"tool_choice":{anthropic}}}"#
             );
             let out: Value = serde_json::from_slice(&translate(body.as_bytes()).unwrap()).unwrap();
             assert_eq!(
@@ -813,7 +831,7 @@ mod tests {
 
     #[test]
     fn tool_choice_named_rewraps() {
-        let body = br#"{"model":"x","max_tokens":10,"messages":[],"tool_choice":{"type":"tool","name":"search"}}"#;
+        let body = br#"{"model":"x","max_tokens":10,"messages":[],"tools":[{"name":"search"}],"tool_choice":{"type":"tool","name":"search"}}"#;
         let out: Value = serde_json::from_slice(&translate(body).unwrap()).unwrap();
         assert_eq!(out["tool_choice"]["type"], "function");
         assert_eq!(out["tool_choice"]["function"]["name"], "search");

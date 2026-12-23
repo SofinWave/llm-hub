@@ -116,6 +116,17 @@ pub async fn exchange_code(
     state: &str,
     verifier: &str,
 ) -> Result<OAuthTokens, OAuthError> {
+    exchange_code_at(http, TOKEN_URL, code, state, verifier).await
+}
+
+/// Same as [`exchange_code`] against a caller-chosen endpoint (used by tests).
+async fn exchange_code_at(
+    http: &reqwest::Client,
+    token_url: &str,
+    code: &str,
+    state: &str,
+    verifier: &str,
+) -> Result<OAuthTokens, OAuthError> {
     // Anthropic's manual-paste flow requires `state` in the token-exchange
     // body (the value Anthropic echoes back as `code#state` to the user).
     // Without it the endpoint returns 400 "Invalid request format".
@@ -128,7 +139,7 @@ pub async fn exchange_code(
         "code_verifier": verifier,
     });
     let resp = http
-        .post(TOKEN_URL)
+        .post(token_url)
         .header("content-type", "application/json")
         .body(body.to_string())
         .send()
@@ -160,13 +171,22 @@ pub async fn refresh_token(
     http: &reqwest::Client,
     old_refresh_token: &str,
 ) -> Result<OAuthTokens, OAuthError> {
+    refresh_token_at(http, TOKEN_URL, old_refresh_token).await
+}
+
+/// Same as [`refresh_token`] against a caller-chosen endpoint.
+pub async fn refresh_token_at(
+    http: &reqwest::Client,
+    token_url: &str,
+    old_refresh_token: &str,
+) -> Result<OAuthTokens, OAuthError> {
     let body = serde_json::json!({
         "grant_type": "refresh_token",
         "client_id": CLIENT_ID,
         "refresh_token": old_refresh_token,
     });
     let resp = http
-        .post(TOKEN_URL)
+        .post(token_url)
         .header("content-type", "application/json")
         .body(body.to_string())
         .send()
@@ -282,5 +302,101 @@ mod tests {
         }
         let g = s.inner.lock().unwrap();
         assert!(g.len() <= 32);
+    }
+
+    use serde_json::json;
+    use wiremock::matchers::{body_json, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    async fn token_server(
+        body: serde_json::Value,
+        reply: ResponseTemplate,
+    ) -> (MockServer, String) {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .and(body_json(body))
+            .respond_with(reply)
+            .mount(&server)
+            .await;
+        let url = format!("{}/token", server.uri());
+        (server, url)
+    }
+
+    async fn exchange(reply: ResponseTemplate) -> Result<OAuthTokens, OAuthError> {
+        let body = json!({
+            "grant_type": "authorization_code",
+            "code": "the-code",
+            "state": "the-state",
+            "client_id": "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
+            "redirect_uri": "https://console.anthropic.com/oauth/code/callback",
+            "code_verifier": "the-verifier",
+        });
+        let (_server, url) = token_server(body, reply).await;
+        let http = reqwest::Client::new();
+        exchange_code_at(&http, &url, "the-code", "the-state", "the-verifier").await
+    }
+
+    #[tokio::test]
+    async fn exchange_sends_the_pkce_verifier_and_returns_the_tokens() {
+        let tokens = exchange(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "at", "refresh_token": "rt", "expires_in": 28800
+        })))
+        .await
+        .unwrap();
+        assert_eq!(tokens.access_token, "at");
+        assert_eq!(tokens.refresh_token.as_deref(), Some("rt"));
+        assert_eq!(tokens.expires_in, Some(28800));
+    }
+
+    #[tokio::test]
+    async fn exchange_reports_a_refusal_a_bad_body_and_no_connection() {
+        let err = exchange(ResponseTemplate::new(400).set_body_string("invalid_grant"))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, OAuthError::Upstream(400, ref b) if b == "invalid_grant"));
+
+        let err = exchange(ResponseTemplate::new(200).set_body_string("<html>"))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, OAuthError::Decode(_)));
+
+        let http = reqwest::Client::new();
+        let err = exchange_code_at(&http, "http://127.0.0.1:1/token", "c", "s", "v")
+            .await
+            .unwrap_err();
+        assert!(matches!(err, OAuthError::Transport(_)));
+    }
+
+    async fn refresh(reply: ResponseTemplate) -> Result<OAuthTokens, OAuthError> {
+        let body = json!({
+            "grant_type": "refresh_token",
+            "client_id": "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
+            "refresh_token": "rt-old",
+        });
+        let (_server, url) = token_server(body, reply).await;
+        refresh_token_at(&reqwest::Client::new(), &url, "rt-old").await
+    }
+
+    #[tokio::test]
+    async fn refresh_keeps_the_old_refresh_token_unless_a_new_one_comes() {
+        for (body, expected) in [
+            (json!({"access_token": "at"}), "rt-old"),
+            (
+                json!({"access_token": "at", "refresh_token": "rt-new"}),
+                "rt-new",
+            ),
+        ] {
+            let tokens = refresh(ResponseTemplate::new(200).set_body_json(body))
+                .await
+                .unwrap();
+            assert_eq!(tokens.refresh_token.as_deref(), Some(expected));
+        }
+    }
+
+    #[tokio::test]
+    async fn refresh_reports_a_rejected_token() {
+        let err = refresh(ResponseTemplate::new(401)).await.unwrap_err();
+        assert!(matches!(err, OAuthError::Upstream(401, _)));
     }
 }

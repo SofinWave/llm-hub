@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  skipToken,
   useMutation,
   useQuery,
   useQueryClient,
@@ -32,6 +33,7 @@ export const queryKeys = {
   quotaStatus: ["quota-status"],
   museBridge: ["muse-bridge"],
   keys: ["keys"],
+  newKeySecrets: ["new-key-secrets"],
   users: ["users"],
   roles: ["roles"],
   permissions: ["permissions"],
@@ -352,12 +354,40 @@ function useRefetchingMutation<TVariables, TData>(
   });
 }
 
-export const useCreateKey = () =>
-  useRefetchingMutation(
-    queryKeys.keys,
-    async (body: Schemas["CreateApiKeyRequest"]) =>
+/**
+ * Creates a key and queues its secret for `useNewKeySecrets`. The server never
+ * repeats the secret, so it must not depend on the form still being open.
+ */
+export function useCreateKey() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: Schemas["CreateApiKeyRequest"]) =>
       unwrap(await api.POST("/api/admin/keys", { body })),
-  );
+    onSuccess: ({ key }) => {
+      queryClient.setQueryData<string[]>(
+        queryKeys.newKeySecrets,
+        (secrets = []) => [...secrets, key],
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.keys });
+    },
+  });
+}
+
+/** Secrets of keys just created, oldest first, until dismissed. */
+export function useNewKeySecrets() {
+  const queryClient = useQueryClient();
+  const { data } = useQuery<string[]>({
+    queryKey: queryKeys.newKeySecrets,
+    queryFn: skipToken,
+  });
+  return {
+    secret: data?.[0] ?? null,
+    dismiss: () =>
+      queryClient.setQueryData<string[]>(queryKeys.newKeySecrets, (secrets) =>
+        secrets?.slice(1),
+      ),
+  };
+}
 
 export const useRevokeKey = () =>
   useRefetchingMutation(queryKeys.keys, async (id: number) =>

@@ -284,4 +284,46 @@ mod tests {
         assert_eq!(windows[0].label, "Weekly");
         assert_eq!(windows[0].resets_at_ms, None);
     }
+
+    // --- over HTTP ----------------------------------------------------------
+
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    async fn fetch(reply: ResponseTemplate) -> Option<Result<ProviderAccountUsage, ProxyError>> {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/usage"))
+            .and(header("authorization", "Bearer go-key"))
+            .respond_with(reply)
+            .mount(&server)
+            .await;
+        let base = Some(format!("{}/v1", server.uri()));
+        let adapter = OpencodeGoAccountUsage::new("go".into(), "go-key".into(), None, base);
+        tokio::task::spawn_blocking(move || adapter.fetch_usage())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_removed_endpoint_shows_nothing_and_other_failures_show_an_error() {
+        let body = serde_json::json!({"usage": {"weekly": {"status": "ok", "percent": 80}}});
+        let usage = fetch(ResponseTemplate::new(200).set_body_json(body))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(usage.windows[0].used_pct, 80.0);
+
+        assert!(fetch(ResponseTemplate::new(404)).await.is_none());
+        for (reply, expected) in [
+            (ResponseTemplate::new(401), "401"),
+            (
+                ResponseTemplate::new(200).set_body_string("x"),
+                "usage decode",
+            ),
+        ] {
+            let err = fetch(reply).await.unwrap().unwrap_err();
+            assert!(err.to_string().contains(expected), "{err}");
+        }
+    }
 }

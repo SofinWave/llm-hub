@@ -488,3 +488,255 @@ mod auth_tests {
         assert!(!client.take_unauthorized(), "taking the flag clears it");
     }
 }
+
+#[cfg(test)]
+mod endpoint_tests {
+    use super::*;
+    use serde_json::json;
+    use wiremock::matchers::{body_json, header, method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn client(server: &MockServer) -> AdminClient {
+        AdminClient::with_token(server.uri(), Some("tok".into()))
+    }
+
+    async fn respond(server: &MockServer, status: u16, body: &str) {
+        Mock::given(header("authorization", "Bearer tok"))
+            .respond_with(ResponseTemplate::new(status).set_body_string(body))
+            .mount(server)
+            .await;
+    }
+
+    #[tokio::test]
+    async fn recent_requests_are_paged_by_limit_and_offset() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/admin/requests/recent"))
+            .and(query_param("limit", "50"))
+            .and(query_param("offset", "100"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({"items": [], "total_count": 321})),
+            )
+            .mount(&server)
+            .await;
+        let got = client(&server).get_recent(50, 100).unwrap();
+        assert_eq!(got.total_count, 321);
+    }
+
+    #[tokio::test]
+    async fn each_provider_login_starts_on_its_own_endpoint() {
+        type Start = fn(&AdminClient, &str) -> Result<StartOAuthResponse, ClientError>;
+        let starts: [(&str, Start); 3] = [
+            ("anthropic", AdminClient::oauth_start),
+            ("openai", AdminClient::oauth_start_openai),
+            ("muse", AdminClient::oauth_start_muse),
+        ];
+        let server = MockServer::start().await;
+        for (vendor, start) in starts {
+            Mock::given(method("POST"))
+                .and(path(format!("/api/admin/oauth/{vendor}/start")))
+                .and(header("authorization", "Bearer tok"))
+                .and(body_json(json!({"credential_name": "main"})))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "authorization_url": format!("https://{vendor}.test/login"),
+                    "state_id": "st"
+                })))
+                .mount(&server)
+                .await;
+            let got = start(&client(&server), "main").unwrap();
+            assert_eq!(
+                got.authorization_url,
+                format!("https://{vendor}.test/login")
+            );
+            assert_eq!(got.state_id, "st");
+        }
+    }
+
+    #[tokio::test]
+    async fn each_provider_login_completes_on_its_own_endpoint() {
+        type Complete = fn(&AdminClient) -> Result<CompleteOAuthResponse, ClientError>;
+        // Muse is a device login: there is no pasted code to send.
+        let completes: [(&str, &str, Complete); 3] = [
+            ("anthropic", "c0de", |c| {
+                c.oauth_complete("st", "c0de", "main")
+            }),
+            ("openai", "c0de", |c| {
+                c.oauth_complete_openai("st", "c0de", "main")
+            }),
+            ("muse", "", |c| c.oauth_complete_muse("st", "main")),
+        ];
+        let server = MockServer::start().await;
+        for (vendor, code, complete) in completes {
+            Mock::given(method("POST"))
+                .and(path(format!("/api/admin/oauth/{vendor}/complete")))
+                .and(body_json(json!({
+                    "state_id": "st", "code": code, "credential_name": "main"
+                })))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "success": false, "error": format!("{vendor} says no"), "config": null
+                })))
+                .mount(&server)
+                .await;
+            let got = complete(&client(&server)).unwrap();
+            assert_eq!(got.error, Some(format!("{vendor} says no")));
+            assert!(!got.pending, "`pending` is optional on the wire");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_credential_names_the_credential_and_the_model() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/admin/credentials/zai-1/test"))
+            .and(body_json(json!({"model": "glm-5"})))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "success": true, "status_code": 200, "latency_ms": 87, "error": null
+            })))
+            .mount(&server)
+            .await;
+        let got = client(&server).test_credential("zai-1", "glm-5").unwrap();
+        assert!(got.success);
+        assert_eq!(got.latency_ms, 87);
+    }
+
+    #[tokio::test]
+    async fn account_usage_decodes_provider_status() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/admin/account/usage"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({"providers": [{
+                    "provider": "kimi", "status": "not_supported", "plan": null,
+                    "windows": [], "model_usage": null
+                }]})),
+            )
+            .mount(&server)
+            .await;
+        let got = client(&server).get_account_usage().unwrap();
+        assert_eq!(
+            got.providers[0].status,
+            hub_api::ProviderUsageStatus::NotSupported
+        );
+    }
+
+    #[tokio::test]
+    async fn logout_ends_the_session_on_the_server_and_forgets_the_token() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/auth/logout"))
+            .and(header("authorization", "Bearer tok"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let c = client(&server);
+        c.logout();
+        assert_eq!(c.token(), None);
+        server.verify().await;
+    }
+
+    /// Every call, so a new endpoint cannot skip the shared error handling.
+    fn every_call(c: &AdminClient) -> Vec<(&'static str, Option<ClientError>)> {
+        let cfg: ConfigPayload = serde_json::from_value(json!({"port": 1})).unwrap();
+        vec![
+            ("status", c.get_status().err()),
+            ("config", c.get_config().err()),
+            ("put_config", c.put_config(&cfg).err()),
+            ("recent", c.get_recent(1, 0).err()),
+            ("usage", c.get_usage_summary(0, 1).err()),
+            ("quota", c.get_quota_status().err()),
+            ("account", c.get_account_usage().err()),
+            ("test", c.test_credential("a", "m").err()),
+            ("start", c.oauth_start("a").err()),
+            ("start_openai", c.oauth_start_openai("a").err()),
+            ("start_muse", c.oauth_start_muse("a").err()),
+            ("complete", c.oauth_complete("s", "c", "a").err()),
+            (
+                "complete_openai",
+                c.oauth_complete_openai("s", "c", "a").err(),
+            ),
+            ("complete_muse", c.oauth_complete_muse("s", "a").err()),
+        ]
+    }
+
+    #[tokio::test]
+    async fn a_server_error_keeps_its_status_and_body() {
+        let server = MockServer::start().await;
+        respond(&server, 500, "database is down").await;
+        let c = client(&server);
+        for (call, err) in every_call(&c) {
+            assert_eq!(
+                err.expect(call).to_string(),
+                "upstream 500: database is down",
+                "{call}"
+            );
+        }
+        assert!(!c.take_unauthorized(), "a 500 does not end the session");
+    }
+
+    #[tokio::test]
+    async fn a_401_on_any_call_raises_the_flag() {
+        let server = MockServer::start().await;
+        respond(&server, 401, "no session").await;
+        let c = client(&server);
+        type Fails = fn(&AdminClient) -> bool;
+        let checks: [(&str, Fails); 5] = [
+            ("get", |c| c.get_quota_status().is_err()),
+            ("put_config", |c| {
+                let cfg = serde_json::from_value(json!({"port": 1})).unwrap();
+                c.put_config(&cfg).is_err()
+            }),
+            ("test", |c| c.test_credential("a", "m").is_err()),
+            ("start", |c| c.oauth_start_muse("a").is_err()),
+            ("complete", |c| {
+                c.oauth_complete_openai("s", "c", "a").is_err()
+            }),
+        ];
+        for (call, fails) in checks {
+            assert!(fails(&c), "{call}");
+            assert!(c.take_unauthorized(), "{call} did not raise the flag");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_body_that_is_not_the_expected_json_is_a_decode_error() {
+        let server = MockServer::start().await;
+        respond(&server, 200, "<html>a proxy page</html>").await;
+        for (call, err) in every_call(&client(&server)) {
+            assert!(
+                matches!(err, Some(ClientError::Decode(_))),
+                "{call}: {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unreachable_server_is_a_transport_error() {
+        let c = AdminClient::new("http://127.0.0.1:9");
+        for (call, err) in every_call(&c) {
+            assert!(
+                matches!(err, Some(ClientError::Transport(_))),
+                "{call}: {err:?}"
+            );
+        }
+        assert!(matches!(
+            c.login("admin", "pw"),
+            Err(ClientError::Transport(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_failed_login_keeps_no_token() {
+        let server = MockServer::start().await;
+        Mock::given(path("/auth/login"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+            .mount(&server)
+            .await;
+        let c = AdminClient::new(server.uri());
+        assert!(matches!(
+            c.login("admin", "pw"),
+            Err(ClientError::Decode(_))
+        ));
+        assert_eq!(c.token(), None);
+    }
+}

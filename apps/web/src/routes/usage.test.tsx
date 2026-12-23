@@ -1,6 +1,6 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { components } from "@/api/schema";
 import { json } from "@/test/fakeFetch";
 import { renderApp } from "@/test/renderApp";
@@ -109,5 +109,101 @@ describe("Usage screen", () => {
     expect(
       await screen.findByText(/No usage in this range/),
     ).toBeInTheDocument();
+  });
+
+  it("asks for whole local days", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 23, 15, 30) });
+    try {
+      const { queries, user } = setup(summary);
+      await screen.findByTestId("daily-chart");
+      const window = () =>
+        ["from", "to"].map((k) => Number(queries.at(-1)?.get(k)));
+      const to = new Date(2026, 11, 24).getTime() - 1;
+      expect(window()).toEqual([new Date(2026, 11, 23).getTime(), to]);
+      await user.click(screen.getByRole("radio", { name: "7 days" }));
+      await waitFor(() =>
+        expect(window()).toEqual([new Date(2026, 11, 17).getTime(), to]),
+      );
+      await user.click(screen.getByRole("radio", { name: "30 days" }));
+      await waitFor(() =>
+        expect(window()).toEqual([new Date(2026, 10, 24).getTime(), to]),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("recovers from a failure and refreshes on demand", async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    renderApp("/admin/usage", {
+      "GET /api/admin/usage/summary": () => {
+        calls += 1;
+        return calls === 1
+          ? json(
+              {
+                error: {
+                  type: "permission_error",
+                  message: "needs usage.read",
+                },
+              },
+              { status: 403 },
+            )
+          : json<Summary>({
+              ...summary,
+              daily: [{ ...summary.daily[0], cost_usd: calls }],
+            });
+      },
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "needs usage.read",
+    );
+    expect(screen.queryByTestId("daily-chart")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect((await screen.findAllByText("$2.00"))[0]).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    expect((await screen.findAllByText("$3.00"))[0]).toBeInTheDocument();
+  });
+
+  it("labels the chart in dollars and shows a day's cost on hover", async () => {
+    // Without it the chart draws at its initial size instead of jsdom's 0x0.
+    vi.stubGlobal("ResizeObserver", undefined);
+    setup(summary);
+    const chart = await screen.findByTestId("daily-chart");
+    expect(await within(chart).findByText("$2.40")).toBeInTheDocument();
+    fireEvent.mouseMove(
+      chart.querySelector(".recharts-wrapper") as HTMLElement,
+      { clientX: 200, clientY: 100 },
+    );
+    const tip = await within(chart).findByText("$1.50", {
+      selector: ".recharts-tooltip-item-value",
+    });
+    expect(tip.closest(".recharts-default-tooltip")).toHaveTextContent(
+      "2026-12-10",
+    );
+  });
+
+  it("asks for the new day when refreshed after midnight", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 23, 23, 59) });
+    try {
+      const { queries, user } = setup(summary);
+      await screen.findByTestId("daily-chart");
+      vi.setSystemTime(new Date(2026, 11, 24, 0, 1));
+      await user.click(screen.getByRole("button", { name: "Refresh" }));
+      await waitFor(() =>
+        expect(
+          ["from", "to"].map((k) => Number(queries.at(-1)?.get(k))),
+        ).toEqual([
+          new Date(2026, 11, 24).getTime(),
+          new Date(2026, 11, 25).getTime() - 1,
+        ]),
+      );
+      const settled = queries.length;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(queries).toHaveLength(settled);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -268,3 +268,267 @@ fn capitalize(s: &str) -> String {
         Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hub_api::{
+        AccountUsageResponse, ModelBreakdownItemDto, ModelUsageDto, ProviderAccountUsageDto,
+        UsageSubItemDto,
+    };
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::buffer::Buffer;
+
+    fn render(state: &AccountPaneState) -> Buffer {
+        let mut term = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        term.draw(|f| draw(f, f.area(), state)).unwrap();
+        term.backend().buffer().clone()
+    }
+
+    /// The visible rows, right-trimmed, without the blank tail.
+    fn rows(state: &AccountPaneState) -> Vec<String> {
+        let buf = render(state);
+        let mut out: Vec<String> = buf
+            .content()
+            .chunks(100)
+            .map(|r| r.iter().map(|c| c.symbol()).collect::<String>())
+            .map(|r| r.trim_end().to_string())
+            .collect();
+        while out.last().is_some_and(String::is_empty) {
+            out.pop();
+        }
+        out
+    }
+
+    fn provider(name: &str, status: ProviderUsageStatus) -> ProviderAccountUsageDto {
+        ProviderAccountUsageDto {
+            provider: name.into(),
+            status,
+            plan: None,
+            windows: vec![],
+            model_usage: None,
+            error_message: None,
+            monthly_cost_usd: None,
+        }
+    }
+
+    fn window(label: &str, used_pct: f64) -> UsageWindowDto {
+        UsageWindowDto {
+            label: label.into(),
+            used_pct,
+            used: None,
+            limit: None,
+            resets_at_ms: None,
+            sub_items: vec![],
+            is_balance_info: false,
+        }
+    }
+
+    fn sub_item(label: &str, used: u64) -> UsageSubItemDto {
+        UsageSubItemDto {
+            label: label.into(),
+            used,
+        }
+    }
+
+    fn loaded(providers: Vec<ProviderAccountUsageDto>) -> AccountPaneState {
+        AccountPaneState {
+            usage: Some(AccountUsageResponse { providers }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn without_data_it_tells_loading_from_never_fetched() {
+        let mut state = AccountPaneState::default();
+        assert_eq!(rows(&state), ["No data yet — press [r] to fetch."]);
+        state.loading = true;
+        assert_eq!(rows(&state), ["Loading..."]);
+    }
+
+    #[test]
+    fn a_fetch_error_is_shown() {
+        let state = AccountPaneState {
+            last_error: Some("upstream 500: boom".into()),
+            ..Default::default()
+        };
+        assert_eq!(rows(&state)[0], "Error: upstream 500: boom");
+    }
+
+    #[test]
+    fn an_empty_provider_list_says_so() {
+        assert_eq!(rows(&loaded(vec![])), ["No providers configured."]);
+    }
+
+    #[test]
+    fn a_refresh_keeps_the_old_data_on_screen() {
+        let mut state = loaded(vec![provider("zai", ProviderUsageStatus::NotSupported)]);
+        state.loading = true;
+        assert_eq!(
+            rows(&state),
+            [
+                "Refreshing…",
+                "",
+                "╭─ zai ─",
+                "│  No account usage API available for this provider.",
+                "╰─",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_provider_shows_its_error_or_a_fallback() {
+        let mut broken = provider("codex", ProviderUsageStatus::Error);
+        broken.plan = Some("pro".into());
+        broken.error_message = Some("token expired".into());
+        let state = loaded(vec![broken, provider("kimi", ProviderUsageStatus::Error)]);
+        assert_eq!(
+            rows(&state),
+            [
+                "╭─ codex (error) ─",
+                "│  Failed to fetch usage data: token expired",
+                "╰─",
+                "",
+                "╭─ kimi (error) ─",
+                "│  Failed to fetch usage data: no details",
+                "╰─",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_available_provider_shows_quota_windows_and_proxy_log_totals() {
+        let mut p = provider("anthropic", ProviderUsageStatus::Available);
+        p.plan = Some("max".into());
+        let mut w = window("5h", 42.0);
+        w.used = Some(4_200);
+        w.limit = Some(10_000);
+        w.sub_items = vec![sub_item("search", 12), sub_item("reader", 3_400)];
+        p.windows = vec![w];
+        p.monthly_cost_usd = Some(12.345);
+        p.model_usage = Some(ModelUsageDto {
+            total_tokens: 2_500_000,
+            total_calls: 1_200,
+            period_start_ms: 0,
+            period_end_ms: 1,
+            model_breakdown: vec![ModelBreakdownItemDto {
+                model: "claude-opus-4".into(),
+                tokens: 1_500,
+                calls: 7,
+                cost_usd: 0.5,
+            }],
+        });
+        assert_eq!(
+            rows(&loaded(vec![p])),
+            [
+                "╭─ anthropic (Max) ─",
+                "│  ── upstream API ──",
+                "│  5h               ████████░░░░░░░░░░░░   42.0%",
+                "│                   4.2K / 10.0K",
+                "│                   search: 12  reader: 3.4K",
+                "│  ── proxy log (estimated) ──",
+                "│  Monthly expenses (30d):  $12.35",
+                "│  Model usage (24h):  Tokens: 2.50M   Calls: 1.2K",
+                "│    claude-opus-4            1.5K tokens  7 calls  $0.50",
+                "╰─",
+            ]
+        );
+    }
+
+    #[test]
+    fn proxy_log_heading_needs_both_sources() {
+        let mut quota_only = provider("a", ProviderUsageStatus::Available);
+        quota_only.windows = vec![window("1d", 0.0)];
+        quota_only.model_usage = Some(ModelUsageDto {
+            total_tokens: 0,
+            total_calls: 0,
+            period_start_ms: 0,
+            period_end_ms: 1,
+            model_breakdown: vec![],
+        });
+        let mut log_only = provider("b", ProviderUsageStatus::Available);
+        log_only.monthly_cost_usd = Some(1.0);
+        let text = rows(&loaded(vec![quota_only, log_only])).join("\n");
+        assert!(!text.contains("proxy log (estimated)"), "{text}");
+        assert_eq!(text.matches("upstream API").count(), 1, "{text}");
+        assert!(text.contains("Monthly expenses (30d):  $1.00"), "{text}");
+    }
+
+    #[test]
+    fn a_balance_window_has_no_bar() {
+        let mut p = provider("deepseek", ProviderUsageStatus::Available);
+        let mut w = window("Balance", 0.0);
+        w.is_balance_info = true;
+        w.sub_items = vec![sub_item("USD 4.20", 0), sub_item("granted 1.00", 0)];
+        p.windows = vec![w];
+        assert_eq!(
+            rows(&loaded(vec![p])),
+            [
+                "╭─ deepseek ─",
+                "│  ── upstream API ──",
+                "│  Balance          balance info",
+                "│                   USD 4.20  granted 1.00",
+                "╰─",
+            ]
+        );
+    }
+
+    #[test]
+    fn bar_colour_warns_at_50_and_alarms_at_80() {
+        for (pct, color) in [
+            (49.9, Color::Green),
+            (50.0, Color::Yellow),
+            (79.9, Color::Yellow),
+            (80.0, Color::Red),
+        ] {
+            let mut p = provider("x", ProviderUsageStatus::Available);
+            p.windows = vec![window("w", pct)];
+            let buf = render(&loaded(vec![p]));
+            // Row 2, first bar cell: "│  " + 16-wide label + space.
+            assert_eq!(buf[(20, 2)].symbol(), "█");
+            assert_eq!(buf[(20, 2)].fg, color, "at {pct}%");
+        }
+    }
+
+    #[test]
+    fn bar_is_full_but_not_longer_when_over_the_limit() {
+        assert_eq!(progress_bar(0.0), "░".repeat(20));
+        assert_eq!(progress_bar(150.0), "█".repeat(20));
+    }
+
+    #[test]
+    fn reset_time_counts_down_and_stops_at_zero() {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        let mut p = provider("x", ProviderUsageStatus::Available);
+        // 30 s of slack keeps the minute/hour digits stable while rendering.
+        for (label, at) in [
+            ("days", now_ms + (2 * 86_400 + 3 * 3_600 + 30) * 1_000),
+            ("hours", now_ms + (4 * 3_600 + 5 * 60 + 30) * 1_000),
+            ("past", now_ms - 60_000),
+        ] {
+            let mut w = window(label, 1.0);
+            w.resets_at_ms = Some(at);
+            p.windows.push(w);
+        }
+        let rows = rows(&loaded(vec![p]));
+        assert!(rows[2].ends_with("resets in 2d 3h"), "{}", rows[2]);
+        assert!(rows[3].ends_with("resets in 4h 5m"), "{}", rows[3]);
+        assert!(rows[4].ends_with("resets in 0m 0s"), "{}", rows[4]);
+    }
+
+    #[test]
+    fn scrolling_skips_whole_providers() {
+        let mut state = loaded(vec![
+            provider("first", ProviderUsageStatus::NotSupported),
+            provider("second", ProviderUsageStatus::NotSupported),
+        ]);
+        state.scroll_offset = 1;
+        assert_eq!(rows(&state)[0], "╭─ second ─");
+        state.scroll_offset = 2;
+        assert_eq!(rows(&state), ["Scroll up to see providers."]);
+    }
+}

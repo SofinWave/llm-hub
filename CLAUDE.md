@@ -44,12 +44,13 @@ cargo clippy --workspace -- -D warnings
 cargo fmt
 
 # Coverage (requires `cargo install cargo-llvm-cov`)
-cargo coverage                # summary in terminal
+cargo coverage                # summary in terminal; needs DATABASE_URL (pg tests); CI fails under 90%
 cargo coverage-html           # open HTML report
 
 # Postgres (sqlx). Queries are checked against the offline .sqlx/ cache
 # (SQLX_OFFLINE=true in .cargo/config.toml); the dev Postgres listens on 5433.
 mise run test:pg              # pg-tests feature: #[sqlx::test] against the dev Postgres
+mise run test:e2e             # Playwright (apps/web/e2e) against a real hub binary
 mise run db:prepare           # regenerate .sqlx/ after changing a query! macro
 ```
 

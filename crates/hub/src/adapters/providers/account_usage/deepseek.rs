@@ -13,10 +13,13 @@ use crate::domain::account_usage::{
     AccountUsageStatus, ProviderAccountUsage, UsageSubItem, UsageWindow,
 };
 
+const BALANCE_URL: &str = "https://api.deepseek.com/user/balance";
+
 /// DeepSeek account usage adapter. Queries balance API.
 pub struct DeepSeekAccountUsage {
     provider_name: String,
     auth_token: String,
+    balance_url: String,
     agent: ureq::Agent,
 }
 
@@ -29,6 +32,7 @@ impl DeepSeekAccountUsage {
         Self {
             provider_name,
             auth_token,
+            balance_url: BALANCE_URL.to_string(),
             agent,
         }
     }
@@ -73,11 +77,9 @@ impl AccountUsagePort for DeepSeekAccountUsage {
             return None;
         }
 
-        let url = "https://api.deepseek.com/user/balance";
-
         let resp = match self
             .agent
-            .get(url)
+            .get(&self.balance_url)
             .set("Authorization", &format!("Bearer {}", self.auth_token))
             .set("Accept", "application/json")
             .call()
@@ -248,5 +250,63 @@ mod tests {
         assert_eq!(w.label, "Balance (USD)");
         assert_eq!(w.sub_items[0].label, "total: 0.00");
         assert!(w.is_balance_info);
+    }
+
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    async fn fetch(
+        token: &str,
+        reply: ResponseTemplate,
+    ) -> Option<Result<ProviderAccountUsage, ProxyError>> {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/user/balance"))
+            .and(header("authorization", "Bearer ds-key"))
+            .respond_with(reply)
+            .mount(&server)
+            .await;
+        let mut adapter = DeepSeekAccountUsage::new("ds".into(), token.into());
+        adapter.balance_url = format!("{}/user/balance", server.uri());
+        tokio::task::spawn_blocking(move || adapter.fetch_usage())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn fetches_one_balance_window_per_currency() {
+        let reply = ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "is_available": true,
+            "balance_infos": [
+                {"currency": "CNY", "total_balance": "110.00", "granted_balance": "10.00",
+                 "topped_up_balance": "100.00"},
+                {"currency": "USD", "total_balance": "5.5", "granted_balance": "0",
+                 "topped_up_balance": "5.5"}
+            ]
+        }));
+        let usage = fetch("ds-key", reply).await.unwrap().unwrap();
+        assert_eq!(usage.provider, "ds");
+        assert_eq!(usage.windows.len(), 2);
+        assert_eq!(usage.windows[1].label, "Balance (USD)");
+        assert_eq!(usage.windows[1].sub_items[0].label, "total: 5.50");
+    }
+
+    #[tokio::test]
+    async fn a_rejected_key_or_a_bad_body_is_an_error() {
+        for (reply, expected) in [
+            (ResponseTemplate::new(401), "401"),
+            (
+                ResponseTemplate::new(200).set_body_string("<html>"),
+                "balance decode",
+            ),
+        ] {
+            let err = fetch("ds-key", reply).await.unwrap().unwrap_err();
+            assert!(err.to_string().contains(expected), "{err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn no_key_means_no_usage() {
+        assert!(fetch("", ResponseTemplate::new(200)).await.is_none());
     }
 }

@@ -556,4 +556,84 @@ describe("Models screen", () => {
     expect(bodies).toHaveLength(1);
     expect(screen.getByLabelText("Name, model 1")).toHaveValue("smart2");
   });
+
+  it("offers no editor until the config loads, and retries", async () => {
+    const user = userEvent.setup();
+    let allowed = false;
+    renderApp("/admin/models", {
+      "GET /api/admin/credential-kinds": () => json(kinds),
+      "GET /api/admin/config": () =>
+        allowed
+          ? json<ConfigPayload>(config)
+          : json(
+              {
+                error: {
+                  type: "permission_error",
+                  message: "needs credentials.read",
+                },
+              },
+              { status: 403 },
+            ),
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "needs credentials.read",
+    );
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
+    allowed = true;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByLabelText("Name, model 1")).toBeInTheDocument();
+  });
+
+  it("saves a changed strategy and target order", async () => {
+    const { user, bodies } = setup(withModel);
+    await chooseOption(
+      user,
+      await screen.findByLabelText("Strategy, model 1"),
+      "Failover",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Move target 1 down, model 1" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Move target 1 up, model 1" }),
+    ).toBeDisabled();
+    await user.click(save());
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0].models[0].strategy).toBe("failover");
+    expect(bodies[0].models[0].targets.map((t) => t.credential)).toEqual([
+      "zai-coder",
+      "main-anthropic",
+    ]);
+  });
+
+  it("drops the override together with the thinking level", async () => {
+    const { user, bodies } = setup(withModel);
+    await chooseOption(
+      user,
+      await screen.findByLabelText("Thinking level, model 1 target 1"),
+      "Thinking: unset",
+    );
+    await user.click(save());
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0].models[0].targets[0]).toMatchObject({
+      thinking_level: null,
+      thinking_force: false,
+    });
+  });
+
+  it("asks for a credential when none can be used", async () => {
+    const { user, bodies } = setup({
+      ...config,
+      credentials: [disabledCredential],
+      models: [],
+    });
+    await user.click(await screen.findByRole("button", { name: "Add model" }));
+    await user.type(screen.getByLabelText("Name, model 1"), "smart");
+    await user.click(save());
+    expect(
+      await screen.findByText("Target 1: choose a credential"),
+    ).toBeInTheDocument();
+    expect(bodies).toHaveLength(0);
+  });
 });

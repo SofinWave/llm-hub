@@ -224,8 +224,19 @@ mod tests {
         assert_eq!(cfg.url_warning(), None);
         cfg.server_url = "http://localhost:8787".into();
         assert_eq!(cfg.url_warning(), None);
+        cfg.server_url = "http://[::1]:8787/".into();
+        assert_eq!(cfg.url_warning(), None);
+        cfg.server_url = "http://[2001:db8::1]:8787".into();
+        assert!(cfg.url_warning().unwrap().contains("2001:db8::1"));
         cfg.server_url = "https://hub.example.com".into();
         assert_eq!(cfg.url_warning(), None);
+    }
+
+    #[test]
+    fn an_unreadable_config_is_an_error_not_a_first_run() {
+        let dir = std::env::temp_dir();
+        let err = Config::load(&dir).unwrap_err().to_string();
+        assert!(err.contains(&dir.display().to_string()), "{err}");
     }
 
     #[cfg(unix)]

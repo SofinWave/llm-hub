@@ -1,5 +1,5 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setTheme } from "@/lib/theme";
@@ -150,5 +150,130 @@ describe("collector UI", () => {
       screen.getByRole("radiogroup", { name: "Language" }),
     ).toBeInTheDocument();
     setTheme("system");
+  });
+
+  it("says how to recover when the collector is not running", async () => {
+    let up = false;
+    const user = renderPage("/", {
+      "GET /api/status": () => {
+        if (!up) throw new TypeError("fetch failed");
+        return json(connected);
+      },
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Cannot reach the collector. Is llm-hub-collector ui still running?",
+    );
+    expect(screen.queryByText("Sources")).not.toBeInTheDocument();
+    up = true;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Claude Code")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps the token when the page is reloaded without one", async () => {
+    window.location.hash = "#first-token";
+    keepToken();
+    keepToken();
+    const tokens: (string | null)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      fakeFetch({
+        "GET /api/status": (req) => {
+          tokens.push(req.headers.get("x-collector-token"));
+          return json(connected);
+        },
+      }),
+    );
+    render(createCollectorApp(createMemoryHistory({ initialEntries: ["/"] })));
+    await screen.findByText("Claude Code");
+    expect(tokens).toEqual(["first-token"]);
+  });
+
+  it("blocks a second sync while one runs, then shows why it failed", async () => {
+    let finish: (r: Response) => void = () => {};
+    const user = renderPage("/", {
+      "GET /api/status": () => json(connected),
+      "POST /api/sync": () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    await user.click(await screen.findByRole("button", { name: "Sync now" }));
+    expect(
+      await screen.findByRole("button", { name: "Syncing…" }),
+    ).toBeDisabled();
+    finish(new Response("hub unreachable", { status: 502 }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Sync failed");
+    expect(alert).toHaveTextContent("hub unreachable");
+    expect(screen.getByRole("button", { name: "Sync now" })).toBeEnabled();
+  });
+
+  it("puts the schedule switch back when the change fails", async () => {
+    let finish: (r: Response) => void = () => {};
+    const user = renderPage("/", {
+      "GET /api/status": () => json(connected),
+      "PUT /api/schedule": () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    const toggle = await screen.findByRole("switch");
+    await user.click(toggle);
+    await waitFor(() => expect(toggle).toBeChecked());
+    expect(toggle).toBeDisabled();
+    finish(json({ error: "launchctl failed" }, { status: 500 }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Schedule not changed");
+    expect(alert).toHaveTextContent("launchctl failed");
+    expect(toggle).not.toBeChecked();
+  });
+
+  it("shows a broken config file and its warnings", async () => {
+    renderPage("/settings", {
+      "GET /api/status": () =>
+        json<CollectorStatus>({
+          ...connected,
+          config: null,
+          config_error: "expected `=` at line 2",
+          warnings: ["collector.toml is readable by other users"],
+        }),
+    });
+    expect(await screen.findByText("expected `=` at line 2")).toBeVisible();
+    expect(
+      screen.getByText("collector.toml is readable by other users"),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Machine name")).toHaveValue("");
+    expect(screen.getByLabelText("Virtual key")).toBeRequired();
+  });
+
+  it("saves without a new key and blocks the button meanwhile", async () => {
+    let finish: (r: Response) => void = () => {};
+    let sent: unknown;
+    const user = renderPage("/settings", {
+      "GET /api/status": () => json(connected),
+      "PUT /api/config": async (req) => {
+        sent = await req.json();
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      },
+    });
+    expect(await screen.findByLabelText("Virtual key")).not.toBeRequired();
+    await user.click(screen.getByRole("button", { name: "Test and save" }));
+    expect(
+      await screen.findByRole("button", { name: "Checking the hub…" }),
+    ).toBeDisabled();
+    await waitFor(() =>
+      expect(sent).toEqual({
+        server_url: "https://hub.test",
+        api_key: "",
+        machine_name: "laptop",
+      }),
+    );
+    finish(noContent());
+    expect(
+      await screen.findByText("Connected. Settings saved."),
+    ).toBeInTheDocument();
   });
 });

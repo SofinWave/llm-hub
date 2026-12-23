@@ -33,7 +33,12 @@ impl AccountUsagePort for StubUsage {
     }
 }
 
-struct StubRead;
+/// Per-model rows and the month's cost the request log answers with.
+#[derive(Default)]
+struct StubRead {
+    rows: Vec<ModelBreakdownRow>,
+    monthly_cost: f64,
+}
 #[async_trait::async_trait]
 impl RequestLogReadPort for StubRead {
     async fn total_count(&self) -> Result<u64, ProxyError> {
@@ -88,10 +93,17 @@ impl RequestLogReadPort for StubRead {
         _: i64,
         _: i64,
     ) -> Result<Vec<ModelBreakdownRow>, ProxyError> {
-        Ok(vec![])
+        Ok(self
+            .rows
+            .iter()
+            .map(|r| ModelBreakdownRow {
+                model: r.model.clone(),
+                ..*r
+            })
+            .collect())
     }
     async fn monthly_cost(&self, _: &str) -> Result<f64, ProxyError> {
-        Ok(0.0)
+        Ok(self.monthly_cost)
     }
 }
 
@@ -135,7 +147,10 @@ async fn account_usage_endpoint_returns_merged_providers() {
         Arc::new(StubUsage { result: None }) as Arc<dyn AccountUsagePort>,
     );
 
-    let uc = Arc::new(GetAccountUsage::new(Arc::new(map), Arc::new(StubRead)));
+    let uc = Arc::new(GetAccountUsage::new(
+        Arc::new(map),
+        Arc::new(StubRead::default()),
+    ));
     let app = Router::new()
         .route("/api/admin/account/usage", get(handler))
         .with_state(uc);
@@ -179,7 +194,10 @@ async fn account_usage_endpoint_returns_error_provider() {
         }) as Arc<dyn AccountUsagePort>,
     );
 
-    let uc = Arc::new(GetAccountUsage::new(Arc::new(map), Arc::new(StubRead)));
+    let uc = Arc::new(GetAccountUsage::new(
+        Arc::new(map),
+        Arc::new(StubRead::default()),
+    ));
     let app = Router::new()
         .route("/api/admin/account/usage", get(handler))
         .with_state(uc);
@@ -201,4 +219,43 @@ async fn account_usage_endpoint_returns_error_provider() {
         parsed.providers[0].status,
         hub_api::ProviderUsageStatus::Error
     );
+}
+
+/// A provider that reports no model usage still gets it, from our own log.
+#[tokio::test]
+async fn the_request_log_fills_in_model_usage_and_monthly_cost() {
+    let quiet = ProviderAccountUsage {
+        provider: "ds".to_string(),
+        status: AccountUsageStatus::Available,
+        plan: None,
+        windows: vec![],
+        model_usage: None,
+    };
+    let mut map = HashMap::new();
+    map.insert(
+        "ds".to_string(),
+        Arc::new(StubUsage {
+            result: Some(Ok(quiet)),
+        }) as Arc<dyn AccountUsagePort>,
+    );
+    let row = |model: &str, tokens, calls| ModelBreakdownRow {
+        model: model.into(),
+        tokens,
+        calls,
+        cost_usd: 0.5,
+    };
+    let read = StubRead {
+        rows: vec![row("a", 100, 2), row("b", 50, 1)],
+        monthly_cost: 12.5,
+    };
+
+    let out = GetAccountUsage::new(Arc::new(map), Arc::new(read))
+        .execute()
+        .await;
+    let ds = &out.providers[0];
+    assert_eq!(ds.monthly_cost_usd, Some(12.5));
+    let models = ds.model_usage.as_ref().unwrap();
+    assert_eq!((models.total_tokens, models.total_calls), (150, 3));
+    assert_eq!(models.model_breakdown[1].model, "b");
+    assert_eq!(models.model_breakdown[1].cost_usd, 0.5);
 }

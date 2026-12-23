@@ -548,4 +548,287 @@ describe("Credentials screen", () => {
       ).toBeInTheDocument();
     }
   });
+
+  it("sends every endpoint setting of a kind that supports them", async () => {
+    const post = capture<Schemas["CredentialPayload"]>(() =>
+      json<ConfigPayload>(config),
+    );
+    const { user } = renderAccounts({
+      "GET /api/admin/credential-kinds": () =>
+        json<Schemas["CredentialKindsResponse"]>({
+          kinds: kinds.kinds.map((k) =>
+            k.kind === "minimax"
+              ? { ...k, supports_sanitize_empty_tools: true }
+              : k,
+          ),
+        }),
+      "POST /api/admin/credentials": post.handler,
+    });
+    await user.click(
+      await screen.findByRole("button", { name: "Add credential" }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.type(dialog.getByLabelText("Name"), "mm");
+    await chooseOption(user, dialog.getByLabelText("Kind"), "MiniMax");
+    await chooseOption(
+      user,
+      dialog.getByLabelText("Mode"),
+      "Monitor (usage only, never routed)",
+    );
+    await chooseOption(
+      user,
+      dialog.getByLabelText("Auth type"),
+      "Bearer token",
+    );
+    await user.type(dialog.getByLabelText("Token"), "mm-token");
+    await chooseOption(
+      user,
+      dialog.getByLabelText("Format mode"),
+      "OpenAI only (translate Anthropic clients)",
+    );
+    await chooseOption(
+      user,
+      dialog.getByLabelText("Thinking mode"),
+      "Strip all thinking",
+    );
+    await user.click(dialog.getByLabelText("Drop empty bash tool calls"));
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(post.bodies).toEqual([
+        {
+          name: "mm",
+          kind: "minimax",
+          mode: "monitor",
+          enabled: true,
+          auth: { type: "bearer", value: "mm-token" },
+          anthropic_base_url: "https://api.minimaxi.com/anthropic",
+          openai_base_url: "https://api.minimaxi.com/v1",
+          format_mode: "openai",
+          thinking_mode: "strip_all",
+          sanitize_empty_tools: true,
+          max_concurrent: null,
+        },
+      ]),
+    );
+  });
+
+  it("clears a typed secret when the auth type changes", async () => {
+    const { user } = renderAccounts();
+    await user.click(
+      await screen.findByRole("button", { name: "Add credential" }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.type(dialog.getByLabelText("API key"), "sk-typed");
+    await chooseOption(
+      user,
+      dialog.getByLabelText("Auth type"),
+      "Bearer token",
+    );
+    expect(dialog.getByLabelText("Token")).toHaveValue("");
+
+    await chooseOption(
+      user,
+      dialog.getByLabelText("Auth type"),
+      "Anthropic OAuth",
+    );
+    expect(dialog.queryByLabelText("Token")).not.toBeInTheDocument();
+    expect(
+      dialog.getByText("Save, then use Sign in to fetch tokens."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows and hides the secret being typed", async () => {
+    const { user } = renderAccounts();
+    await user.click(
+      await screen.findByRole("button", { name: "Add credential" }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    const key = dialog.getByLabelText("API key");
+    expect(key).toHaveAttribute("type", "password");
+    await user.click(dialog.getByRole("button", { name: "Show typed value" }));
+    expect(key).toHaveAttribute("type", "text");
+    await user.click(dialog.getByRole("button", { name: "Hide typed value" }));
+    expect(key).toHaveAttribute("type", "password");
+  });
+
+  it("tells whether an OAuth credential is signed in, and keeps its tokens on edit", async () => {
+    const oauth = (name: string, access_token: string) => ({
+      ...anthropicCredential,
+      name,
+      auth: {
+        type: "anthropic_oauth" as const,
+        access_token,
+        refresh_token: "",
+        expires_at_ms: 0,
+      },
+    });
+    const { user } = renderAccounts({
+      "GET /api/admin/config": () =>
+        json<ConfigPayload>({
+          ...config,
+          credentials: [oauth("with-token", "tok-1"), oauth("without", "")],
+        }),
+    });
+    const row = await rowFor("with-token");
+    expect(row.getByText("signed in")).toBeInTheDocument();
+    expect(
+      (await rowFor("without")).getByText("not signed in"),
+    ).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain("tok-1");
+
+    await user.click(row.getByRole("button", { name: "Edit with-token" }));
+    expect(
+      await screen.findByText(
+        "Stored tokens are kept. Use Sign in to replace them.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("closes the form without saving on Cancel and on Escape", async () => {
+    const { user } = renderAccounts();
+    const add = await screen.findByRole("button", { name: "Add credential" });
+    await user.click(add);
+    await user.type(await screen.findByLabelText("Name"), "typo");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.click(add);
+    expect(await screen.findByLabelText("Name")).toHaveValue("");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("blocks the form while a save is running", async () => {
+    let finish: (r: Response) => void = () => {};
+    const { user } = renderAccounts({
+      "PUT /api/admin/credentials/main-anthropic": () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    const row = await rowFor("main-anthropic");
+    await user.click(row.getByRole("button", { name: "Edit main-anthropic" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(
+      await dialog.findByRole("button", { name: "Saving…" }),
+    ).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    finish(json<ConfigPayload>(config));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("says why a mode change was refused", async () => {
+    const { user } = renderAccounts({
+      "PUT /api/admin/credentials/main-anthropic": () =>
+        json({ error: "used by model 'claude-*'" }, { status: 400 }),
+    });
+    const row = await rowFor("main-anthropic");
+    const mode = row.getByLabelText("Mode for main-anthropic");
+    await chooseOption(user, mode, "Disabled");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Mode not changed");
+    expect(alert).toHaveTextContent("used by model 'claude-*'");
+    expect(mode).toHaveTextContent("Enabled");
+  });
+
+  it("tests the typed model and remembers a success in the table", async () => {
+    const post = capture<Schemas["TestProviderRequest"]>(() =>
+      json<Schemas["TestProviderResponse"]>({
+        success: true,
+        latency_ms: 120,
+        status_code: 200,
+        error: null,
+      }),
+    );
+    const { user } = renderAccounts({
+      "GET /api/admin/credential-kinds": () => json({ kinds: [] }),
+      "POST /api/admin/credentials/zai-coder/test": post.handler,
+    });
+    const row = await rowFor("zai-coder");
+    // No kind is known, so there is no suggestion and the raw kind is shown.
+    expect(row.getByText("zai")).toBeInTheDocument();
+    await user.click(row.getByRole("button", { name: "Test zai-coder" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByRole("button", { name: "Run test" })).toBeDisabled();
+    await user.type(dialog.getByLabelText("Model"), " glm-5 ");
+    await user.click(dialog.getByRole("button", { name: "Run test" }));
+
+    expect(await dialog.findByText("120 ms")).toBeInTheDocument();
+    expect(dialog.getByText("OK")).toBeInTheDocument();
+    expect(post.bodies).toEqual([{ model: "glm-5" }]);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(row.getByText("OK · 120 ms")).toBeInTheDocument();
+  });
+
+  it("shows why a test could not run", async () => {
+    const { user } = renderAccounts({
+      "POST /api/admin/credentials/main-anthropic/test": () =>
+        json(
+          {
+            error: {
+              type: "permission_error",
+              message: "needs credentials.write",
+            },
+          },
+          { status: 403 },
+        ),
+    });
+    const row = await rowFor("main-anthropic");
+    await user.click(row.getByRole("button", { name: "Test main-anthropic" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.click(dialog.getByRole("button", { name: "Run test" }));
+    const alert = await dialog.findByRole("alert");
+    expect(alert).toHaveTextContent("Test failed");
+    expect(alert).toHaveTextContent("needs credentials.write");
+  });
+
+  it("reloads both the config and the kinds on retry", async () => {
+    let up = false;
+    const down = () => json({ error: "database is down" }, { status: 503 });
+    const { user } = renderAccounts({
+      "GET /api/admin/config": () =>
+        up ? json<ConfigPayload>(config) : down(),
+      "GET /api/admin/credential-kinds": () => (up ? json(kinds) : down()),
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "database is down",
+    );
+    expect(
+      screen.getByRole("button", { name: "Add credential" }),
+    ).toBeDisabled();
+    up = true;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect((await rowFor("zai-coder")).getByText("Z.ai")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add credential" }),
+    ).toBeEnabled();
+  });
+
+  it("invites to add the first credential", async () => {
+    renderAccounts({
+      "GET /api/admin/config": () =>
+        json<ConfigPayload>({ ...config, credentials: [] }),
+    });
+    expect(await screen.findByText("No credentials yet")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("lists the providers with their default URLs in the Kind help", async () => {
+    const { user } = renderAccounts();
+    await user.click(
+      await screen.findByRole("button", { name: "Add credential" }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Help: Kind" }));
+    const panel = within(await screen.findByRole("dialog", { name: "Kind" }));
+    const items = panel.getAllByRole("listitem");
+    expect(items).toHaveLength(7);
+    expect(items[0]).toHaveTextContent(/https:\/\/api\.anthropic\.com$/);
+    expect(items[0]).toHaveTextContent("Selected");
+    expect(items[6]).toHaveTextContent("You enter the base URL.");
+  });
 });

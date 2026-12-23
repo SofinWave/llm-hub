@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use crate::adapters::translation::error::error_object;
 use serde_json::{Value, json};
 
 fn sse(event: &str, data: &Value) -> String {
@@ -71,6 +72,12 @@ impl OpenAiToAnthropicStream {
     pub fn feed_chunk(&mut self, chunk: &Value) -> Vec<String> {
         if self.closed {
             return Vec::new();
+        }
+
+        if let Some(error) = chunk.get("error").filter(|e| !e.is_null()) {
+            self.closed = true;
+            let error = error_object(error);
+            return vec![sse("error", &json!({"type": "error", "error": error}))];
         }
 
         let mut out = Vec::new();
@@ -284,7 +291,12 @@ impl OpenAiToAnthropicStream {
         }
 
         // message_delta
-        let mut usage = json!({"output_tokens": self.output_tokens});
+        // The prompt total is only known now; Anthropic counts cached tokens
+        // beside `input_tokens`, OpenAI inside `prompt_tokens`.
+        let mut usage = json!({
+            "input_tokens": self.input_tokens.saturating_sub(self.cached_tokens),
+            "output_tokens": self.output_tokens,
+        });
         if self.cached_tokens > 0 {
             usage["cache_read_input_tokens"] = json!(self.cached_tokens);
         }

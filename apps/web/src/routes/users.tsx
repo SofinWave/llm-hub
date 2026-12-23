@@ -190,7 +190,10 @@ function UserDialog({
         )}
         {error && <ErrorBanner error={error} title={t("Not saved")} />}
         <DialogFooter>
-          <Button type="submit" disabled={pending}>
+          <Button
+            type="submit"
+            disabled={pending || (target.mode === "create" && !username.trim())}
+          >
             {t("Save")}
           </Button>
         </DialogFooter>

@@ -176,4 +176,73 @@ mod tests {
         assert_eq!(v["error"]["type"], "timeout_error");
         assert!(v["error"]["message"].as_str().unwrap().contains("30s"));
     }
+
+    async fn parts(e: ProxyError) -> (u16, Option<String>, serde_json::Value) {
+        let resp = e.into_response();
+        let status = resp.status().as_u16();
+        let retry_after = resp
+            .headers()
+            .get("retry-after")
+            .map(|v| v.to_str().unwrap().to_string());
+        let body = axum::body::to_bytes(resp.into_body(), 4096).await.unwrap();
+        (status, retry_after, serde_json::from_slice(&body).unwrap())
+    }
+
+    #[tokio::test]
+    async fn rate_limits_are_429_with_retry_after_in_whole_seconds() {
+        let (status, retry, body) = parts(ProxyError::UpstreamRateLimited {
+            retry_after_secs: 12,
+            message: "all cooling".into(),
+        })
+        .await;
+        assert_eq!((status, retry.as_deref()), (429, Some("12")));
+        assert_eq!(body["error"]["message"], "all cooling");
+
+        // 1.5 s rounds up: a client coming back after 1 s would be refused.
+        let (status, retry, body) = parts(ProxyError::QuotaExceeded {
+            provider: "zai".into(),
+            metric: "requests",
+            retry_after_ms: 1_500,
+        })
+        .await;
+        assert_eq!((status, retry.as_deref()), (429, Some("2")));
+        assert_eq!(body["error"]["type"], "rate_limit_error");
+        assert_eq!(body["error"]["retry_after"], 2);
+    }
+
+    #[tokio::test]
+    async fn other_errors_map_to_their_status_and_type() {
+        for (error, status, kind) in [
+            (ProxyError::NotFound("x".into()), 404, "not_found"),
+            (ProxyError::Conflict("x".into()), 409, "conflict"),
+            (
+                ProxyError::UpstreamUsage {
+                    provider: "zai".into(),
+                    message: "x".into(),
+                },
+                502,
+                "upstream_usage_error",
+            ),
+            (
+                ProxyError::TranslationInvalidRequest {
+                    field: "messages",
+                    reason: "x".into(),
+                },
+                400,
+                "bad_request",
+            ),
+        ] {
+            let (got, _, body) = parts(error).await;
+            assert_eq!(got, status);
+            assert_eq!(body["error"]["type"], kind);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_internal_error_does_not_leak_its_details() {
+        let secret = std::io::Error::other("/var/secret/path is unreadable");
+        let (status, _, body) = parts(ProxyError::Io(secret)).await;
+        assert_eq!(status, 500);
+        assert_eq!(body, serde_json::json!({"error": {"type": "internal"}}));
+    }
 }

@@ -33,7 +33,12 @@ import {
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { t } from "@/i18n";
-import { formatCompact, formatCost, formatNumber } from "@/lib/format";
+import {
+  formatCompact,
+  formatCost,
+  formatNumber,
+  startOfToday,
+} from "@/lib/format";
 
 type Summary = components["schemas"]["UsageSummaryResponse"];
 type ModelRow = Summary["models"][number];
@@ -43,9 +48,11 @@ const RANGES = ["Today", "7 days", "30 days", "All"] as const;
 type Range = (typeof RANGES)[number];
 
 /** Window `[from, to]` in epoch ms; `to` is the end of the local day. */
-function rangeWindow(range: Range): { from: number; to: number } {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
+function rangeWindow(
+  range: Range,
+  today: number,
+): { from: number; to: number } {
+  const start = new Date(today);
   const end = new Date(start);
   end.setDate(end.getDate() + 1);
   const to = end.getTime() - 1;
@@ -221,7 +228,8 @@ function ModelTable({ models }: { models: ModelRow[] }) {
 
 export function UsageScreen() {
   const [range, setRange] = useState<Range>("Today");
-  const { from, to } = useMemo(() => rangeWindow(range), [range]);
+  const today = startOfToday();
+  const { from, to } = useMemo(() => rangeWindow(range, today), [range, today]);
   const { data, error, isPending, isFetching, refetch } = useUsageSummary(
     from,
     to,

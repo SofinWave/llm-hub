@@ -689,4 +689,66 @@ mod tests {
         assert_eq!(view.error_code.as_deref(), Some("cancelled"));
         assert!(jobs.cancel("nope").is_err());
     }
+
+    async fn download(reply: wiremock::ResponseTemplate) -> Result<InputImage, String> {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::path("/a.png"))
+            .respond_with(reply)
+            .mount(&server)
+            .await;
+        jobs_with(FakeBridge::hanging(), temp_files(), 50)
+            .fetch_first_frame(&format!("{}/a.png", server.uri()))
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    #[tokio::test]
+    async fn first_frame_download_takes_images_only() {
+        use wiremock::ResponseTemplate;
+        let image = download(
+            ResponseTemplate::new(200).set_body_raw(b"img".to_vec(), "image/webp; charset=x"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(image.mime, "image/webp");
+        assert_eq!(image.bytes, b"img");
+
+        for (reply, expected) in [
+            (ResponseTemplate::new(404), "404"),
+            (
+                ResponseTemplate::new(200).set_body_raw(b"<html>".to_vec(), "text/html"),
+                "not an image",
+            ),
+            (
+                ResponseTemplate::new(200)
+                    .set_body_raw(vec![0u8; 10 * 1024 * 1024 + 1], "image/png"),
+                "larger than 10 MB",
+            ),
+        ] {
+            let err = download(reply).await.unwrap_err();
+            assert!(err.contains(expected), "{err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn first_frame_from_disk_needs_a_known_type_and_a_sane_size() {
+        let files = temp_files();
+        let jobs = jobs_with(FakeBridge::hanging(), files.clone(), 50);
+        std::fs::write(files.inputs_dir().join("a.bmp"), b"x").unwrap();
+        let big = std::fs::File::create(files.inputs_dir().join("big.jpg")).unwrap();
+        big.set_len(10 * 1024 * 1024 + 1).unwrap();
+        for (file, expected) in [
+            ("a.bmp", "must be a .png"),
+            ("big.jpg", "larger than 10 MB"),
+        ] {
+            let err = jobs
+                .start(StartVideo {
+                    first_frame: Some(file.into()),
+                    ..prompt("x")
+                })
+                .await
+                .unwrap_err();
+            assert!(err.to_string().contains(expected), "{err}");
+        }
+    }
 }

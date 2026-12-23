@@ -482,4 +482,133 @@ mod tests {
         assert_eq!(total.total_web_read_mcp_count, 2345);
         assert_eq!(total.total_zread_mcp_count, 890);
     }
+
+    use serde_json::json;
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    async fn serve(server: &MockServer, route: &str, body: serde_json::Value) {
+        Mock::given(method("GET"))
+            .and(path(format!("/api/monitor/usage/{route}")))
+            .and(header("authorization", "zai-key"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": body })))
+            .mount(server)
+            .await;
+    }
+
+    /// The adapter blocks, so it runs off the runtime the mock server needs.
+    async fn fetch(server: &MockServer) -> Result<ProviderAccountUsage, ProxyError> {
+        let adapter = ZaiAccountUsage::new("zai".into(), "zai-key".into(), server.uri());
+        tokio::task::spawn_blocking(move || adapter.fetch_usage())
+            .await
+            .unwrap()
+            .expect("zai always reports")
+    }
+
+    #[tokio::test]
+    async fn merges_quota_model_and_tool_usage() {
+        let server = MockServer::start().await;
+        serve(
+            &server,
+            "quota/limit",
+            json!({"level": "pro", "limits": [
+                {"type": "TIME_LIMIT", "percentage": 5.0, "currentValue": 50, "usage": 1000,
+                 "nextResetTime": 3},
+                {"type": "TOKENS_LIMIT", "unit": 6, "number": 7, "percentage": 25.0,
+                 "total": 2000, "nextResetTime": 2},
+                {"type": "TOKENS_LIMIT", "unit": 3, "number": 5, "percentage": 40.0,
+                 "used": 7, "nextResetTime": 1},
+                {"type": "SOMETHING_NEW", "percentage": 99.0}
+            ]}),
+        )
+        .await;
+        serve(
+            &server,
+            "model-usage",
+            json!({"totalUsage": {"totalTokensUsage": 900, "totalModelCallCount": 12}}),
+        )
+        .await;
+        serve(
+            &server,
+            "tool-usage",
+            json!({"totalUsage": {"totalNetworkSearchCount": 4,
+                "totalWebReadMcpCount": 0, "totalZreadMcpCount": 2}}),
+        )
+        .await;
+
+        let usage = fetch(&server).await.unwrap();
+        assert_eq!(usage.plan.as_deref(), Some("pro"));
+        let windows: Vec<_> = usage
+            .windows
+            .iter()
+            .map(|w| (w.label.as_str(), w.used, w.limit, w.resets_at_ms))
+            .collect();
+        assert_eq!(
+            windows,
+            [
+                ("5 Hours Quota", Some(7), None, Some(1)),
+                // No count in the reply: 25% of 2000.
+                ("Weekly Quota", Some(500), Some(2000), Some(2)),
+                (
+                    "Total Monthly Web Search / Reader / Zread Quota",
+                    Some(50),
+                    Some(1000),
+                    Some(3)
+                ),
+            ]
+        );
+        let tools: Vec<_> = usage.windows[2]
+            .sub_items
+            .iter()
+            .map(|s| (s.label.as_str(), s.used))
+            .collect();
+        assert_eq!(tools, [("Network Searches", 4), ("ZRead Calls", 2)]);
+        let models = usage.model_usage.unwrap();
+        assert_eq!((models.total_tokens, models.total_calls), (900, 12));
+        assert_eq!(models.period_end_ms - models.period_start_ms, 86_400_000);
+    }
+
+    #[tokio::test]
+    async fn quota_details_win_over_tool_totals_and_side_calls_may_fail() {
+        let server = MockServer::start().await;
+        serve(
+            &server,
+            "quota/limit",
+            json!({"level": null, "limits": [
+                {"type": "TIME_LIMIT", "percentage": 1.0,
+                 "usageDetails": [{"modelCode": "web-reader", "usage": 9}]},
+                {"type": "TOKENS_LIMIT", "percentage": 10.0},
+                {"type": "TOKENS_LIMIT", "percentage": 20.0}
+            ]}),
+        )
+        .await;
+        serve(
+            &server,
+            "tool-usage",
+            json!({"totalUsage": {"totalWebReadMcpCount": 1}}),
+        )
+        .await;
+
+        // model-usage answers 404.
+        let usage = fetch(&server).await.unwrap();
+        assert!(usage.model_usage.is_none());
+        // Without a unit the first token limit is the 5h one, the next weekly.
+        assert_eq!(usage.windows[0].label, "5 Hours Quota");
+        assert_eq!(usage.windows[0].used_pct, 10.0);
+        assert_eq!(usage.windows[1].label, "Weekly Quota");
+        assert_eq!(usage.windows[1].used_pct, 20.0);
+        assert_eq!(usage.windows[2].sub_items.len(), 1);
+        assert_eq!(usage.windows[2].sub_items[0].used, 9);
+    }
+
+    #[tokio::test]
+    async fn a_failed_quota_call_is_an_error_naming_the_credential() {
+        let server = MockServer::start().await;
+        let err = fetch(&server).await.unwrap_err();
+        assert!(
+            matches!(&err, ProxyError::UpstreamUsage { provider, message }
+                if provider == "zai" && message.contains("404")),
+            "{err}"
+        );
+    }
 }

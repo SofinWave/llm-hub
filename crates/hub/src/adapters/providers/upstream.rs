@@ -1,14 +1,15 @@
 use super::messages_protocol::{self, AuthHeader};
 use super::minimax_stream::ThinkingMode;
 use crate::adapters::translation::openai_to_responses::{
-    ResponsesDialect, ResponsesSseTranslator, translate_buffered_response, translate_request,
+    ResponsesDialect, ResponsesSseTranslator, failed_response, response_error,
+    translate_buffered_response, translate_request,
 };
 use crate::application::errors::ProxyError;
 use crate::application::ports::{FormatSupport, Provider, UpstreamResponse, UsageParser};
 use crate::config::{FormatMode, ProviderKind, WireFormat};
 use crate::domain::UsageRecord;
 use async_trait::async_trait;
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, HeaderValue};
 use bytes::Bytes;
 use serde_json::Value;
 
@@ -472,12 +473,17 @@ impl Provider for UpstreamProvider {
             ))
         })?;
         let body = self.apply_anthropic_request_quirks(body);
+        // Required by Anthropic; a client speaking OpenAI never sends it.
+        let mut headers = headers.clone();
+        headers
+            .entry("anthropic-version")
+            .or_insert(HeaderValue::from_static("2023-06-01"));
         let resp = messages_protocol::forward(
             &self.http,
             base,
             &self.auth,
             path,
-            headers,
+            &headers,
             body,
             streaming,
             self.name(),
@@ -552,11 +558,19 @@ impl Provider for UpstreamProvider {
                 provider_id,
                 translation_direction,
             } if (200..300).contains(&status) => {
-                let value: Value = serde_json::from_slice(&body).map_err(|e| {
-                    ProxyError::BadRequest(format!(
-                        "provider '{name}': invalid Responses body: {e}"
-                    ))
-                })?;
+                let value: Value = match serde_json::from_slice(&body) {
+                    Ok(value) => value,
+                    Err(e) => {
+                        let message = format!("provider '{name}': invalid Responses body: {e}");
+                        let error = serde_json::json!({
+                            "error": {"type": "api_error", "message": message}
+                        });
+                        return Ok(failed_response(name, headers, &error));
+                    }
+                };
+                if let Some(error) = response_error(&value) {
+                    return Ok(failed_response(name, headers, &error));
+                }
                 let chat = translate_buffered_response(&value).map_err(|e| {
                     ProxyError::BadRequest(format!(
                         "provider '{name}': responses translation failed: {e}"

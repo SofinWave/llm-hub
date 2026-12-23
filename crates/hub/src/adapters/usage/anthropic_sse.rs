@@ -1,6 +1,7 @@
 //! SSE event parser. Frames byte chunks into `event: ... \n data: ... \n\n` records,
 //! exposed via a streaming API so the caller can feed bytes as they arrive.
 
+use crate::adapters::sse::{FrameBuffer, parse_frame};
 use crate::domain::UsageState;
 use serde::Deserialize;
 
@@ -43,13 +44,19 @@ struct MessageDeltaEvent {
 #[derive(Deserialize)]
 struct MessageDeltaUsage {
     #[serde(default)]
+    input_tokens: Option<u64>,
+    #[serde(default)]
     output_tokens: Option<u64>,
+    #[serde(default)]
+    cache_creation_input_tokens: Option<u64>,
+    #[serde(default)]
+    cache_read_input_tokens: Option<u64>,
 }
 
 /// Anthropic-flavoured SSE parser. Maintains a partial-line buffer and decodes
 /// `message_start` / `message_delta` events.
 pub struct AnthropicSseParser {
-    buf: Vec<u8>,
+    buf: FrameBuffer,
     pub state: UsageState,
 }
 
@@ -62,38 +69,30 @@ impl Default for AnthropicSseParser {
 impl AnthropicSseParser {
     pub fn new() -> Self {
         Self {
-            buf: Vec::with_capacity(4096),
+            buf: FrameBuffer::default(),
             state: UsageState::default(),
         }
     }
 
     pub fn feed(&mut self, chunk: &[u8]) {
-        self.buf.extend_from_slice(chunk);
-        // Split on `\n\n` event boundary; keep tail.
-        while let Some(pos) = find_double_newline(&self.buf) {
-            let event_bytes: Vec<u8> = self.buf.drain(..pos + 2).collect();
-            self.consume_event(&event_bytes[..event_bytes.len() - 2]);
+        self.buf.push(chunk);
+        while let Some(frame) = self.buf.next_frame() {
+            self.consume_event(&frame);
         }
     }
 
-    fn consume_event(&mut self, event_block: &[u8]) {
-        // Each event has lines like `event: name` and `data: {...}` separated by \n.
-        // We only care about the data line for usage extraction.
-        let mut event_name: Option<&str> = None;
-        let mut data_json: Option<&[u8]> = None;
-        for line in event_block.split(|b| *b == b'\n') {
-            if let Some(rest) = line.strip_prefix(b"event:") {
-                event_name = std::str::from_utf8(trim_ascii(rest)).ok();
-            } else if let Some(rest) = line.strip_prefix(b"data:") {
-                data_json = Some(trim_ascii(rest));
-            }
+    /// The upstream ended: read a last frame that had no blank line after it.
+    pub fn end(&mut self) {
+        if let Some(frame) = self.buf.take_rest() {
+            self.consume_event(&frame);
         }
-        let (Some(name), Some(json)) = (event_name, data_json) else {
-            return;
-        };
+    }
+
+    fn consume_event(&mut self, frame: &str) {
+        let (name, data) = parse_frame(frame);
         match name {
-            "message_start" => self.consume_message_start(json),
-            "message_delta" => self.consume_message_delta(json),
+            "message_start" => self.consume_message_start(data.as_bytes()),
+            "message_delta" => self.consume_message_delta(data.as_bytes()),
             _ => {}
         }
     }
@@ -117,29 +116,23 @@ impl AnthropicSseParser {
         let Ok(ev) = serde_json::from_slice::<MessageDeltaEvent>(data) else {
             return;
         };
-        if let Some(u) = ev.usage
-            && let Some(out) = u.output_tokens
-        {
-            self.state.output_tokens = Some(out);
+        let Some(u) = ev.usage else {
+            return;
+        };
+        // Totals so far: a count repeated here replaces the one from
+        // `message_start`, which is 0 when the upstream learns it only at the end.
+        for (total, reported) in [
+            (&mut self.state.input_tokens, u.input_tokens),
+            (&mut self.state.output_tokens, u.output_tokens),
+            (
+                &mut self.state.cache_creation_tokens,
+                u.cache_creation_input_tokens,
+            ),
+            (&mut self.state.cache_read_tokens, u.cache_read_input_tokens),
+        ] {
+            *total = reported.or(*total);
         }
     }
-}
-
-fn find_double_newline(buf: &[u8]) -> Option<usize> {
-    buf.windows(2).position(|w| w == b"\n\n")
-}
-
-fn trim_ascii(b: &[u8]) -> &[u8] {
-    let start = b
-        .iter()
-        .position(|c| !c.is_ascii_whitespace())
-        .unwrap_or(b.len());
-    let end = b
-        .iter()
-        .rposition(|c| !c.is_ascii_whitespace())
-        .map(|i| i + 1)
-        .unwrap_or(start);
-    &b[start..end]
 }
 
 #[cfg(test)]

@@ -15,6 +15,7 @@
 //! shortest remaining cooldown as `Retry-After`.
 
 use super::messages_protocol;
+use crate::adapters::translation::error::{error_body, translate_error_body};
 use crate::adapters::translation::stream_wrap;
 use crate::adapters::translation::{anthropic_to_openai, openai_to_anthropic};
 use crate::application::errors::ProxyError;
@@ -24,12 +25,15 @@ use crate::application::ports::{
 use crate::config::{RoutingStrategy, WireFormat};
 use crate::domain::UsageRecord;
 use async_trait::async_trait;
-use axum::http::HeaderMap;
+use axum::http::header::CONTENT_TYPE;
+use axum::http::{HeaderMap, HeaderValue};
 use bytes::Bytes;
+use futures::StreamExt;
 use globset::{Glob, GlobMatcher};
+use serde_json::json;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// Default cooldown when upstream doesn't send Retry-After (seconds).
 const DEFAULT_COOLDOWN_SECS: u64 = 60;
@@ -181,7 +185,7 @@ impl PoolEntry {
             .unwrap_or_default()
             .as_millis() as u64;
         self.cooldown_until
-            .store(now_ms + duration_ms, Ordering::Relaxed);
+            .store(now_ms.saturating_add(duration_ms), Ordering::Relaxed);
     }
 
     fn remaining_cooldown_ms(&self) -> u64 {
@@ -636,7 +640,7 @@ impl RoutingProvider {
             let raw = self
                 .send(namespace, provider.as_ref(), plan, headers, streaming)
                 .await?;
-            let resp = Self::translate_upstream_response(raw, direction)?;
+            let resp = Self::translate_upstream_response(raw, direction);
             return Ok(annotate(resp, namespace, bare_model));
         }
 
@@ -788,96 +792,69 @@ impl RoutingProvider {
         }
     }
 
-    /// Translate a buffered response body from the provider's native format back to `client_format`.
-    fn translate_response_buffered(
-        body: &Bytes,
-        direction: Direction,
-    ) -> Result<Bytes, ProxyError> {
-        match direction {
-            Direction::Passthrough => Ok(body.clone()),
-            Direction::AnthropicToOpenAI => {
-                // upstream was OpenAI, translate back to Anthropic for client
-                let translated = anthropic_to_openai::response::translate(body)?;
-                Ok(Bytes::from(translated))
-            }
-            Direction::OpenAIToAnthropic => {
-                // upstream was Anthropic, translate back to OpenAI for client
-                let translated = openai_to_anthropic::response::translate(body)?;
-                Ok(Bytes::from(translated))
-            }
-        }
-    }
-
-    /// Translate an `UpstreamResponse` according to `direction`.
-    /// For streaming, wraps the byte stream with the appropriate FSM wrapper.
+    /// Bring an upstream response back into the client's format. A 2xx body
+    /// that cannot be read is the upstream's failure, so it becomes a 502.
     fn translate_upstream_response(
         resp: UpstreamResponse,
         direction: Direction,
-    ) -> Result<UpstreamResponse, ProxyError> {
-        let direction_label = direction.as_label().map(str::to_string);
-        match direction {
-            Direction::Passthrough => Ok(resp),
-            Direction::AnthropicToOpenAI => match resp {
+    ) -> UpstreamResponse {
+        let client = match direction {
+            Direction::Passthrough => return resp,
+            Direction::AnthropicToOpenAI => ApiFormat::Anthropic,
+            Direction::OpenAIToAnthropic => ApiFormat::OpenAI,
+        };
+        let translation_direction = direction.as_label().map(str::to_string);
+        match resp {
+            UpstreamResponse::Buffered {
+                status,
+                mut headers,
+                body,
+                provider_id,
+                ..
+            } => {
+                let translated = if !(200..300).contains(&status) {
+                    Ok(translate_error_body(&body, client))
+                } else if client == ApiFormat::Anthropic {
+                    anthropic_to_openai::response::translate(&body).map(Bytes::from)
+                } else {
+                    openai_to_anthropic::response::translate(&body).map(Bytes::from)
+                };
+                let (status, body) = match translated {
+                    Ok(body) => (status, body),
+                    Err(e) => {
+                        tracing::warn!(provider = %provider_id, error = %e, "unreadable upstream response");
+                        let error = json!({
+                            "type": "api_error",
+                            "message": format!("upstream response could not be translated: {e}"),
+                        });
+                        (502, error_body(error, client))
+                    }
+                };
+                headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
                 UpstreamResponse::Buffered {
                     status,
                     headers,
                     body,
                     provider_id,
-                    ..
-                } => {
-                    let translated_body = Self::translate_response_buffered(&body, direction)?;
-                    Ok(UpstreamResponse::Buffered {
-                        status,
-                        headers,
-                        body: translated_body,
-                        provider_id,
-                        translation_direction: direction_label,
-                    })
+                    translation_direction,
                 }
-                UpstreamResponse::Streaming {
-                    status,
-                    headers,
-                    body,
-                    provider_id,
-                    ..
-                } => Ok(UpstreamResponse::Streaming {
-                    status,
-                    headers,
-                    body: stream_wrap::wrap_openai_to_anthropic(body),
-                    provider_id,
-                    translation_direction: direction_label,
-                }),
-            },
-            Direction::OpenAIToAnthropic => match resp {
-                UpstreamResponse::Buffered {
-                    status,
-                    headers,
-                    body,
-                    provider_id,
-                    ..
-                } => {
-                    let translated_body = Self::translate_response_buffered(&body, direction)?;
-                    Ok(UpstreamResponse::Buffered {
-                        status,
-                        headers,
-                        body: translated_body,
-                        provider_id,
-                        translation_direction: direction_label,
-                    })
-                }
-                UpstreamResponse::Streaming {
-                    status,
-                    headers,
-                    body,
-                    provider_id,
-                    ..
-                } => Ok(UpstreamResponse::Streaming {
-                    status,
-                    headers,
-                    body: stream_wrap::wrap_anthropic_to_openai(body),
-                    provider_id,
-                    translation_direction: direction_label,
-                }),
+            }
+            UpstreamResponse::Streaming {
+                status,
+                headers,
+                body,
+                provider_id,
+                ..
+            } => UpstreamResponse::Streaming {
+                status,
+                headers,
+                body: if client == ApiFormat::Anthropic {
+                    stream_wrap::wrap_openai_to_anthropic(body)
+                } else {
+                    stream_wrap::wrap_anthropic_to_openai(body)
+                },
+                provider_id,
+                translation_direction,
             },
         }
     }
@@ -1004,7 +981,7 @@ impl RoutingProvider {
             }
 
             // Acquire concurrency permit — limits in-flight requests to this provider.
-            let _permit = match entry.semaphore.try_acquire() {
+            let permit = match entry.semaphore.clone().try_acquire_owned() {
                 Ok(p) => p,
                 Err(_) => {
                     tracing::warn!(
@@ -1063,23 +1040,14 @@ impl RoutingProvider {
                                 translation_direction: None,
                             },
                             direction,
-                        )
-                        .unwrap_or_else(|_| UpstreamResponse::Buffered {
-                            status: 502,
-                            headers: HeaderMap::new(),
-                            body: Bytes::from_static(
-                                b"{\"error\":{\"type\":\"translation_error\"}}",
-                            ),
-                            provider_id: attempt_name.to_string(),
-                            translation_direction: None,
-                        });
+                        );
                         return Ok(annotate(translated, &entry.id, model));
                     }
                     continue;
                 }
                 Ok(other) => {
-                    let resp = Self::translate_upstream_response(other, direction)?;
-                    return Ok(annotate(resp, &entry.id, model));
+                    let resp = Self::translate_upstream_response(other, direction);
+                    return Ok(hold_permit(annotate(resp, &entry.id, model), permit));
                 }
                 Err(e) => {
                     tracing::warn!(
@@ -1143,7 +1111,7 @@ impl RoutingProvider {
             }
 
             // Acquire concurrency permit — limits in-flight requests.
-            let _permit = match entry.semaphore.try_acquire() {
+            let permit = match entry.semaphore.clone().try_acquire_owned() {
                 Ok(p) => p,
                 Err(_) => {
                     tracing::debug!(
@@ -1174,7 +1142,7 @@ impl RoutingProvider {
                     headers: resp_headers,
                     ..
                 }) if status == 429 => {
-                    let cooldown_ms = extract_retry_after_ms(&resp_headers) * 1000;
+                    let cooldown_ms = extract_retry_after_ms(&resp_headers).saturating_mul(1000);
                     tracing::warn!(
                         provider = attempt_name,
                         status,
@@ -1201,8 +1169,8 @@ impl RoutingProvider {
                     continue;
                 }
                 Ok(other) => {
-                    let resp = Self::translate_upstream_response(other, direction)?;
-                    return Ok(annotate(resp, &entry.id, model));
+                    let resp = Self::translate_upstream_response(other, direction);
+                    return Ok(hold_permit(annotate(resp, &entry.id, model), permit));
                 }
                 Err(e) if others_left => {
                     tracing::warn!(
@@ -1235,6 +1203,29 @@ impl RoutingProvider {
                 pool_size
             ),
         })
+    }
+}
+
+/// Keep `permit` until a streamed body has been read or dropped: the request
+/// is still in flight upstream long after its headers arrived.
+fn hold_permit(resp: UpstreamResponse, permit: OwnedSemaphorePermit) -> UpstreamResponse {
+    match resp {
+        UpstreamResponse::Streaming {
+            status,
+            headers,
+            body,
+            provider_id,
+            translation_direction,
+        } => UpstreamResponse::Streaming {
+            status,
+            headers,
+            body: Box::pin(body.inspect(move |_| {
+                let _ = &permit;
+            })),
+            provider_id,
+            translation_direction,
+        },
+        buffered => buffered,
     }
 }
 

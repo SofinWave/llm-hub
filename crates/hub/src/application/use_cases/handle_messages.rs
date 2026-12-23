@@ -5,7 +5,8 @@
 use crate::application::auth::Principal;
 use crate::application::errors::ProxyError;
 use crate::application::ports::{
-    ApiFormat, BoxedByteStream, Provider, QuotaPort, RequestLogPort, UpstreamResponse, UsageParser,
+    ApiFormat, BoxedByteStream, Provider, QuotaPort, RequestLogPort, StreamEnd, UpstreamResponse,
+    UsageParser,
 };
 
 /// Response header naming the provider that served a request (set by routing).
@@ -76,7 +77,7 @@ pub enum HandleMessagesOutput {
         headers: HeaderMap,
         body: BoxedByteStream,
         usage_parser: Box<dyn UsageParser>,
-        on_finish: Box<dyn FnOnce(UsageRecord, bool) + Send>,
+        on_finish: Box<dyn FnOnce(UsageRecord, StreamEnd) + Send>,
     },
 }
 
@@ -410,16 +411,21 @@ impl HandleMessages {
         let req_id = request_id.clone();
         let (served_by, upstream_model) = attribution(&headers);
         let priced_as = self.priced_as(&provider_id, upstream_model.as_deref().unwrap_or(&model));
-        let on_finish = Box::new(move |usage: UsageRecord, normal: bool| {
+        let on_finish = Box::new(move |usage: UsageRecord, end: StreamEnd| {
             let cost = compute_cost(&pricing, &priced_as, &usage);
             let mut req_usage = to_request_usage(&usage, cost);
             req_usage.translation_direction = translation_direction;
             req_usage.provider = served_by;
             req_usage.upstream_model = upstream_model;
-            let result = if normal {
-                request_log.complete(&req_id, clock.now_ms(), &req_usage)
-            } else {
-                request_log.fail(&req_id, clock.now_ms(), "client disconnected", &req_usage)
+            let failure = match end {
+                StreamEnd::Complete => None,
+                StreamEnd::ClientDisconnected => Some("client disconnected".to_string()),
+                StreamEnd::Stalled => Some("upstream stream stalled".to_string()),
+                StreamEnd::UpstreamFailed(e) => Some(format!("upstream stream failed: {e}")),
+            };
+            let result = match failure {
+                None => request_log.complete(&req_id, clock.now_ms(), &req_usage),
+                Some(why) => request_log.fail(&req_id, clock.now_ms(), &why, &req_usage),
             };
             if let Err(e) = result {
                 tracing::error!(
@@ -453,9 +459,11 @@ fn ensure_include_usage(body: &Bytes) -> Bytes {
     };
     let stream_options = obj
         .entry("stream_options".to_string())
-        .or_insert_with(|| serde_json::json!({}));
-    if let Some(so_obj) = stream_options.as_object_mut() {
-        so_obj.insert("include_usage".to_string(), serde_json::json!(true));
+        .or_insert(serde_json::Value::Null);
+    // Indexing turns a null into an object; any other non-object is the
+    // client's mistake and is left for the upstream to reject.
+    if stream_options.is_null() || stream_options.is_object() {
+        stream_options["include_usage"] = serde_json::json!(true);
     }
     serde_json::to_vec(&value)
         .map(Bytes::from)

@@ -4,9 +4,13 @@
 //! endpoint can reuse it. Upstream-specific behavior lives in
 //! [`ResponsesDialect`] rather than in the translation itself.
 
-use crate::application::ports::{BoxedByteStream, BoxedError};
+use super::error::error_object;
+use crate::adapters::sse::{FrameBuffer, parse_frame};
+use crate::application::ports::{BoxedByteStream, BoxedError, UpstreamResponse};
 use bytes::Bytes;
 use futures::Stream;
+use http::header::CONTENT_TYPE;
+use http::{HeaderMap, HeaderValue};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::pin::Pin;
@@ -94,6 +98,25 @@ pub fn text_content_to_string(content: Option<&Value>) -> String {
     String::new()
 }
 
+/// Content parts for a message with images; `None` when it is text only.
+fn image_parts(content: Option<&Value>) -> Option<Value> {
+    let parts = content?.as_array()?;
+    let image_url = |part: &Value| {
+        part.pointer("/image_url/url")
+            .or_else(|| part.get("image_url"))
+            .filter(|url| url.is_string())
+            .cloned()
+    };
+    parts.iter().find_map(image_url)?;
+    let translated = parts.iter().filter_map(|part| match image_url(part) {
+        Some(url) => Some(json!({"type": "input_image", "image_url": url})),
+        None => part
+            .get("text")
+            .map(|text| json!({"type": "input_text", "text": text})),
+    });
+    Some(translated.collect())
+}
+
 /// Upstream-specific behavior on the Responses path. The translation itself
 /// is shared; these knobs are what the ChatGPT backend needs and a plain
 /// Responses gateway does not.
@@ -155,6 +178,7 @@ pub fn translate_request(chat: &Value, dialect: &ResponsesDialect) -> Result<Val
     let mut instructions = dialect
         .default_instructions
         .map(|s| Value::String(s.to_string()));
+    let mut system: Vec<String> = Vec::new();
     let mut input_messages = Vec::new();
 
     if let Some(messages) = chat.get("messages").and_then(|m| m.as_array()) {
@@ -163,7 +187,7 @@ pub fn translate_request(chat: &Value, dialect: &ResponsesDialect) -> Result<Val
 
             if role == "system" || role == "developer" {
                 let content = text_content_to_string(msg.get("content"));
-                instructions = Some(Value::String(content));
+                system.push(content);
                 continue;
             }
 
@@ -213,7 +237,8 @@ pub fn translate_request(chat: &Value, dialect: &ResponsesDialect) -> Result<Val
             }
 
             // Codex backend accepts plain string content for simple text messages.
-            let content = text_content_to_string(msg.get("content"));
+            let content = image_parts(msg.get("content"))
+                .unwrap_or_else(|| json!(text_content_to_string(msg.get("content"))));
 
             input_messages.push(json!({
                 "type": "message",
@@ -223,6 +248,9 @@ pub fn translate_request(chat: &Value, dialect: &ResponsesDialect) -> Result<Val
         }
     }
 
+    if !system.is_empty() {
+        instructions = Some(Value::String(system.join("\n\n")));
+    }
     // Only present when the client sent a system/developer message or the
     // dialect requires a default.
     if let Some(instructions) = instructions {
@@ -236,9 +264,9 @@ pub fn translate_request(chat: &Value, dialect: &ResponsesDialect) -> Result<Val
     }
 
     if !dialect.drop_max_output_tokens
-        && let Some(cap) = chat
-            .get("max_tokens")
-            .or_else(|| chat.get("max_completion_tokens"))
+        && let Some(cap) = ["max_tokens", "max_completion_tokens"]
+            .iter()
+            .find_map(|key| chat.get(*key).filter(|cap| !cap.is_null()))
     {
         out.insert("max_output_tokens".into(), cap.clone());
     }
@@ -263,7 +291,15 @@ pub fn translate_request(chat: &Value, dialect: &ResponsesDialect) -> Result<Val
         out.insert("tools".into(), Value::Array(translated_tools));
     }
     if let Some(tool_choice) = chat.get("tool_choice") {
-        out.insert("tool_choice".into(), tool_choice.clone());
+        // Like tools, a named choice loses its `function` envelope.
+        let choice = match tool_choice.pointer("/function/name") {
+            Some(name) => json!({"type": "function", "name": name}),
+            None => tool_choice.clone(),
+        };
+        out.insert("tool_choice".into(), choice);
+    }
+    if let Some(parallel) = chat.get("parallel_tool_calls") {
+        out.insert("parallel_tool_calls".into(), parallel.clone());
     }
     if let Some(temperature) = chat.get("temperature") {
         out.insert("temperature".into(), temperature.clone());
@@ -276,6 +312,65 @@ pub fn translate_request(chat: &Value, dialect: &ResponsesDialect) -> Result<Val
 // Buffered response translation: Responses API JSON → Chat Completions JSON
 // Used by unit tests and available for future non-SSE Codex backends.
 // ---------------------------------------------------------------------------
+
+/// Responses usage as Chat Completions usage. Both count cached tokens inside
+/// the input total.
+fn translate_usage(usage: &Value) -> Value {
+    let count = |path: &str| usage.pointer(path).and_then(Value::as_u64);
+    let input = count("/input_tokens").unwrap_or(0);
+    let output = count("/output_tokens").unwrap_or(0);
+    if input == 0 {
+        tracing::warn!(target: "responses::usage", usage = %usage, "Responses upstream reported zero input tokens");
+    }
+    let mut out = json!({
+        "prompt_tokens": input,
+        "completion_tokens": output,
+        "total_tokens": count("/total_tokens").unwrap_or(input + output),
+    });
+    if let Some(cached) = count("/input_tokens_details/cached_tokens") {
+        out["prompt_tokens_details"] = json!({"cached_tokens": cached});
+    }
+    out
+}
+
+fn finish_reason(response: &Value, has_tool_calls: bool) -> &'static str {
+    match response
+        .pointer("/incomplete_details/reason")
+        .and_then(Value::as_str)
+    {
+        Some("max_output_tokens") => "length",
+        Some("content_filter") => "content_filter",
+        _ if has_tool_calls => "tool_calls",
+        _ => "stop",
+    }
+}
+
+/// The chat error body for a response that failed after a 200, if it did.
+pub fn response_error(response: &Value) -> Option<Value> {
+    let error = response.get("error").filter(|e| !e.is_null());
+    if error.is_none() && response.get("status").and_then(Value::as_str) != Some("failed") {
+        return None;
+    }
+    Some(json!({"error": error_object(error.unwrap_or(&Value::Null))}))
+}
+
+/// A buffered failure from an upstream that answered 200. 502 (429 for a rate
+/// limit) lets routing retry it or fail over like any other upstream error.
+pub fn failed_response(provider: &str, mut headers: HeaderMap, body: &Value) -> UpstreamResponse {
+    let kind = body.pointer("/error/type").and_then(Value::as_str);
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    UpstreamResponse::Buffered {
+        status: if kind.is_some_and(|k| k.starts_with("rate_limit")) {
+            429
+        } else {
+            502
+        },
+        headers,
+        body: Bytes::from(body.to_string()),
+        provider_id: provider.to_string(),
+        translation_direction: None,
+    }
+}
 
 pub fn translate_buffered_response(responses_body: &Value) -> Result<Value, String> {
     // Extract output text from the response
@@ -329,14 +424,7 @@ pub fn translate_buffered_response(responses_body: &Value) -> Result<Value, Stri
         message["tool_calls"] = Value::Array(tool_calls);
     }
 
-    let finish_reason = if message
-        .get("tool_calls")
-        .is_none_or(|tc| tc.as_array().is_none_or(|a| a.is_empty()))
-    {
-        "stop"
-    } else {
-        "tool_calls"
-    };
+    let finish_reason = finish_reason(responses_body, message.get("tool_calls").is_some());
 
     let model = responses_body
         .get("model")
@@ -359,24 +447,8 @@ pub fn translate_buffered_response(responses_body: &Value) -> Result<Value, Stri
         }]
     });
 
-    // Map usage: input_tokens -> prompt_tokens, output_tokens -> completion_tokens
-    if let Some(usage) = responses_body.get("usage") {
-        let input_tokens = usage
-            .get("input_tokens")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0);
-        if input_tokens == 0 {
-            tracing::warn!(
-                target: "responses::usage",
-                usage = %usage,
-                "Responses buffered response reported zero input tokens"
-            );
-        }
-        result["usage"] = json!({
-            "prompt_tokens": input_tokens,
-            "completion_tokens": usage.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0),
-            "total_tokens": usage.get("total_tokens").and_then(|v| v.as_u64()).unwrap_or(0),
-        });
+    if let Some(usage) = responses_body.get("usage").filter(|u| u.is_object()) {
+        result["usage"] = translate_usage(usage);
     }
 
     Ok(result)
@@ -387,42 +459,45 @@ pub fn translate_buffered_response(responses_body: &Value) -> Result<Value, Stri
 // SSE events into Chat Completions SSE chunks in real time.
 // ---------------------------------------------------------------------------
 
+/// One function call of the response; its position is the chat `index`.
+struct ToolCall {
+    call_id: String,
+    item_id: Option<String>,
+    has_arguments: bool,
+}
+
 pub struct ResponsesSseTranslator {
     inner: BoxedByteStream,
-    buffer: String,
+    buffer: FrameBuffer,
     pending: VecDeque<String>,
     // State captured from response.created event and injected into all chunks.
     response_id: String,
     model: String,
     // Track whether the first content chunk was emitted (to inject role).
     first_content_sent: bool,
-    // Track whether any tool-call delta was emitted. Codex can answer OpenCode
-    // requests by calling a tool without emitting text; those streams must end
-    // with finish_reason=tool_calls so AI SDK clients execute the tool instead
-    // of treating the assistant turn as silent.
-    tool_call_started: bool,
-    // Responses argument deltas are keyed by output item id, while Chat
-    // Completions chunks must use call_id. Keep the mapping from
-    // response.output_item.added/done so later argument deltas can be emitted
-    // with the correct Chat Completions tool_call id.
-    tool_call_item_to_call_id: HashMap<String, String>,
-    deferred_tool_call_id: String,
-    deferred_tool_arguments: String,
+    // Codex can answer by calling tools without emitting text; those streams
+    // must end with finish_reason=tool_calls so AI SDK clients execute them.
+    // Argument deltas name their call by output item id, chat chunks by index.
+    tool_calls: Vec<ToolCall>,
+    // Argument deltas that arrived before their call was announced, keyed by
+    // the item id (or call id) they named.
+    early_arguments: HashMap<String, String>,
+    // `[DONE]` or an error was sent, or the upstream ended.
+    closed: bool,
 }
 
 impl ResponsesSseTranslator {
     pub fn new(inner: BoxedByteStream) -> Self {
         Self {
             inner,
-            buffer: String::new(),
+            buffer: FrameBuffer::default(),
             pending: VecDeque::new(),
             response_id: String::new(),
             model: String::new(),
             first_content_sent: false,
-            tool_call_started: false,
-            tool_call_item_to_call_id: HashMap::new(),
-            deferred_tool_call_id: String::new(),
-            deferred_tool_arguments: String::new(),
+            tool_calls: Vec::new(),
+            early_arguments: HashMap::new(),
+            closed: false,
         }
     }
 
@@ -439,214 +514,172 @@ impl ResponsesSseTranslator {
         })
     }
 
+    fn done(&mut self) {
+        self.pending.push_back("data: [DONE]\n\n".to_string());
+        self.closed = true;
+    }
+
     /// Translate a complete SSE event from the buffer into Chat Completions chunks.
-    fn translate_event(&mut self, raw_event: &str) {
-        for line in raw_event.lines() {
-            let line = line.trim();
-            if !line.starts_with("data: ") {
-                continue;
+    fn translate_event(&mut self, frame: &str) {
+        let (_, data) = parse_frame(frame);
+        if self.closed {
+            return;
+        }
+        if data == "[DONE]" {
+            self.done();
+            return;
+        }
+        let Ok(event) = serde_json::from_str::<Value>(&data) else {
+            return;
+        };
+        let event_type = event.get("type").and_then(|t| t.as_str()).unwrap_or("");
+
+        // Debug-log every non-trivial event so silent/empty responses are
+        // visible in proxy logs without external packet capture.
+        tracing::debug!(
+            target: "responses::sse",
+            event_type = %event_type,
+            "Responses upstream SSE event"
+        );
+
+        match event_type {
+            "response.created" | "response.in_progress" => self.capture_identity(&event),
+            // Some Codex backends / versions use the second name.
+            "response.output_text.delta" | "response.text.delta" => {
+                if let Some(delta) = event.get("delta").and_then(|d| d.as_str()) {
+                    self.emit_text_delta(delta);
+                }
             }
-            let data = &line[6..];
-
-            if data == "[DONE]" {
-                self.pending.push_back("data: [DONE]\n\n".to_string());
-                continue;
+            "response.function_call_arguments.delta" => self.tool_arguments(&event),
+            "response.output_item.added" | "response.output_item.done" => {
+                if let Some(item) = event.get("item") {
+                    self.tool_item(item);
+                }
             }
+            "response.completed" | "response.incomplete" => self.finish(&event),
+            "response.failed" | "error" => {
+                let error = event
+                    .get("response")
+                    .and_then(response_error)
+                    .unwrap_or_else(|| {
+                        // The bare `error` event has `code` beside its own `type`.
+                        let detail = event.get("error").cloned().unwrap_or_else(
+                            || json!({"code": event.get("code"), "message": event.get("message")}),
+                        );
+                        json!({"error": error_object(&detail)})
+                    });
+                tracing::warn!(target: "responses::sse", error = %error, "Responses upstream failed mid-stream");
+                self.pending.push_back(format!("data: {error}\n\n"));
+                self.closed = true;
+            }
+            "response.done" => self.done(),
+            // Metadata, reasoning, etc.
+            _ => {}
+        }
+    }
 
-            let event: Value = match serde_json::from_str(data) {
-                Ok(v) => v,
-                Err(_) => continue,
-            };
+    fn capture_identity(&mut self, event: &Value) {
+        let text = |path: &str| event.pointer(path).and_then(Value::as_str);
+        if let Some(id) = text("/response/id") {
+            self.response_id = id.to_string();
+        }
+        if let Some(model) = text("/response/model") {
+            self.model = model.to_string();
+        }
+    }
 
-            let event_type = event.get("type").and_then(|t| t.as_str()).unwrap_or("");
+    fn tool_arguments(&mut self, event: &Value) {
+        let text = |key: &str| event.get(key).and_then(Value::as_str);
+        let Some(delta) = text("delta") else {
+            return;
+        };
+        let (item_id, call_id) = (text("item_id"), text("call_id"));
+        let known = self.tool_calls.iter().position(|c| {
+            call_id == Some(&c.call_id) || (item_id.is_some() && item_id == c.item_id.as_deref())
+        });
+        match (known, item_id.or(call_id)) {
+            (Some(index), _) => self.emit_tool_call_arguments(index, delta),
+            (None, Some(id)) => self
+                .early_arguments
+                .entry(id.to_string())
+                .or_default()
+                .push_str(delta),
+            (None, None) => {}
+        }
+    }
 
-            // Debug-log every non-trivial event so silent/empty responses are
-            // visible in proxy logs without external packet capture.
-            tracing::debug!(
-                target: "responses::sse",
-                event_type = %event_type,
-                "Responses upstream SSE event"
-            );
+    /// A `function_call` output item: announced, finished, or listed in the
+    /// final response. Whichever mentions it first starts the call; full
+    /// arguments are used only when no deltas delivered them.
+    fn tool_item(&mut self, item: &Value) {
+        let text = |key: &str| item.get(key).and_then(Value::as_str);
+        if text("type") != Some("function_call") {
+            return;
+        }
+        let item_id = text("id");
+        let call_id = text("call_id").or(item_id).unwrap_or("call_unknown");
+        let index = match self.tool_calls.iter().position(|c| c.call_id == call_id) {
+            Some(index) => index,
+            None => {
+                let Some(name) = text("name").filter(|n| !n.is_empty()) else {
+                    return;
+                };
+                self.emit_tool_call_start(call_id, item_id, name);
+                self.tool_calls.len() - 1
+            }
+        };
+        if self.tool_calls[index].has_arguments {
+            return;
+        }
+        let early = [item_id, Some(call_id)]
+            .into_iter()
+            .flatten()
+            .find_map(|id| self.early_arguments.remove(id));
+        let arguments = text("arguments")
+            .filter(|a| !a.is_empty())
+            .map(str::to_string)
+            .or(early);
+        if let Some(arguments) = arguments {
+            self.emit_tool_call_arguments(index, &arguments);
+        }
+    }
 
-            match event_type {
-                "response.created" | "response.in_progress" => {
-                    // Capture response_id and model from the initial events.
-                    if let Some(resp) = event.get("response") {
-                        if let Some(id) = resp.get("id").and_then(|v| v.as_str()) {
-                            self.response_id = id.to_string();
-                        }
-                        if let Some(m) = resp.get("model").and_then(|v| v.as_str()) {
-                            self.model = m.to_string();
-                        }
-                    }
-                }
-                // Primary text delta event (Responses API standard).
-                "response.output_text.delta" |
-                // Fallback: some Codex backends / versions use this name instead.
-                "response.text.delta" => {
-                    if let Some(delta) = event.get("delta").and_then(|d| d.as_str()) {
-                        self.emit_text_delta(delta);
-                    }
-                }
-                "response.function_call_arguments.delta" => {
-                    if let Some(args_delta) = event.get("delta").and_then(|d| d.as_str()) {
-                        let call_id = event
-                            .get("call_id")
-                            .and_then(|c| c.as_str())
-                            .map(str::to_string)
-                            .or_else(|| {
-                                event
-                                    .get("item_id")
-                                    .and_then(|i| i.as_str())
-                                    .and_then(|item_id| self.tool_call_item_to_call_id.get(item_id))
-                                    .cloned()
-                            });
-
-                        if let Some(call_id) = call_id {
-                            if !self.tool_call_started {
-                                self.deferred_tool_call_id = call_id.clone();
-                                self.deferred_tool_arguments.push_str(args_delta);
-                                continue;
-                            }
-                            self.emit_tool_call_arguments(&call_id, args_delta);
-                        }
-                    }
-                }
-                "response.output_item.added" | "response.output_item.done" => {
-                    if let Some(item) = event.get("item")
-                        && item.get("type").and_then(|t| t.as_str()) == Some("function_call")
-                    {
-                        let call_id = item
-                            .get("call_id")
-                            .or_else(|| item.get("id"))
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("call_unknown");
-                        if let Some(item_id) = item.get("id").and_then(|v| v.as_str()) {
-                            self.tool_call_item_to_call_id
-                                .insert(item_id.to_string(), call_id.to_string());
-                        }
-
-                        if self.tool_call_started {
-                            continue;
-                        }
-
-                        let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                        if !name.is_empty() {
-                            self.emit_tool_call_start(call_id, name);
-                            if let Some(arguments) = item
-                                .get("arguments")
-                                .and_then(|v| v.as_str())
-                                .filter(|s| !s.is_empty())
-                            {
-                                self.emit_tool_call_arguments(call_id, arguments);
-                            } else if !self.deferred_tool_arguments.is_empty() {
-                                let args = std::mem::take(&mut self.deferred_tool_arguments);
-                                self.emit_tool_call_arguments(call_id, &args);
-                            }
-                        }
-                    }
-                }
-                "response.completed" => {
-                    // Also capture model from completed event in case created didn't have it.
-                    if let Some(resp) = event.get("response") {
-                        if let Some(m) = resp.get("model").and_then(|v| v.as_str()) {
-                            self.model = m.to_string();
-                        }
-
-                        // Fallback: if no text deltas were streamed, extract the
-                        // full text from the completed response's output array.
-                        // The Codex backend can return 200 OK with content only
-                        // in the completed event (no individual deltas), especially
-                        // with reasoning models like GPT-5.5.
-                        if !self.first_content_sent
-                            && let Some(output) = resp.get("output").and_then(|o| o.as_array())
-                        {
-                                let mut collected = String::new();
-                                for item in output {
-                                    let item_type = item
-                                        .get("type")
-                                        .and_then(|t| t.as_str())
-                                        .unwrap_or("");
-                                    match item_type {
-                                        "message" => {
-                                            if let Some(content) =
-                                                item.get("content").and_then(|c| c.as_array())
-                                            {
-                                                for c in content {
-                                                    if c.get("type").and_then(|t| t.as_str())
-                                                        == Some("output_text")
-                                                        && let Some(text) =
-                                                            c.get("text").and_then(|t| t.as_str())
-                                                    {
-                                                        collected.push_str(text);
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        "function_call" => {
-                                            // Tool calls in completed output are handled
-                                            // by the function_call_arguments.delta path.
-                                        }
-                                        _ => {}
-                                    }
-                                }
-                                if !collected.is_empty() {
-                                    tracing::debug!(
-                                        target: "responses::sse",
-                                        len = collected.len(),
-                                        "extracted text from response.completed fallback (no deltas received)"
-                                    );
-                                    self.emit_text_delta(&collected);
-                                }
-                        }
-
-                        let mut chunk = self.base_chunk();
-                        chunk["choices"] = json!([{
-                            "index": 0,
-                            "delta": {},
-                            "finish_reason": if self.tool_call_started { "tool_calls" } else { "stop" }
-                        }]);
-                        if let Some(usage) = resp.get("usage") {
-                            let input_tokens = usage.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
-                            if input_tokens == 0 {
-                                tracing::warn!(
-                                    target: "responses::usage",
-                                    usage = %usage,
-                                    "Responses completed response reported zero input tokens"
-                                );
-                            }
-                            chunk["usage"] = json!({
-                                "prompt_tokens": input_tokens,
-                                "completion_tokens": usage.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0),
-                                "total_tokens": usage.get("total_tokens").and_then(|v| v.as_u64()).unwrap_or(0),
-                            });
-                        }
-                        // Re-build with updated model.
-                        chunk["id"] = json!(if self.response_id.is_empty() { "chatcmpl-responses" } else { &self.response_id });
-                        chunk["model"] = json!(if self.model.is_empty() { "unknown" } else { &self.model });
-                        self.pending.push_back(format!("data: {}\n\n", chunk));
-                    } else {
-                        // No response object in completed event — emit bare stop chunk.
-                        let mut chunk = self.base_chunk();
-                        chunk["choices"] = json!([{
-                            "index": 0,
-                            "delta": {},
-                            "finish_reason": if self.tool_call_started { "tool_calls" } else { "stop" }
-                        }]);
-                        self.pending.push_back(format!("data: {}\n\n", chunk));
-                    }
-                    // The Codex backend may not always send response.done, so emit
-                    // [DONE] here as well to ensure the stream terminates properly.
-                    self.pending.push_back("data: [DONE]\n\n".to_string());
-                }
-                "response.done" => {
-                    self.pending.push_back("data: [DONE]\n\n".to_string());
-                }
-                _ => {
-                    // Skip all other event types (metadata, reasoning, etc.)
-                }
+    fn finish(&mut self, event: &Value) {
+        self.capture_identity(event);
+        let response = event.get("response").unwrap_or(&Value::Null);
+        // The Codex backend can return 200 OK with content only in the final
+        // event (no individual deltas), especially with reasoning models.
+        let output = response.get("output").and_then(|o| o.as_array());
+        if !self.first_content_sent {
+            let text: String = output
+                .into_iter()
+                .flatten()
+                .filter(|item| item["type"] == "message")
+                .filter_map(|item| item["content"].as_array())
+                .flatten()
+                .filter(|part| part["type"] == "output_text")
+                .filter_map(|part| part["text"].as_str())
+                .collect();
+            if !text.is_empty() {
+                self.emit_text_delta(&text);
             }
         }
+        for item in output.into_iter().flatten() {
+            self.tool_item(item);
+        }
+
+        let mut chunk = self.base_chunk();
+        chunk["choices"] = json!([{
+            "index": 0,
+            "delta": {},
+            "finish_reason": finish_reason(response, !self.tool_calls.is_empty())
+        }]);
+        if let Some(usage) = response.get("usage").filter(|u| u.is_object()) {
+            chunk["usage"] = translate_usage(usage);
+        }
+        self.pending.push_back(format!("data: {chunk}\n\n"));
+        // The Codex backend may not always send response.done.
+        self.done();
     }
 
     /// Emit a text content delta as a Chat Completions SSE chunk. Inserts the
@@ -674,13 +707,13 @@ impl ResponsesSseTranslator {
     /// Emit the initial OpenAI Chat Completions tool-call delta containing the
     /// call id, type, function name, and an empty arguments string. Later
     /// `response.function_call_arguments.delta` events append the arguments.
-    fn emit_tool_call_start(&mut self, call_id: &str, name: &str) {
+    fn emit_tool_call_start(&mut self, call_id: &str, item_id: Option<&str>, name: &str) {
         let mut chunk = self.base_chunk();
         chunk["choices"] = json!([{
             "index": 0,
             "delta": {
                 "tool_calls": [{
-                    "index": 0,
+                    "index": self.tool_calls.len(),
                     "id": call_id,
                     "type": "function",
                     "function": {
@@ -692,16 +725,22 @@ impl ResponsesSseTranslator {
             "finish_reason": null
         }]);
         self.pending.push_back(format!("data: {}\n\n", chunk));
-        self.tool_call_started = true;
+        self.tool_calls.push(ToolCall {
+            call_id: call_id.to_string(),
+            item_id: item_id.map(str::to_string),
+            has_arguments: false,
+        });
     }
 
-    fn emit_tool_call_arguments(&mut self, call_id: &str, arguments: &str) {
+    fn emit_tool_call_arguments(&mut self, index: usize, arguments: &str) {
+        self.tool_calls[index].has_arguments = true;
+        let call_id = &self.tool_calls[index].call_id;
         let mut chunk = self.base_chunk();
         chunk["choices"] = json!([{
             "index": 0,
             "delta": {
                 "tool_calls": [{
-                    "index": 0,
+                    "index": index,
                     "id": call_id,
                     "type": "function",
                     "function": {
@@ -728,14 +767,9 @@ impl Stream for ResponsesSseTranslator {
             // Poll inner stream for more bytes
             match self.inner.as_mut().poll_next(cx) {
                 Poll::Ready(Some(Ok(bytes))) => {
-                    self.buffer.push_str(&String::from_utf8_lossy(&bytes));
-
-                    // Extract complete SSE events (delimited by double newline)
-                    while let Some(pos) = self.buffer.find("\n\n") {
-                        let event = self.buffer[..pos].to_string();
-                        self.buffer = self.buffer[pos + 2..].to_string();
-
-                        self.translate_event(&event);
+                    self.buffer.push(&bytes);
+                    while let Some(frame) = self.buffer.next_frame() {
+                        self.translate_event(&frame);
                     }
                     // Loop back to check pending
                 }
@@ -744,12 +778,11 @@ impl Stream for ResponsesSseTranslator {
                 }
                 Poll::Ready(None) => {
                     // If there's remaining data in the buffer, try to process it
-                    if !self.buffer.trim().is_empty() {
-                        let event = std::mem::take(&mut self.buffer);
-                        self.translate_event(&event);
-                        if let Some(chunk) = self.pending.pop_front() {
-                            return Poll::Ready(Some(Ok(Bytes::from(chunk))));
-                        }
+                    if let Some(frame) = self.buffer.take_rest() {
+                        self.translate_event(&frame);
+                        self.closed = true;
+                        self.inner = Box::pin(futures::stream::empty());
+                        continue;
                     }
                     // Warn if the stream completed without producing any content.
                     // This helps diagnose the "silent response" bug where the

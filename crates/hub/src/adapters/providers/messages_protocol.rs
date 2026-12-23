@@ -6,6 +6,7 @@
 //! functions below, differing only in `name()` and `base_url`.
 
 use crate::adapters::usage::anthropic_sse::AnthropicSseParser;
+use crate::adapters::usage::openai_sse::{OpenAiSseParser, OpenAiSseState};
 use crate::application::errors::ProxyError;
 use crate::application::ports::{BoxedByteStream, UpstreamResponse, UsageParser};
 use crate::domain::UsageRecord;
@@ -52,6 +53,9 @@ pub(super) const HOP_BY_HOP: &[&str] = &[
     // onto a rewritten body makes clients fail to decode the response.
     "accept-encoding",
     "content-encoding",
+    // Cookies belong to the hub (its session) or to the upstream, never both.
+    "cookie",
+    "set-cookie",
 ];
 
 /// Headers the proxy injects — always stripped from the incoming request so
@@ -145,7 +149,8 @@ impl UsageParser for SseUsageParser {
     fn feed(&mut self, chunk: &[u8]) {
         self.0.feed(chunk);
     }
-    fn finish(self: Box<Self>) -> UsageRecord {
+    fn finish(mut self: Box<Self>) -> UsageRecord {
+        self.0.end();
         UsageRecord::from(self.0.state)
     }
 }
@@ -154,33 +159,27 @@ pub(super) fn parse_openai_usage_json(body: &[u8]) -> Result<UsageRecord, String
     let value: serde_json::Value =
         serde_json::from_slice(body).map_err(|e| format!("invalid json: {e}"))?;
     let usage = value.get("usage").ok_or("missing 'usage' field")?;
-    let get = |k: &str| usage.get(k).and_then(|v| v.as_u64());
-    let cached = usage
-        .get("prompt_tokens_details")
-        .and_then(|d| d.get("cached_tokens"))
-        .and_then(|v| v.as_u64());
-    Ok(UsageRecord {
-        input_tokens: get("prompt_tokens"),
-        output_tokens: get("completion_tokens"),
-        cache_creation_tokens: None,
-        cache_creation_1h_tokens: None,
-        cache_read_tokens: cached,
-    })
+    let get = |p: &str| usage.pointer(p).and_then(|v| v.as_u64());
+    Ok(UsageRecord::from(OpenAiSseState {
+        prompt_tokens: get("/prompt_tokens"),
+        completion_tokens: get("/completion_tokens"),
+        cached_tokens: get("/prompt_tokens_details/cached_tokens"),
+        cache_write_tokens: get("/prompt_tokens_details/cache_write_tokens"),
+    }))
 }
 
 pub(super) fn openai_usage_parser() -> Box<dyn UsageParser> {
-    Box::new(OpenAiUsageParser(
-        crate::adapters::usage::openai_sse::OpenAiSseParser::new(),
-    ))
+    Box::new(OpenAiUsageParser(OpenAiSseParser::new()))
 }
 
-struct OpenAiUsageParser(crate::adapters::usage::openai_sse::OpenAiSseParser);
+struct OpenAiUsageParser(OpenAiSseParser);
 
 impl UsageParser for OpenAiUsageParser {
     fn feed(&mut self, chunk: &[u8]) {
         self.0.feed(chunk);
     }
-    fn finish(self: Box<Self>) -> UsageRecord {
+    fn finish(mut self: Box<Self>) -> UsageRecord {
+        self.0.end();
         UsageRecord::from(self.0.state)
     }
 }
@@ -479,7 +478,7 @@ mod tests {
             }
         }"#;
         let u = parse_openai_usage_json(body).unwrap();
-        assert_eq!(u.input_tokens, Some(6));
+        assert_eq!(u.input_tokens, Some(4));
         assert_eq!(u.output_tokens, Some(10));
         assert_eq!(u.cache_read_tokens, Some(2));
         assert_eq!(u.cache_creation_tokens, None);
@@ -508,7 +507,7 @@ mod tests {
         p.feed(b"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"completion_tokens\":8,\"prompt_tokens_details\":{\"cached_tokens\":1}}}\n");
         p.feed(b"data: [DONE]\n");
         let rec = p.finish();
-        assert_eq!(rec.input_tokens, Some(4));
+        assert_eq!(rec.input_tokens, Some(3));
         assert_eq!(rec.output_tokens, Some(8));
         assert_eq!(rec.cache_read_tokens, Some(1));
         assert_eq!(rec.cache_creation_tokens, None);
