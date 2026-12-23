@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Show the collector's schedule and its last log lines"
+
+set -euo pipefail
+
+exec "$(cd "$(dirname "$0")/../../../.." && pwd)/scripts/collector-schedule.sh" status

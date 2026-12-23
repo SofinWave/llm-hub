@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Run the installed collector every 15 minutes (launchd or systemd)"
+
+set -euo pipefail
+
+exec "$(cd "$(dirname "$0")/../../../.." && pwd)/scripts/collector-schedule.sh" install

@@ -78,6 +78,7 @@ mise run prod:docker:restart  # restart the prod proxy container
 mise run prod:apps:install            # install hub-tui + collector, then start the prod stack
 mise run prod:apps:install-hub-tui  # install hub-tui into ~/.cargo/bin
 mise run prod:apps:install-collector   # install collector into ~/.cargo/bin
+mise run prod:collector:schedule       # run it every 15 min (launchd/systemd); also :status, :unschedule
 mise run prod:apps:uninstall          # uninstall all llm-hub binaries
 mise run prod:deploy                  # install TUI binaries, then start the prod stack
 
@@ -103,8 +104,9 @@ keeps running untouched until the VPS stack replaces it.
 the real service on a VPS from GHCR images built by `.github/workflows/release.yml`: Caddy
 (`.docker/caddy/Caddyfile.vps`, HTTPS for `LLM_HUB_DOMAIN`) is the only published service; the
 hub (service `proxy`) is non-root with a read-only root FS; Postgres and `backup` sit on an
-internal network. Guide and cutover: `docs/deploy-vps.md`. `.github/workflows/ci.yml` runs the
-gates. Caddy routes are shared by both sites in `.docker/caddy/routes.caddy` + `snippets.caddy`.
+internal network. Guide and cutover: `docs/deploy-vps.md`. A `v*` tag also attaches collector binaries
+(macOS, static Linux) to a GitHub release, packed with `scripts/collector-schedule.sh`.
+`.github/workflows/ci.yml` runs the gates. Caddy routes are shared by both sites in `.docker/caddy/routes.caddy` + `snippets.caddy`.
 
 **Stack layout:**
 - `docker-compose.yml` — base (prod): `proxy` + `postgres` + `caddy`, project `cli-router`, no host ports; the hub waits for a healthy Postgres.

@@ -4,6 +4,10 @@
 
 set -euo pipefail
 
+ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
+# A schedule left behind would fail every 15 minutes.
+"$ROOT/scripts/collector-schedule.sh" uninstall
+
 CARGO="${CARGO:-cargo}"
 "$CARGO" uninstall collector || true
 "$CARGO" uninstall analysis || true

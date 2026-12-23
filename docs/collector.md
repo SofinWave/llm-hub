@@ -30,8 +30,20 @@ send all history again, which is safe but slower.
 
 1. In the web UI, **Keys → New key**, with only the `usage.ingest` permission. Copy the key
    (shown once). Use a separate key per machine if you want to revoke one machine alone.
-2. Install the binary (`mise run prod:apps:install-collector`, or
-   `cargo install --path crates/collector`).
+2. Install the binary. No Rust needed; each release has one archive per platform
+   (`macos-arm64`, `macos-x64`, `linux-x64`, `linux-arm64`):
+
+   ```bash
+   platform=macos-arm64
+   mkdir -p ~/.local/bin
+   curl -fsSL "https://github.com/SofinWave/llm-hub/releases/latest/download/llm-hub-collector-$platform.tar.gz" \
+     | tar -xz -C ~/.local/bin --strip-components 1
+   ```
+
+   This puts `llm-hub-collector` and `collector-schedule.sh` in `~/.local/bin`; add that
+   directory to your `PATH` if it is missing. The release's `SHA256SUMS` lists the checksums.
+   To upgrade, run the same command again. From a checkout of this repo, use
+   `mise run prod:apps:install-collector` instead.
 3. Run `llm-hub-collector` once in a terminal. With no config it asks for the hub URL, the
    key and a machine name, writes `~/.config/llm-hub/collector.toml` (mode 0600), and syncs:
 
@@ -58,63 +70,25 @@ source failed, so a scheduler can report it.
 
 ## Schedule it
 
-### macOS (launchd), every 15 minutes
-
-`~/Library/LaunchAgents/dev.llm-hub.collector.plist`:
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>dev.llm-hub.collector</string>
-  <key>ProgramArguments</key>
-  <array><string>/Users/YOU/.cargo/bin/llm-hub-collector</string></array>
-  <key>StartInterval</key><integer>900</integer>
-  <key>RunAtLoad</key><true/>
-  <key>StandardOutPath</key><string>/tmp/llm-hub-collector.log</string>
-  <key>StandardErrorPath</key><string>/tmp/llm-hub-collector.log</string>
-</dict>
-</plist>
-```
+After the first run in a terminal (the scheduler has none to ask for the config):
 
 ```bash
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.llm-hub.collector.plist
+collector-schedule.sh install      # every 15 minutes, and once right away
+collector-schedule.sh status       # last result and log lines
+collector-schedule.sh uninstall    # keeps the binary, config and watermarks
 ```
 
-### Linux (systemd user timer), every 15 minutes
+From a checkout: `mise run prod:collector:schedule`, `prod:collector:status` and
+`prod:collector:unschedule`.
 
-`~/.config/systemd/user/llm-hub-collector.service`:
+| | job | log |
+|---|---|---|
+| macOS | `~/Library/LaunchAgents/dev.llm-hub.collector.plist` (launchd) | `~/.local/state/llm-hub/collector.log` |
+| Linux | `llm-hub-collector.timer` (systemd user timer) | `journalctl --user -u llm-hub-collector` |
 
-```ini
-[Unit]
-Description=Send local LLM usage to llm-hub
-
-[Service]
-Type=oneshot
-ExecStart=%h/.cargo/bin/llm-hub-collector
-```
-
-`~/.config/systemd/user/llm-hub-collector.timer`:
-
-```ini
-[Unit]
-Description=Run llm-hub-collector every 15 minutes
-
-[Timer]
-OnBootSec=2min
-OnUnitActiveSec=15min
-
-[Install]
-WantedBy=timers.target
-```
-
-```bash
-systemctl --user daemon-reload
-systemctl --user enable --now llm-hub-collector.timer
-```
-
-Run the binary once by hand first: the scheduler has no terminal to ask for the config.
+Run `install` again after moving the binary. On Linux, `loginctl enable-linger` keeps the timer
+running while you are logged out. Claude Code deletes old transcripts (after 30 days by
+default), so usage that was never collected by then is lost.
 
 ## Troubleshooting
 

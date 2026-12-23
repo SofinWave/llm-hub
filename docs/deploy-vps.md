@@ -10,8 +10,8 @@ The VPS runs four containers from `deploy/compose.yml`:
 | `backup`   | a `pg_dump` per day into the `backups` volume, kept 14 days         | —              |
 
 Images come prebuilt from GHCR (`ghcr.io/sofinwave/llm-hub`, `ghcr.io/sofinwave/llm-hub-web`,
-amd64 and arm64), built by `.github/workflows/release.yml` on a `v*` tag. The VPS never
-compiles anything.
+amd64 and arm64), built by `.github/workflows/release.yml` on a `v*` tag, which also publishes
+the collector binaries as a GitHub release. The VPS never compiles anything.
 
 ## 1. Before you start
 

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Stop running the collector on a schedule"
+
+set -euo pipefail
+
+exec "$(cd "$(dirname "$0")/../../../.." && pwd)/scripts/collector-schedule.sh" uninstall
