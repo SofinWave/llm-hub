@@ -8,11 +8,17 @@
 redir /admin /admin/ 308
 redir /vi /vi/ 308
 
+# Release files, in the R2 bucket (infra/live/prod/downloads). A redirect, so
+# the files do not pass through this server.
+@download path_regexp download ^/download/(.+)$
+redir @download https://dl.kingnnt.org/{re.download.1} 302
+
 # The homepage (apps/site): English at /, Vietnamese at /vi/.
-@site path / /vi/ /site/*
+@site path / /vi/ /install.sh /site/*
 handle @site {
     root * /srv/site
     header Cache-Control "no-cache"
+    header /install.sh Content-Type "text/plain; charset=utf-8"
     file_server
 }
 

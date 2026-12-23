@@ -228,7 +228,8 @@ cd ../downloads && terragrunt plan       # then: terragrunt apply
 ```
 
 The release workflow uploads every `v*` release to `<tag>/` in the bucket, and stable releases
-to `latest/` too, which is where the homepage's links point. It needs, once:
+to `latest/` too. Users only see `llm-hub.kingnnt.org`: the homepage and `install.sh` link to
+`/download/...` there, which Caddy redirects to the bucket. It needs, once:
 
 1. An R2 API token with **Object Read & Write** on this bucket only (Cloudflare → R2 → Manage API
    tokens).
