@@ -1,35 +1,20 @@
-import { Monitor, Moon, Sun } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { errorText, hasStatus } from "@/api/errors";
 import { useChangePassword, useMe } from "@/auth/session";
+import { LanguageCard, ThemeCard } from "@/components/AppearanceCards";
 import { notifySaved } from "@/components/notify";
 import { PageHeader } from "@/components/PageHeader";
 import { SectionCard } from "@/components/SectionCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { type Language, language, switchLanguage, t } from "@/i18n";
-import { setTheme, type Theme, useTheme } from "@/lib/theme";
+import { t } from "@/i18n";
 import { Field } from "./accounts/fields";
 
 const MIN_PASSWORD_LENGTH = 8;
 
-const THEME_OPTIONS: Choice<Theme>[] = [
-  { value: "system", label: t("System"), icon: <Monitor aria-hidden /> },
-  { value: "light", label: t("Light"), icon: <Sun aria-hidden /> },
-  { value: "dark", label: t("Dark"), icon: <Moon aria-hidden /> },
-];
-
-/** Each language is named in itself so its readers recognise it. */
-const LANGUAGE_OPTIONS: Choice<Language>[] = [
-  { value: "en", label: "English", lang: "en" },
-  { value: "vi", label: "Tiếng Việt", lang: "vi" },
-];
-
 /** What each user sets for themselves; needs no permission. */
 export function SettingsScreen() {
-  const theme = useTheme();
   return (
     <>
       <PageHeader
@@ -37,68 +22,9 @@ export function SettingsScreen() {
         description={t("Your account, and how the app looks in this browser.")}
       />
       <AccountCard />
-      <SectionCard
-        title={t("Theme")}
-        description={t("System follows your device's light or dark setting.")}
-      >
-        <Choices
-          label={t("Theme")}
-          options={THEME_OPTIONS}
-          value={theme}
-          onChange={setTheme}
-        />
-      </SectionCard>
-      <SectionCard
-        title={t("Language")}
-        description={t("Changing the language reloads the page.")}
-      >
-        <Choices
-          label={t("Language")}
-          options={LANGUAGE_OPTIONS}
-          value={language}
-          onChange={switchLanguage}
-        />
-      </SectionCard>
+      <ThemeCard />
+      <LanguageCard />
     </>
-  );
-}
-
-type Choice<T extends string> = {
-  value: T;
-  label: string;
-  icon?: ReactNode;
-  lang?: string;
-};
-
-function Choices<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: Choice<T>[];
-  value: T;
-  onChange: (value: T) => void;
-}) {
-  return (
-    <ToggleGroup
-      type="single"
-      variant="outline"
-      aria-label={label}
-      value={value}
-      onValueChange={(next) => {
-        // Empty when the chosen option is pressed again.
-        if (next) onChange(next as T);
-      }}
-    >
-      {options.map((o) => (
-        <ToggleGroupItem key={o.value} value={o.value} lang={o.lang}>
-          {o.icon}
-          {o.label}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
   );
 }
 

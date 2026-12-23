@@ -5,4 +5,10 @@
 set -euo pipefail
 
 CARGO="${CARGO:-cargo}"
+BUN="${BUN:-bun}"
+
+# The page `llm-hub-collector ui` serves; the build embeds it.
+"$BUN" install --cwd apps/web --frozen-lockfile
+"$BUN" run --cwd apps/web build:collector
+export LLM_HUB_REQUIRE_UI=1
 "$CARGO" install --locked --force --path crates/collector

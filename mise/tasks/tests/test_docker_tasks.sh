@@ -267,15 +267,22 @@ cat > "$BIN/cargo-stub" <<'SHIM'
 case "$1" in uninstall) echo "error: package \`$2\` is not installed" >&2; exit 101 ;; esac
 exit 0
 SHIM
-chmod +x "$BIN/cargo-stub"
+cat > "$BIN/bun-stub" <<'SHIM'
+#!/usr/bin/env bash
+{ printf 'bun'; printf ' %s' "$@"; printf '\n'; } >> "$SHIM_LOG"
+SHIM
+chmod +x "$BIN/cargo-stub" "$BIN/bun-stub"
 for task in install-hub-tui install-collector uninstall-hub-tui uninstall-collector; do
     reset_env
-    CARGO="$BIN/cargo-stub" bash "$ROOT/mise/tasks/apps/$task" >/dev/null 2>&1
+    CARGO="$BIN/cargo-stub" BUN="$BIN/bun-stub" bash "$ROOT/mise/tasks/apps/$task" >/dev/null 2>&1
     rc=$?
     assert "apps:$task exits 0" "$rc" "0"
     case "$task" in
         install-hub-tui) assert "install-hub-tui installs crates/hub-tui" "$(log_count 'cargo install --locked --force --path crates/hub-tui')" "1" ;;
-        install-collector) assert "install-collector installs crates/collector" "$(log_count 'cargo install --locked --force --path crates/collector')" "1" ;;
+        install-collector)
+            assert "install-collector builds the UI, then installs crates/collector" \
+                "$(grep -E '^(bun run|cargo)' "$SHIM_LOG" | paste -sd'|' -)" \
+                "bun run --cwd apps/web build:collector|cargo install --locked --force --path crates/collector" ;;
         uninstall-hub-tui)
             assert "uninstall-hub-tui removes hub-tui" "$(log_count 'cargo uninstall hub-tui')" "1"
             assert "uninstall-hub-tui removes old proxy-tui" "$(log_count 'cargo uninstall proxy-tui')" "1" ;;

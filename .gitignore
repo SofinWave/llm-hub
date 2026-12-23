@@ -31,3 +31,4 @@ mise.local.toml
 .superpowers
 apps/web/node_modules/
 apps/web/dist/
+apps/web/dist-collector/

@@ -40,7 +40,11 @@ send all history again, which is safe but slower.
    `collector-schedule.sh` in `~/.local/bin`; add that directory to your `PATH` if it is missing.
    Run it again to upgrade. `LLM_HUB_VERSION=v0.1.0` (set for `sh`, after the pipe) picks a
    version. From a checkout of this repo, use `mise run apps:install-collector` instead.
-3. Run `llm-hub-collector` once in a terminal. With no config it asks for the hub URL, the
+3. Run `llm-hub-collector ui`. It opens a page in the browser to enter the hub URL, the key and
+   a machine name, sync, and turn the schedule on. The page is served on `127.0.0.1` only, until
+   you press Ctrl+C; its link holds a token for that run.
+
+   Or, without a browser, run `llm-hub-collector` once in a terminal. With no config it asks for the hub URL, the
    key and a machine name, writes `~/.config/llm-hub/collector.toml` (mode 0600), and syncs:
 
    ```text
@@ -64,7 +68,12 @@ machine_name = "laptop"
 `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move the config and state files. The run exits 1 when a
 source failed, so a scheduler can report it.
 
+Moving to another hub in the page also clears the watermarks, so the new hub gets all history. If
+you edit `server_url` by hand, delete `~/.local/state/llm-hub/collector-state.json` yourself.
+
 ## Schedule it
+
+Turn on **Automatic sync** in `llm-hub-collector ui`, or use the script.
 
 After the first run in a terminal (the scheduler has none to ask for the config):
 

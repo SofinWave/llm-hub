@@ -11,12 +11,16 @@ A Rust workspace named **`llm-hub`** with **3 binary apps** and **2 library crat
   Codex CLI's rollout files (`~/.codex/sessions/`), and sends one row per assistant message since a
   per-source watermark to the hub's `POST /v1/usage/ingest` (virtual key with `usage.ingest`).
   Config `~/.config/llm-hub/collector.toml` (asked for on the first run in a terminal), watermarks in
-  `~/.local/state/llm-hub/collector-state.json`. No TUI, no flags. Guide: `docs/collector.md`.
+  `~/.local/state/llm-hub/collector-state.json`. `llm-hub-collector ui`
+  serves a settings/status page on 127.0.0.1 (`src/ui.rs`; per-run token on every API call). The page is a second
+  Vite entry in `apps/web` (`src/collector/`, `bun run build:collector` → `dist-collector/`), embedded by
+  `build.rs`; without that build the binary carries a placeholder (`LLM_HUB_REQUIRE_UI=1` makes it an error).
+  No TUI, no flags. Guide: `docs/collector.md`.
 - **`hub`** (binary `llm-hub`) — localhost HTTP proxy in front of LLM providers (Anthropic, Z.ai, DeepSeek, OpenAI, Codex, MiniMax, Kimi, OpenCode Go, Meta Muse Code, plus the OpenAI-compatible providers listed in `crates/hub/src/provider_catalog.json` and `custom`). Config is two lists: `credentials[]` (one account/key each) and `models[]` (a model name — exact, virtual like `smart`, or a glob like `minimax-*` — served by ordered `(credential, upstream model)` targets with per-target thinking level and wire format). Resolution: exact model name → `credential/model` namespace override → wildcard (list order); failover or round-robin per model with 429 cooldown; retries + request timeout, affinity-based session stickiness, admin API for live config editing, OAuth flows for Anthropic (PKCE) and OpenAI with automatic token refresh, cross-format translation (Anthropic↔OpenAI), token counting endpoint with local estimation fallback, Swagger/OpenAPI docs via utoipa, and hot reload. Accepts Anthropic (`POST /v1/messages`), OpenAI (`POST /v1/chat/completions`) and OpenAI Responses (`POST /v1/responses`, translated to chat) formats, lists models at `GET /v1/models`, exposes Prometheus metrics at `GET /metrics`, captures token usage from streaming and non-streaming responses, and writes one row per request to Postgres. **Config is stored in Postgres** (single source of truth via `PgConfigRepository`; credential secrets encrypted with AES-256-GCM under `LLM_HUB_MASTER_KEY`), edited only through the admin API / TUI / web UI. Startup needs `DATABASE_URL` and `LLM_HUB_MASTER_KEY` (base64 of 32 bytes), plus `LLM_HUB_ADMIN_USERNAME`/`LLM_HUB_ADMIN_PASSWORD` while the database has no users (creates the first admin). **Auth:** `/v1/*` needs a virtual key (`sk-hub-…`, `x-api-key` or Bearer) whose `llm.invoke:<glob>` permissions cover the model (403 otherwise); `/api/admin/*`, `/metrics` and `/auth/*` need a session (`POST /auth/login` → `llm_hub_session` cookie or Bearer; `PUT /auth/password` changes the caller's own password) with per-route permissions (Spatie-style roles/permissions in Postgres; `admin` role holds all); `GET /healthz` is open; `llm-hub import-sqlite --proxy-db <p> [--pricing-db <p>]` moves a cli-router `proxy.db` (schema 18) into an empty database. The web UI is served by Caddy (see `docs/superpowers/specs/2026-12-12-proxy-docker-design.md`).
 - **`hub-tui`** — Ratatui admin client for the proxy daemon. Connects to the proxy's admin API to view status, edit config (Credentials tab; Models tab is read-only — edit models in the web UI), manage credentials, test connectivity, and initiate OAuth flows (Anthropic and OpenAI) and the Muse Code device login.
 - **`apps/site`** — the homepage: static HTML, no build. English `index.html`, Vietnamese `vi/index.html` (same commands in both; a test checks), served at `/` from the web image.
 - **`infra/`** — Terragrunt/OpenTofu for Cloudflare: DNS and the R2 bucket behind the homepage's download links (`mise run infra:check` validates). Guide: `docs/deploy-vps.md`.
-- **`apps/web`** — Vite + React + TypeScript SPA (bun, TanStack Query/Router, shadcn/ui + Tailwind) for the proxy admin API. Not a Cargo crate: built to `apps/web/dist` and served by Caddy. UI text goes through `t("English text")` from `@/i18n` (English is the key); add its Vietnamese to `apps/web/src/i18n/vi.json` or `tsc` fails.
+- **`apps/web`** — Vite + React + TypeScript SPA (bun, TanStack Query/Router, shadcn/ui + Tailwind) for the proxy admin API. Not a Cargo crate: built to `apps/web/dist` and served by Caddy. UI text goes through `t("English text")` from `@/i18n` (English is the key); add its Vietnamese to `apps/web/src/i18n/vi.json` or `tsc` fails. `components/ui` holds the stock shadcn components, unedited; to change one, wrap it in a new component in `components/common`.
 
 Shared libraries:
 - **`shared`** — domain types, ports, and pricing adapters used by both apps.
@@ -147,6 +151,9 @@ crates/
 │       ├── adapters/       OpenCodeUsageSource (SQLite v1/v2), ClaudeCodeUsageSource,
 │       │                   CodexUsageSource, HttpIngestClient (ureq), FileWatermarks
 │       ├── config.rs       collector.toml load/save (0600)
+│       ├── runner.rs       one sync, shared by the command and the UI
+│       ├── schedule.rs     runs scripts/collector-schedule.sh (embedded)
+│       ├── ui.rs           axum server for `llm-hub-collector ui`
 │       ├── lib.rs          library root
 │       └── main.rs         composition root (first-run prompt, per-source report)
 │

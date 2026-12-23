@@ -164,8 +164,14 @@ jobs:
       - name: Install musl tools
         if: contains(matrix.target, 'musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - uses: oven-sh/setup-bun@v2
+      - name: Build the collector's UI
+        working-directory: apps/web
+        run: bun install --frozen-lockfile && bun run build:collector
       - run: rustup target add ${{ matrix.target }}
       - run: cargo build --release --locked -p collector --target ${{ matrix.target }}
+        env:
+          LLM_HUB_REQUIRE_UI: "1"
       - name: Pack
         run: scripts/pack-collector.sh ${{ matrix.target }} ${{ matrix.name }} dist
       - uses: actions/upload-artifact@v4
