@@ -12,12 +12,14 @@ handle /ui/* {
     import ui_{$UI_MODE}
 }
 
-# Login rate limiting keys on the client address. Caddy sets
-# X-Forwarded-For to the address it saw (a client-sent value is
-# replaced, not trusted), so keep it on these routes; /auth never
-# forwards headers to an LLM upstream.
+# Login rate limiting keys on the client address, so send exactly that:
+# {client_ip} is the peer, or behind a trusted proxy (Caddyfile.vps) the
+# client that proxy saw. A client-sent X-Forwarded-For is never believed.
+# /auth never forwards headers to an LLM upstream.
 handle /auth/* {
-    reverse_proxy proxy:8787
+    reverse_proxy proxy:8787 {
+        header_up X-Forwarded-For {client_ip}
+    }
 }
 
 handle {

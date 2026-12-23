@@ -1,0 +1,9 @@
+# llm-hub's site on the server's shared edge proxy. edge-install.sh fills in
+# the hostname and copies this to /app/edge/sites/llm-hub.caddy. The edge
+# terminates TLS and forwards to this stack's Caddy, llm-hub-gateway.
+__HOST__ {
+	reverse_proxy llm-hub-gateway:80 {
+		# LLM responses stream as SSE; buffering would hold them back.
+		flush_interval -1
+	}
+}

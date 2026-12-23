@@ -1,14 +1,19 @@
-# VPS: HTTPS for LLM_HUB_DOMAIN with automatic Let's Encrypt certificates.
-# The domain's DNS record must point straight at the VPS (no CDN proxy:
-# a proxy's origin timeout cuts long streams).
+# VPS: plain HTTP behind the server's shared edge proxy, which owns 80/443,
+# terminates TLS and routes by hostname (deploy/edge-site.caddy).
 {
-    email {$LLM_HUB_ACME_EMAIL}
+    auto_https off
     admin off
+    servers {
+        # The edge connects from a private Docker network and names the real
+        # client in X-Forwarded-For; believe it, so {client_ip} is the client.
+        trusted_proxies static private_ranges
+        trusted_proxies_strict
+    }
 }
 
 import snippets.caddy
 
-{$LLM_HUB_DOMAIN} {
+:80 {
     header {
         Strict-Transport-Security "max-age=31536000; includeSubDomains"
         X-Content-Type-Options nosniff
