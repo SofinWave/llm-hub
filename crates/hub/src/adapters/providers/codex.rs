@@ -6,7 +6,7 @@
 
 use super::messages_protocol::{self, AuthHeader, HOP_BY_HOP};
 use crate::adapters::translation::openai_to_responses::{
-    ResponsesDialect, ResponsesSseTranslator, translate_request,
+    ResponsesDialect, ResponsesSseTranslator, failed_response, translate_request,
 };
 use crate::application::errors::ProxyError;
 use crate::application::ports::{
@@ -248,8 +248,14 @@ impl Provider for CodexProvider {
 
             let mut stream = translated;
             while let Some(chunk) = stream.next().await {
-                let bytes = chunk
-                    .map_err(|e| ProxyError::BadRequest(format!("codex stream error: {e}")))?;
+                let bytes = match chunk {
+                    Ok(bytes) => bytes,
+                    Err(e) => {
+                        let message = format!("codex stream failed: {e}");
+                        let error = json!({"error": {"type": "api_error", "message": message}});
+                        return Ok(failed_response(self.name(), headers_out, &error));
+                    }
+                };
                 let text = String::from_utf8_lossy(&bytes);
                 // Parse SSE data lines
                 for line in text.lines() {
@@ -260,6 +266,9 @@ impl Provider for CodexProvider {
                         continue;
                     }
                     if let Ok(val) = serde_json::from_str::<Value>(data) {
+                        if val.get("error").is_some() {
+                            return Ok(failed_response(self.name(), headers_out, &val));
+                        }
                         let choice = val.get("choices").and_then(|c| c.get(0));
                         // Accumulate content deltas
                         if let Some(content) = choice
@@ -358,6 +367,10 @@ impl Provider for CodexProvider {
                 result["usage"] = u;
             }
             let body = serde_json::to_vec(&result).unwrap_or_default().into();
+            headers_out.insert(
+                axum::http::header::CONTENT_TYPE,
+                axum::http::HeaderValue::from_static("application/json"),
+            );
             Ok(UpstreamResponse::Buffered {
                 status,
                 headers: headers_out,

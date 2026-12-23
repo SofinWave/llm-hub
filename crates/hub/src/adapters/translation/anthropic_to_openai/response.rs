@@ -98,12 +98,17 @@ fn translate_value(v: &Value) -> Result<Value, ProxyError> {
 
     // 3. Usage mapping
     let usage_in = v.get("usage").unwrap_or(&Value::Null);
+    let count = |path: &str| usage_in.pointer(path).and_then(Value::as_u64);
+    let cached = count("/prompt_tokens_details/cached_tokens");
     let mut usage_out = json!({
-        "input_tokens": usage_in.get("prompt_tokens").cloned().unwrap_or(json!(0)),
-        "output_tokens": usage_in.get("completion_tokens").cloned().unwrap_or(json!(0)),
+        // OpenAI counts cached tokens inside `prompt_tokens`, Anthropic beside it.
+        "input_tokens": count("/prompt_tokens")
+            .unwrap_or(0)
+            .saturating_sub(cached.unwrap_or(0)),
+        "output_tokens": count("/completion_tokens").unwrap_or(0),
     });
-    if let Some(cached) = usage_in.pointer("/prompt_tokens_details/cached_tokens") {
-        usage_out["cache_read_input_tokens"] = cached.clone();
+    if let Some(cached) = cached {
+        usage_out["cache_read_input_tokens"] = json!(cached);
     }
 
     // 4. id: prefix with msg_ if not already present
@@ -297,7 +302,7 @@ mod tests {
             }),
         );
         let out = run(&body);
-        assert_eq!(out["usage"]["input_tokens"], 100);
+        assert_eq!(out["usage"]["input_tokens"], 60);
         assert_eq!(out["usage"]["output_tokens"], 50);
         assert_eq!(out["usage"]["cache_read_input_tokens"], 40);
     }

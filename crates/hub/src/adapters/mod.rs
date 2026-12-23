@@ -8,6 +8,7 @@ pub mod oauth;
 pub mod pricing;
 pub mod providers;
 pub mod quota;
+pub mod sse;
 pub mod storage;
 pub mod translation;
 pub mod usage;

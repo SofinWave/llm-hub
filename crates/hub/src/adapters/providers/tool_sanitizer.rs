@@ -3,9 +3,9 @@
 //! when no real tool_use remains. Fails open — any parse error returns input
 //! unchanged. Currently used only by the Kimi provider on the Anthropic path.
 
+use crate::adapters::sse::{map_frames, parse_frame};
 use crate::application::ports::BoxedByteStream;
 use bytes::Bytes;
-use futures::StreamExt;
 use serde_json::{Value, json};
 
 /// True iff `block` is a `tool_use` whose `input.command` is a string that,
@@ -97,6 +97,25 @@ impl AnthropicNoopFilter {
         }
     }
 
+    fn flush_message_delta(&mut self) -> Vec<String> {
+        let Some(mut md) = self.pending_message_delta.take() else {
+            return Vec::new();
+        };
+        if !self.emitted_real_tool
+            && md.pointer("/delta/stop_reason").and_then(|s| s.as_str()) == Some("tool_use")
+        {
+            md["delta"]["stop_reason"] = json!("end_turn");
+        }
+        vec![sse("message_delta", &md)]
+    }
+
+    /// The upstream ended, maybe without `message_stop`: release what is held.
+    pub fn finish(&mut self) -> Vec<String> {
+        let mut out = self.flush_pending_tool();
+        out.extend(self.flush_message_delta());
+        out
+    }
+
     pub fn feed(&mut self, event: &str, data: &Value) -> Vec<String> {
         if self.closed {
             return Vec::new();
@@ -159,16 +178,7 @@ impl AnthropicNoopFilter {
                 Vec::new()
             }
             "message_stop" => {
-                let mut out = Vec::new();
-                if let Some(mut md) = self.pending_message_delta.take() {
-                    if !self.emitted_real_tool
-                        && md.pointer("/delta/stop_reason").and_then(|s| s.as_str())
-                            == Some("tool_use")
-                    {
-                        md["delta"]["stop_reason"] = json!("end_turn");
-                    }
-                    out.push(sse("message_delta", &md));
-                }
+                let mut out = self.flush_message_delta();
                 out.push(sse(event, data));
                 self.closed = true;
                 out
@@ -183,50 +193,23 @@ impl AnthropicNoopFilter {
 /// frame through `AnthropicNoopFilter`, and re-emits the filtered frames.
 pub fn sanitize_stream(upstream: BoxedByteStream) -> BoxedByteStream {
     let mut filter = AnthropicNoopFilter::new();
-    let mut buf = String::new();
-
-    let filtered = upstream.flat_map(move |chunk_result| {
-        let mut emit: Vec<Result<Bytes, Box<dyn std::error::Error + Send + Sync>>> = Vec::new();
-        match chunk_result {
-            Err(e) => emit.push(Err(e)),
-            Ok(chunk_bytes) => {
-                buf.push_str(&String::from_utf8_lossy(&chunk_bytes));
-                while let Some(idx) = buf.find("\n\n") {
-                    let frame = buf[..idx].to_string();
-                    buf.drain(..idx + 2);
-                    if frame.trim().is_empty() {
-                        continue;
-                    }
-                    let mut event = String::new();
-                    let mut data_str = String::new();
-                    for line in frame.lines() {
-                        if let Some(n) = line.strip_prefix("event: ") {
-                            event = n.to_string();
-                        } else if let Some(d) = line.strip_prefix("data: ") {
-                            data_str = d.to_string();
-                        }
-                    }
-                    match serde_json::from_str::<Value>(&data_str) {
-                        Ok(data) => {
-                            for out_frame in filter.feed(&event, &data) {
-                                emit.push(Ok(Bytes::from(out_frame)));
-                            }
-                        }
-                        // Fail open: forward the frame verbatim if data isn't JSON.
-                        Err(_) => emit.push(Ok(Bytes::from(format!("{frame}\n\n")))),
-                    }
-                }
-            }
+    map_frames(upstream, move |frame| {
+        let Some(frame) = frame else {
+            return filter.finish();
+        };
+        let (event, data) = parse_frame(frame);
+        match serde_json::from_str::<Value>(&data) {
+            Ok(data) => filter.feed(event, &data),
+            // Fail open: forward the frame verbatim if data isn't JSON.
+            Err(_) => vec![format!("{frame}\n\n")],
         }
-        futures::stream::iter(emit)
-    });
-
-    Box::pin(filtered)
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures::StreamExt;
 
     fn tool_use(cmd: Value) -> Value {
         json!({"type": "tool_use", "id": "t1", "name": "bash", "input": {"command": cmd}})
@@ -484,5 +467,67 @@ mod tests {
             out.iter().find(|(n, _)| n == "message_delta").unwrap().1["delta"]["stop_reason"],
             "end_turn"
         );
+    }
+
+    fn sse(data: Value) -> String {
+        let event = data["type"].as_str().unwrap().to_string();
+        format!("event: {event}\ndata: {data}\n\n")
+    }
+
+    fn bash_call(index: u32, command: &str) -> String {
+        let input = json!({"command": command}).to_string();
+        [
+            json!({"type": "content_block_start", "index": index, "content_block":
+                {"type": "tool_use", "id": format!("t{index}"), "name": "bash", "input": {}}}),
+            json!({"type": "content_block_delta", "index": index, "delta":
+                {"type": "input_json_delta", "partial_json": input}}),
+            json!({"type": "content_block_stop", "index": index}),
+        ]
+        .into_iter()
+        .map(sse)
+        .collect()
+    }
+
+    async fn sanitized(stream: String) -> String {
+        // Cut mid-frame; the text is ASCII, so no character is split.
+        let chunks: Vec<Result<Bytes, Box<dyn std::error::Error + Send + Sync>>> = stream
+            .as_bytes()
+            .chunks(11)
+            .map(|c| Ok(Bytes::copy_from_slice(c)))
+            .collect();
+        sanitize_stream(Box::pin(futures::stream::iter(chunks)))
+            .map(|r| String::from_utf8(r.unwrap().to_vec()).unwrap())
+            .collect()
+            .await
+    }
+
+    fn stop(reason: &str) -> String {
+        sse(json!({"type": "message_delta", "delta": {"stop_reason": reason}}))
+            + &sse(json!({"type": "message_stop"}))
+    }
+
+    #[tokio::test]
+    async fn a_streamed_noop_call_disappears_and_a_real_one_stays() {
+        let out = sanitized(bash_call(0, ":") + &stop("tool_use")).await;
+        assert!(!out.contains("tool_use"), "{out}");
+        assert!(out.contains("end_turn"), "{out}");
+
+        let out = sanitized(bash_call(0, "ls") + &stop("tool_use")).await;
+        assert!(out.contains(r#"\"ls\""#), "{out}");
+        assert!(out.contains(r#""stop_reason":"tool_use""#), "{out}");
+    }
+
+    #[tokio::test]
+    async fn frames_that_are_not_json_and_errors_pass_through() {
+        assert_eq!(
+            sanitized("data: [DONE]\n\n".into()).await,
+            "data: [DONE]\n\n"
+        );
+        let broken: Vec<Result<Bytes, Box<dyn std::error::Error + Send + Sync>>> =
+            vec![Err("cut".into())];
+        let out: Vec<_> = sanitize_stream(Box::pin(futures::stream::iter(broken)))
+            .collect()
+            .await;
+        assert_eq!(out[0].as_ref().unwrap_err().to_string(), "cut");
     }
 }

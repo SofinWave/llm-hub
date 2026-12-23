@@ -27,6 +27,8 @@ struct ChunkUsage {
 struct PromptTokensDetails {
     #[serde(default)]
     cached_tokens: Option<u64>,
+    #[serde(default)]
+    cache_write_tokens: Option<u64>,
 }
 
 /// Streaming usage state captured from an OpenAI SSE response.
@@ -35,15 +37,22 @@ pub struct OpenAiSseState {
     pub prompt_tokens: Option<u64>,
     pub completion_tokens: Option<u64>,
     pub cached_tokens: Option<u64>,
+    pub cache_write_tokens: Option<u64>,
 }
 
 impl From<OpenAiSseState> for UsageRecord {
     fn from(s: OpenAiSseState) -> Self {
         UsageRecord {
-            input_tokens: s.prompt_tokens,
+            // `prompt_tokens` includes the cached tokens, which are billed at
+            // their own rate; `UsageRecord` keeps the buckets apart.
+            input_tokens: s.prompt_tokens.map(|total| {
+                total
+                    .saturating_sub(s.cached_tokens.unwrap_or(0))
+                    .saturating_sub(s.cache_write_tokens.unwrap_or(0))
+            }),
             output_tokens: s.completion_tokens,
             cache_read_tokens: s.cached_tokens,
-            cache_creation_tokens: None,
+            cache_creation_tokens: s.cache_write_tokens,
             cache_creation_1h_tokens: None,
         }
     }
@@ -85,6 +94,12 @@ impl OpenAiSseParser {
         }
     }
 
+    /// The upstream ended: read a last line that had no newline after it.
+    pub fn end(&mut self) {
+        let rest = std::mem::take(&mut self.buf);
+        self.consume_line(&rest);
+    }
+
     pub fn state(&self) -> &OpenAiSseState {
         &self.state
     }
@@ -114,10 +129,9 @@ impl OpenAiSseParser {
         if let Some(c) = u.completion_tokens {
             self.state.completion_tokens = Some(c);
         }
-        if let Some(d) = u.prompt_tokens_details
-            && let Some(cached) = d.cached_tokens
-        {
-            self.state.cached_tokens = Some(cached);
+        if let Some(d) = u.prompt_tokens_details {
+            self.state.cached_tokens = d.cached_tokens.or(self.state.cached_tokens);
+            self.state.cache_write_tokens = d.cache_write_tokens.or(self.state.cache_write_tokens);
         }
     }
 }
@@ -217,9 +231,10 @@ mod tests {
             prompt_tokens: Some(10),
             completion_tokens: Some(20),
             cached_tokens: Some(5),
+            cache_write_tokens: None,
         };
         let rec: UsageRecord = state.into();
-        assert_eq!(rec.input_tokens, Some(10));
+        assert_eq!(rec.input_tokens, Some(5));
         assert_eq!(rec.output_tokens, Some(20));
         assert_eq!(rec.cache_read_tokens, Some(5));
         assert_eq!(rec.cache_creation_tokens, None);

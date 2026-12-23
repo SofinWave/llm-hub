@@ -24,5 +24,5 @@ pub use request_log::{RequestLogPort, RequestLogWriter};
 pub use request_log_read::{
     ModelBreakdownRow, QuotaSeedRow, RequestLogReadPort, TranslationCounts,
 };
-pub use upstream::{BoxedByteStream, BoxedError, UpstreamResponse};
+pub use upstream::{BoxedByteStream, BoxedError, StreamEnd, UpstreamResponse};
 pub use usage_parser::UsageParser;

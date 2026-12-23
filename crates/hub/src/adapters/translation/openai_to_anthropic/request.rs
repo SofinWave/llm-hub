@@ -21,6 +21,9 @@ fn translate_value(v: &Value) -> Result<Value, ProxyError> {
     let mut out = json!({});
     let m = out.as_object_mut().unwrap();
 
+    // OpenAI clients may send an unset field as `null`; Anthropic rejects that.
+    let given = |key: &str| v.get(key).filter(|value| !value.is_null());
+
     // model — passthrough
     if let Some(model) = v.get("model") {
         m.insert("model".into(), model.clone());
@@ -28,28 +31,30 @@ fn translate_value(v: &Value) -> Result<Value, ProxyError> {
 
     // max_tokens: required by Anthropic; default to 4096 if absent (OpenAI treats it as optional).
     // Newer OpenAI clients send `max_completion_tokens` instead (`max_tokens` is deprecated).
-    let max_tokens = v
-        .get("max_tokens")
-        .or_else(|| v.get("max_completion_tokens"))
-        .filter(|t| !t.is_null())
+    let max_tokens = given("max_tokens")
+        .or_else(|| given("max_completion_tokens"))
         .cloned()
         .unwrap_or(json!(4096));
     m.insert("max_tokens".into(), max_tokens);
 
     // sampling — passthrough
     for k in ["temperature", "top_p", "stream"] {
-        if let Some(val) = v.get(k) {
+        if let Some(val) = given(k) {
             m.insert(k.into(), val.clone());
         }
     }
 
-    // stop → stop_sequences
-    if let Some(stop) = v.get("stop") {
-        m.insert("stop_sequences".into(), stop.clone());
+    // stop (a string or a list) → stop_sequences (always a list)
+    if let Some(stop) = given("stop") {
+        let stops = match stop {
+            Value::String(_) => json!([stop]),
+            list => list.clone(),
+        };
+        m.insert("stop_sequences".into(), stops);
     }
 
     // user → metadata.user_id
-    if let Some(user) = v.get("user") {
+    if let Some(user) = given("user") {
         m.insert("metadata".into(), json!({"user_id": user}));
     }
 
@@ -60,7 +65,7 @@ fn translate_value(v: &Value) -> Result<Value, ProxyError> {
     }
 
     // tool_choice — reverse mapping
-    if let Some(tc) = v.get("tool_choice") {
+    if let Some(tc) = given("tool_choice") {
         m.insert("tool_choice".into(), translate_tool_choice(tc));
     }
 
@@ -91,11 +96,20 @@ fn translate_value(v: &Value) -> Result<Value, ProxyError> {
 
 fn translate_tool_def(tool: &Value) -> Value {
     let func = tool.get("function").cloned().unwrap_or(json!({}));
-    json!({
+    // Anthropic wants an object schema even for a tool without parameters, and
+    // no `description` rather than a null one.
+    let mut out = json!({
         "name": func.get("name").cloned().unwrap_or(Value::Null),
-        "description": func.get("description").cloned().unwrap_or(Value::Null),
-        "input_schema": func.get("parameters").cloned().unwrap_or(json!({})),
-    })
+        "input_schema": func
+            .get("parameters")
+            .filter(|p| p.as_object().is_some_and(|p| !p.is_empty()))
+            .cloned()
+            .unwrap_or(json!({"type": "object"})),
+    });
+    if let Some(description) = func.get("description").filter(|d| !d.is_null()) {
+        out["description"] = description.clone();
+    }
+    out
 }
 
 /// Anthropic accepts `tool_choice` only as an object (`{"type": "auto"}`,
@@ -211,7 +225,10 @@ fn translate_user_message(msg: &Value) -> Value {
                             .and_then(|v| v.as_str())
                             .unwrap_or("")
                             .to_string();
-                        blocks.push(json!({"type": "text", "text": text}));
+                        // Anthropic rejects empty text blocks.
+                        if !text.is_empty() {
+                            blocks.push(json!({"type": "text", "text": text}));
+                        }
                     }
                     Some("image_url") => match openai_image_to_anthropic(part) {
                         Some(block) => blocks.push(block),
@@ -279,6 +296,8 @@ fn translate_assistant_message(msg: &Value) -> Result<Value, ProxyError> {
             let arguments = func
                 .get("arguments")
                 .and_then(|a| a.as_str())
+                // Many models send "" for a tool called without arguments.
+                .filter(|a| !a.trim().is_empty())
                 .unwrap_or("{}");
             let input: Value = serde_json::from_str(arguments).map_err(|e| {
                 ProxyError::TranslationInvalidRequest {
@@ -547,5 +566,31 @@ mod tests {
         let out: Value = serde_json::from_slice(&translate(body).unwrap()).unwrap();
         assert_eq!(out["metadata"]["user_id"], "u42");
         assert!(out.get("user").is_none());
+    }
+
+    #[test]
+    fn assistant_history_keeps_its_text_parts_and_tool_calls() {
+        let body = br#"{"model":"x","messages":[
+            {"role":"assistant","content":[{"type":"text","text":"let me look"},{"type":"text","text":""}],
+             "tool_calls":[{"id":"t1","type":"function","function":{"name":"ls","arguments":"{\"p\":1}"}}]}
+        ]}"#;
+        let out: Value = serde_json::from_slice(&translate(body).unwrap()).unwrap();
+        assert_eq!(
+            out["messages"][0]["content"],
+            json!([
+                {"type": "text", "text": "let me look"},
+                {"type": "tool_use", "id": "t1", "name": "ls", "input": {"p": 1}}
+            ])
+        );
+    }
+
+    #[test]
+    fn broken_input_is_refused_naming_the_field() {
+        let err = translate(b"{").unwrap_err().to_string();
+        assert!(err.contains("parse failed"), "{err}");
+        let body = br#"{"model":"x","messages":[{"role":"assistant","tool_calls":[
+            {"id":"t1","type":"function","function":{"name":"ls","arguments":"{oops"}}]}]}"#;
+        let err = translate(body).unwrap_err().to_string();
+        assert!(err.contains("tool_call.arguments"), "{err}");
     }
 }

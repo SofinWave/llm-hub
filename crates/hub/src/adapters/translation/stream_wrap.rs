@@ -3,188 +3,54 @@
 //! - `wrap_openai_to_anthropic`: upstream speaks OpenAI SSE → client expects Anthropic SSE.
 //! - `wrap_anthropic_to_openai`: upstream speaks Anthropic SSE → client expects OpenAI chunks.
 
+use crate::adapters::sse::{map_frames, parse_frame};
 use crate::adapters::translation::anthropic_to_openai::stream::OpenAiToAnthropicStream;
 use crate::adapters::translation::openai_to_anthropic::stream::AnthropicToOpenAiStream;
-use crate::application::ports::{BoxedByteStream, BoxedError};
-use bytes::Bytes;
-use futures::StreamExt;
+use crate::application::ports::BoxedByteStream;
+use serde_json::Value;
 
-/// Find the byte offset of the first `\n\n` SSE frame terminator in `buf`.
-fn find_frame_end(buf: &[u8]) -> Option<usize> {
-    buf.windows(2).position(|w| w == b"\n\n")
+fn parse_data(data: &str) -> Option<Value> {
+    serde_json::from_str(data)
+        .inspect_err(|e| {
+            tracing::warn!(target: "translation", error = %e, data, "failed to parse SSE chunk; dropping");
+        })
+        .ok()
 }
 
 /// Wrap an upstream OpenAI SSE stream so the client receives Anthropic SSE events.
-///
-/// The wrapper buffers partial SSE frames (separated by `\n\n`), parses the
-/// `data:` line, feeds each complete JSON chunk to `OpenAiToAnthropicStream`,
-/// and emits the translated Anthropic event strings.
 pub fn wrap_openai_to_anthropic(upstream: BoxedByteStream) -> BoxedByteStream {
     let mut fsm = OpenAiToAnthropicStream::new();
-    // Byte buffer, not String: an upstream chunk boundary can fall inside a
-    // multi-byte UTF-8 character, so we must not lossy-decode partial bytes.
-    let mut buf: Vec<u8> = Vec::new();
-    let mut done = false;
-
-    // Append a synthetic end-of-stream marker so we can flush `fsm.finish()`
-    // even when the upstream closes without a `data: [DONE]` sentinel — MiniMax
-    // terminates with a `finish_reason` chunk and simply closes the connection.
-    let terminated = upstream
-        .map(Some)
-        .chain(futures::stream::once(async { None }));
-
-    let translated = terminated.flat_map(move |maybe_chunk| {
-        let mut emit: Vec<Result<Bytes, BoxedError>> = Vec::new();
-        if done {
-            return futures::stream::iter(emit);
+    map_frames(upstream, move |frame| {
+        // MiniMax sends no `[DONE]`: it closes after the `finish_reason` chunk.
+        let Some(frame) = frame else {
+            return fsm.finish();
+        };
+        match parse_frame(frame).1.as_str() {
+            "" => Vec::new(),
+            "[DONE]" => fsm.finish(),
+            data => parse_data(data).map_or_else(Vec::new, |chunk| fsm.feed_chunk(&chunk)),
         }
-        match maybe_chunk {
-            // Upstream ended: flush any pending terminator events.
-            None => {
-                for s in fsm.finish() {
-                    emit.push(Ok(Bytes::from(s.into_bytes())));
-                }
-                done = true;
-            }
-            Some(Err(e)) => {
-                emit.push(Err(e));
-            }
-            Some(Ok(chunk_bytes)) => {
-                buf.extend_from_slice(&chunk_bytes);
-
-                // Drain complete SSE frames (terminated by "\n\n"). A frame is
-                // whole, so decoding it is UTF-8-safe (a char can't straddle the
-                // `\n\n` delimiter — 0x0A never appears mid-character).
-                while let Some(idx) = find_frame_end(&buf) {
-                    let frame_bytes: Vec<u8> = buf.drain(..idx + 2).collect();
-                    let frame = String::from_utf8_lossy(&frame_bytes[..idx]);
-
-                    // Skip empty frames.
-                    if frame.trim().is_empty() {
-                        continue;
-                    }
-
-                    // Find the `data:` line.
-                    let data_line = frame
-                        .lines()
-                        .find_map(|l| l.strip_prefix("data: ").map(str::trim));
-                    let Some(data) = data_line else { continue };
-
-                    if data == "[DONE]" {
-                        for s in fsm.finish() {
-                            emit.push(Ok(Bytes::from(s.into_bytes())));
-                        }
-                        done = true;
-                        break;
-                    }
-
-                    match serde_json::from_str::<serde_json::Value>(data) {
-                        Ok(value) => {
-                            for s in fsm.feed_chunk(&value) {
-                                emit.push(Ok(Bytes::from(s.into_bytes())));
-                            }
-                        }
-                        Err(e) => {
-                            tracing::warn!(
-                                target: "translation",
-                                error = %e,
-                                data = %data,
-                                "failed to parse SSE chunk; dropping"
-                            );
-                        }
-                    }
-                }
-            }
-        }
-        futures::stream::iter(emit)
-    });
-
-    Box::pin(translated)
+    })
 }
 
 /// Wrap an upstream Anthropic SSE stream so the client receives OpenAI chat.completion.chunk SSE.
-///
-/// The wrapper buffers partial SSE frames (separated by `\n\n`), parses the
-/// `event:` and `data:` lines, feeds each event to `AnthropicToOpenAiStream`,
-/// and emits the translated OpenAI `data: {...}\n\n` strings.
 pub fn wrap_anthropic_to_openai(upstream: BoxedByteStream) -> BoxedByteStream {
     let mut fsm = AnthropicToOpenAiStream::new();
-    // Byte buffer, not String: guard against a multi-byte UTF-8 character being
-    // split across upstream chunk boundaries.
-    let mut buf: Vec<u8> = Vec::new();
-    let mut done = false;
-
-    let translated = upstream.flat_map(move |chunk_result| {
-        let mut emit: Vec<Result<Bytes, BoxedError>> = Vec::new();
-        if done {
-            return futures::stream::iter(emit);
+    map_frames(upstream, move |frame| {
+        let (event, data) = parse_frame(frame.unwrap_or_default());
+        if event.is_empty() || data.is_empty() {
+            return Vec::new();
         }
-        match chunk_result {
-            Err(e) => {
-                emit.push(Err(e));
-            }
-            Ok(chunk_bytes) => {
-                buf.extend_from_slice(&chunk_bytes);
-
-                // Drain complete SSE frames.
-                while let Some(idx) = find_frame_end(&buf) {
-                    let frame_bytes: Vec<u8> = buf.drain(..idx + 2).collect();
-                    let frame = String::from_utf8_lossy(&frame_bytes[..idx]);
-
-                    if frame.trim().is_empty() {
-                        continue;
-                    }
-
-                    // Parse event name and data from frame lines.
-                    let mut event_name = String::new();
-                    let mut data_str = String::new();
-                    for line in frame.lines() {
-                        if let Some(ev) = line.strip_prefix("event: ") {
-                            event_name = ev.trim().to_string();
-                        } else if let Some(d) = line.strip_prefix("data: ") {
-                            data_str = d.trim().to_string();
-                        }
-                    }
-
-                    if event_name.is_empty() || data_str.is_empty() {
-                        continue;
-                    }
-
-                    match serde_json::from_str::<serde_json::Value>(&data_str) {
-                        Ok(value) => {
-                            let chunks = fsm.feed_event(&event_name, &value);
-                            for s in chunks {
-                                if s == "data: [DONE]\n\n" {
-                                    done = true;
-                                }
-                                emit.push(Ok(Bytes::from(s.into_bytes())));
-                            }
-                        }
-                        Err(e) => {
-                            tracing::warn!(
-                                target: "translation",
-                                error = %e,
-                                data = %data_str,
-                                "failed to parse SSE chunk; dropping"
-                            );
-                        }
-                    }
-
-                    if done {
-                        break;
-                    }
-                }
-            }
-        }
-        futures::stream::iter(emit)
-    });
-
-    Box::pin(translated)
+        parse_data(&data).map_or_else(Vec::new, |data| fsm.feed_event(event, &data))
+    })
 }
 
 #[cfg(test)]
 mod done_sentinel_tests {
     use super::*;
+    use crate::application::ports::BoxedError;
+    use bytes::Bytes;
+    use futures::StreamExt;
 
     fn collect(chunks: Vec<&'static str>) -> String {
         let items: Vec<Result<Bytes, BoxedError>> =
@@ -252,5 +118,83 @@ mod done_sentinel_tests {
             "data: [DONE]\n\n",
         ]);
         assert!(s.contains("message_stop"), "no message_stop: {s}");
+    }
+
+    async fn to_openai(chunks: Vec<Result<Bytes, BoxedError>>) -> Vec<Result<String, String>> {
+        wrap_anthropic_to_openai(Box::pin(futures::stream::iter(chunks)))
+            .map(|r| {
+                r.map(|b| String::from_utf8(b.to_vec()).unwrap())
+                    .map_err(|e| e.to_string())
+            })
+            .collect()
+            .await
+    }
+
+    const ANTHROPIC_STREAM: &str = concat!(
+        "event: message_start\n",
+        "data: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"model\":\"claude\",\"usage\":{\"input_tokens\":3,\"output_tokens\":0}}}\n\n",
+        ": keep-alive\n\n",
+        "event: content_block_start\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "event: content_block_delta\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hà Nội\"}}\n\n",
+        "event: content_block_delta\n",
+        "data: {not json}\n\n",
+        "event: content_block_stop\n",
+        "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+        "event: message_delta\n",
+        "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":2}}\n\n",
+        "event: message_stop\n",
+        "data: {\"type\":\"message_stop\"}\n\n",
+        "event: content_block_delta\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"late\"}}\n\n",
+    );
+
+    /// Cut into 7-byte pieces, so frames and characters straddle chunks.
+    #[tokio::test]
+    async fn anthropic_stream_reaches_an_openai_client_whole_and_ends_once() {
+        let chunks = ANTHROPIC_STREAM
+            .as_bytes()
+            .chunks(7)
+            .map(|c| Ok(Bytes::copy_from_slice(c)))
+            .collect();
+        let out: String = to_openai(chunks)
+            .await
+            .into_iter()
+            .map(|r| r.unwrap())
+            .collect();
+
+        let payloads: Vec<&str> = out
+            .split("\n\n")
+            .filter_map(|f| f.strip_prefix("data: "))
+            .collect();
+        assert_eq!(payloads.last(), Some(&"[DONE]"));
+        let values: Vec<serde_json::Value> = payloads[..payloads.len() - 1]
+            .iter()
+            .map(|p| serde_json::from_str(p).unwrap())
+            .collect();
+        let text: String = values
+            .iter()
+            .filter_map(|v| v["choices"][0]["delta"]["content"].as_str())
+            .collect();
+        assert_eq!(text, "Hà Nội", "nothing lost, nothing after the end");
+        assert!(
+            values
+                .iter()
+                .any(|v| v["choices"][0]["finish_reason"] == "stop")
+        );
+    }
+
+    #[tokio::test]
+    async fn upstream_errors_pass_through_both_ways() {
+        let broken = || -> Vec<Result<Bytes, BoxedError>> { vec![Err("connection lost".into())] };
+        assert_eq!(
+            to_openai(broken()).await,
+            [Err("connection lost".to_string())]
+        );
+        let out: Vec<_> = wrap_openai_to_anthropic(Box::pin(futures::stream::iter(broken())))
+            .collect()
+            .await;
+        assert_eq!(out[0].as_ref().unwrap_err().to_string(), "connection lost");
     }
 }

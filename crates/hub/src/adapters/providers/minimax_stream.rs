@@ -7,14 +7,10 @@
 //!
 //! This module strips both so clients see clean output.
 
+use crate::adapters::sse::map_frames;
+use crate::application::ports::BoxedByteStream;
 use bytes::Bytes;
-use futures::StreamExt;
 use serde_json::Value;
-
-/// Find the byte offset of the first `\n\n` SSE frame terminator in `buf`.
-fn find_frame_end(buf: &[u8]) -> Option<usize> {
-    buf.windows(2).position(|w| w == b"\n\n")
-}
 
 /// Controls how thinking content is stripped from MiniMax responses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,132 +169,45 @@ fn skip_until_end_tag<I: Iterator<Item = char> + Clone>(
 }
 
 /// Wrap an upstream OpenAI SSE stream to strip thinking content from each chunk.
-pub fn strip_thinking_stream(
-    upstream: crate::application::ports::BoxedByteStream,
-) -> crate::application::ports::BoxedByteStream {
-    // Byte buffer, not String: an upstream chunk boundary can fall inside a
-    // multi-byte UTF-8 character; lossy-decoding partial bytes would destroy it.
-    let mut buf: Vec<u8> = Vec::new();
-
-    let filtered = upstream.flat_map(move |chunk_result| {
-        let mut emit: Vec<Result<Bytes, Box<dyn std::error::Error + Send + Sync>>> = Vec::new();
-
-        match chunk_result {
-            Err(e) => {
-                emit.push(Err(e));
-            }
-            Ok(chunk_bytes) => {
-                buf.extend_from_slice(&chunk_bytes);
-
-                while let Some(idx) = find_frame_end(&buf) {
-                    let frame_bytes: Vec<u8> = buf.drain(..idx + 2).collect();
-                    let frame = String::from_utf8_lossy(&frame_bytes[..idx]);
-
-                    if frame.trim().is_empty() {
-                        continue;
-                    }
-
-                    let mut out_lines: Vec<String> = Vec::new();
-                    for line in frame.lines() {
-                        if let Some(data) = line.strip_prefix("data: ") {
-                            let trimmed = data.trim();
-                            if trimmed == "[DONE]" {
-                                out_lines.push("data: [DONE]".to_string());
-                            } else if let Ok(mut value) = serde_json::from_str::<Value>(trimmed) {
-                                strip_thinking_value(&mut value);
-                                out_lines.push(format!("data: {}", value));
-                            } else {
-                                out_lines.push(line.to_string());
-                            }
-                        } else {
-                            out_lines.push(line.to_string());
-                        }
-                    }
-
-                    if !out_lines.is_empty() {
-                        emit.push(Ok(Bytes::from(
-                            out_lines.into_iter().collect::<Vec<_>>().join("\n") + "\n\n",
-                        )));
-                    }
-                }
-            }
-        }
-        futures::stream::iter(emit)
-    });
-
-    Box::pin(filtered)
+pub fn strip_thinking_stream(upstream: BoxedByteStream) -> BoxedByteStream {
+    clean_stream(upstream, strip_thinking_value)
 }
 
 /// Strip thinking content from a streaming response according to the given mode.
-pub fn clean_thinking_stream(
-    upstream: crate::application::ports::BoxedByteStream,
-    mode: ThinkingMode,
-) -> crate::application::ports::BoxedByteStream {
+pub fn clean_thinking_stream(upstream: BoxedByteStream, mode: ThinkingMode) -> BoxedByteStream {
     match mode {
-        ThinkingMode::SplitOnly => strip_tags_only_stream(upstream),
+        ThinkingMode::SplitOnly => clean_stream(upstream, strip_tags_only_value),
         ThinkingMode::StripAll => strip_thinking_stream(upstream),
     }
 }
 
-fn strip_tags_only_stream(
-    upstream: crate::application::ports::BoxedByteStream,
-) -> crate::application::ports::BoxedByteStream {
-    // Byte buffer, not String: guard against a multi-byte UTF-8 character being
-    // split across upstream chunk boundaries.
-    let mut buf: Vec<u8> = Vec::new();
-
-    let filtered = upstream.flat_map(move |chunk_result| {
-        let mut emit: Vec<Result<Bytes, Box<dyn std::error::Error + Send + Sync>>> = Vec::new();
-
-        match chunk_result {
-            Err(e) => {
-                emit.push(Err(e));
-            }
-            Ok(chunk_bytes) => {
-                buf.extend_from_slice(&chunk_bytes);
-
-                while let Some(idx) = find_frame_end(&buf) {
-                    let frame_bytes: Vec<u8> = buf.drain(..idx + 2).collect();
-                    let frame = String::from_utf8_lossy(&frame_bytes[..idx]);
-
-                    if frame.trim().is_empty() {
-                        continue;
+/// Apply `clean` to every JSON payload; anything else passes unchanged.
+fn clean_stream(upstream: BoxedByteStream, clean: fn(&mut Value)) -> BoxedByteStream {
+    map_frames(upstream, move |frame| {
+        let Some(frame) = frame else {
+            return Vec::new();
+        };
+        let lines: Vec<String> = frame
+            .lines()
+            .map(|line| {
+                let data = line.strip_prefix("data:").map(str::trim);
+                match data.and_then(|d| serde_json::from_str::<Value>(d).ok()) {
+                    Some(mut value) => {
+                        clean(&mut value);
+                        format!("data: {value}")
                     }
-
-                    let mut out_lines: Vec<String> = Vec::new();
-                    for line in frame.lines() {
-                        if let Some(data) = line.strip_prefix("data: ") {
-                            let trimmed = data.trim();
-                            if trimmed == "[DONE]" {
-                                out_lines.push("data: [DONE]".to_string());
-                            } else if let Ok(mut value) = serde_json::from_str::<Value>(trimmed) {
-                                strip_tags_only_value(&mut value);
-                                out_lines.push(format!("data: {}", value));
-                            } else {
-                                out_lines.push(line.to_string());
-                            }
-                        } else {
-                            out_lines.push(line.to_string());
-                        }
-                    }
-
-                    if !out_lines.is_empty() {
-                        emit.push(Ok(Bytes::from(
-                            out_lines.into_iter().collect::<Vec<_>>().join("\n") + "\n\n",
-                        )));
-                    }
+                    None => line.to_string(),
                 }
-            }
-        }
-        futures::stream::iter(emit)
-    });
-
-    Box::pin(filtered)
+            })
+            .collect();
+        vec![lines.join("\n") + "\n\n"]
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures::StreamExt;
 
     #[test]
     fn strips_thinking_tags_with_content() {

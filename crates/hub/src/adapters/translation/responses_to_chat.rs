@@ -5,6 +5,8 @@
 //! cross-format translation, usage logging), and translating the result
 //! back — buffered here, streaming in [`wrap_chat_stream_as_responses`].
 
+use crate::adapters::sse::{map_frames, parse_frame};
+use crate::adapters::translation::error::error_object;
 use crate::application::errors::ProxyError;
 use serde_json::{Map, Value, json};
 
@@ -384,6 +386,7 @@ pub struct ResponsesStream {
     done: Vec<Value>,
     finish_reason: Option<String>,
     usage: Option<Value>,
+    closed: bool,
 }
 
 impl ResponsesStream {
@@ -398,6 +401,7 @@ impl ResponsesStream {
             done: Vec::new(),
             finish_reason: None,
             usage: None,
+            closed: false,
         }
     }
 
@@ -552,12 +556,24 @@ impl ResponsesStream {
     /// Feed one parsed chat chunk; returns SSE frames to emit.
     pub fn feed_chunk(&mut self, chunk: &Value) -> Vec<String> {
         let mut out = Vec::new();
+        if self.closed {
+            return out;
+        }
         if !self.started
             && let Some(created) = chunk["created"].as_u64()
         {
             self.created_at = created;
         }
         self.ensure_started(&mut out);
+        if let Some(error) = chunk.get("error").filter(|e| !e.is_null()) {
+            self.closed = true;
+            self.close_open(&mut out, "incomplete");
+            let error = error_object(error);
+            let mut response = self.snapshot("failed", Value::Null, Value::Null);
+            response["error"] = json!({"code": error["type"], "message": error["message"]});
+            out.push(self.frame("response.failed", json!({"response": response})));
+            return out;
+        }
         if let Some(usage) = chunk.get("usage").filter(|u| u.is_object()) {
             self.usage = Some(usage.clone());
         }
@@ -580,6 +596,10 @@ impl ResponsesStream {
     /// The upstream ended; returns the closing SSE frames.
     pub fn finish(&mut self) -> Vec<String> {
         let mut out = Vec::new();
+        if self.closed {
+            return out;
+        }
+        self.closed = true;
         self.ensure_started(&mut out);
         let (status, incomplete) = completion_status(self.finish_reason.as_deref());
         self.close_open(&mut out, status);
@@ -600,61 +620,23 @@ pub fn wrap_chat_stream_as_responses(
     upstream: crate::application::ports::BoxedByteStream,
     requested_model: String,
 ) -> crate::application::ports::BoxedByteStream {
-    use crate::application::ports::BoxedError;
-    use bytes::Bytes;
-    use futures::StreamExt;
-
     let mut fsm = ResponsesStream::new(&requested_model);
-    // Bytes, not String: a chunk boundary may split a UTF-8 character.
-    let mut buf: Vec<u8> = Vec::new();
-    let mut done = false;
-    let terminated = upstream
-        .map(Some)
-        .chain(futures::stream::once(async { None }));
-    let translated = terminated.flat_map(move |chunk| {
-        let mut emit: Vec<Result<Bytes, BoxedError>> = Vec::new();
-        if done {
-            return futures::stream::iter(emit);
-        }
-        let push = |frames: Vec<String>, emit: &mut Vec<Result<Bytes, BoxedError>>| {
-            emit.extend(frames.into_iter().map(|f| Ok(Bytes::from(f))));
+    map_frames(upstream, move |frame| {
+        let Some(frame) = frame else {
+            return fsm.finish();
         };
-        match chunk {
-            None => {
-                push(fsm.finish(), &mut emit);
-                done = true;
-            }
-            Some(Err(e)) => emit.push(Err(e)),
-            Some(Ok(bytes)) => {
-                buf.extend_from_slice(&bytes);
-                while let Some(end) = buf.windows(2).position(|w| w == b"\n\n") {
-                    let frame: Vec<u8> = buf.drain(..end + 2).collect();
-                    let frame = String::from_utf8_lossy(&frame[..end]);
-                    let Some(data) = frame
-                        .lines()
-                        .find_map(|l| l.strip_prefix("data:").map(str::trim))
-                    else {
-                        continue;
-                    };
-                    if data == "[DONE]" {
-                        push(fsm.finish(), &mut emit);
-                        done = true;
-                        break;
-                    }
-                    match serde_json::from_str::<Value>(data) {
-                        Ok(v) => push(fsm.feed_chunk(&v), &mut emit),
-                        Err(e) => tracing::warn!(
-                            target: "translation",
-                            error = %e,
-                            "dropping unparseable chat chunk"
-                        ),
-                    }
+        match parse_frame(frame).1.as_str() {
+            "" => Vec::new(),
+            "[DONE]" => fsm.finish(),
+            data => match serde_json::from_str::<Value>(data) {
+                Ok(chunk) => fsm.feed_chunk(&chunk),
+                Err(e) => {
+                    tracing::warn!(target: "translation", error = %e, "dropping unparseable chat chunk");
+                    Vec::new()
                 }
-            }
+            },
         }
-        futures::stream::iter(emit)
-    });
-    Box::pin(translated)
+    })
 }
 
 #[cfg(test)]
