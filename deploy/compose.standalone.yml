@@ -1,0 +1,10 @@
+# Runs the stack on its own, without the shared edge proxy: published on this
+# machine only. To reach it from elsewhere, put an HTTPS reverse proxy in
+# front of the port. Enabled by COMPOSE_FILE in .env.
+services:
+  caddy:
+    ports:
+      - "127.0.0.1:${LLM_HUB_PORT:-8787}:80"
+
+networks:
+  edge: !override {}

@@ -146,11 +146,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
           pattern: collector_*
           merge-multiple: true
+      - name: Pack the server's compose files
+        run: scripts/pack-server.sh "$GITHUB_REF_NAME" dist
       - name: Create the GitHub release
         working-directory: dist
         env:
@@ -162,3 +165,30 @@ jobs:
           flags=()
           case "$TAG" in *-*) flags+=(--prerelease) ;; esac
           gh release create "$TAG" --verify-tag --generate-notes "${flags[@]}" ./*.tar.gz SHA256SUMS
+
+  # Copies the release's files to the R2 bucket behind the homepage's download
+  # links (infra/live/prod/downloads). Skipped until the bucket is configured.
+  downloads:
+    if: startsWith(github.ref, 'refs/tags/v') && vars.R2_ENDPOINT != ''
+    needs: release
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      BUCKET: ${{ vars.R2_BUCKET }}
+      AWS_ENDPOINT_URL: ${{ vars.R2_ENDPOINT }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      # R2 does not accept every checksum newer AWS CLIs add by default.
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+    steps:
+      - run: gh release download "$TAG" --dir dist
+      - name: Upload this version
+        run: aws s3 cp dist "s3://$BUCKET/$TAG/" --recursive --cache-control "public, max-age=31536000, immutable"
+      - name: Point latest/ at it
+        # Pre-releases (v1.2.0-rc.1) do not move latest/.
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: aws s3 cp dist "s3://$BUCKET/latest/" --recursive --cache-control "public, max-age=300"

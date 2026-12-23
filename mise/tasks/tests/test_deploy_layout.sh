@@ -78,6 +78,21 @@ PY
     else
         assert "deploy compose config validates" "$(cat "$WORK/config.err")" "yes"
     fi
+
+    # The packed server: standalone, published on localhost, version pinned.
+    bash "$ROOT/scripts/pack-server.sh" v9.9.9 "$WORK/dist"
+    tar -xzf "$WORK/dist/llm-hub-server.tar.gz" -C "$WORK"
+    PACKED="$WORK/llm-hub-server"
+    { cat "$PACKED/.env.example"; full_env; } > "$PACKED/.env"
+    (cd "$PACKED" && docker compose config --format json) > "$WORK/packed.json" 2> "$WORK/packed.err"
+    assert "the packed server runs standalone on localhost" "$(python3 - "$WORK/packed.json" <<'PY'
+import json, sys
+c = json.load(open(sys.argv[1]))
+s = c["services"]
+ports = [(n, p["host_ip"], p["published"]) for n, v in s.items() for p in v.get("ports", [])]
+print(ports, bool(c["networks"]["edge"].get("external")), s["proxy"]["image"].rsplit(":", 1)[1])
+PY
+)" "[('caddy', '127.0.0.1', '8787')] False v9.9.9"
 else
     printf '  skip - docker not found\n'
 fi
@@ -165,6 +180,18 @@ assert "release digest artifacts separate image and arch with _" \
     "$(grep -c 'digests_\${{ matrix.image.name }}_\${{ matrix.platform.arch }}' "$REL")" "1"
 assert "release merge downloads only its own image's digests" \
     "$(grep -c 'pattern: digests_\${{ matrix.name }}_\*' "$REL")" "1"
+
+assert "R2 latest/ is not moved by pre-release tags" \
+    "$(grep -B1 'BUCKET/latest/' "$REL" | grep -c "!contains(github.ref_name, '-')")" "1"
+
+# --- homepage (apps/site) --------------------------------------------
+released="$(sed -nE 's/^ *- name: ((macos|linux)-[a-z0-9]+)$/llm-hub-collector-\1.tar.gz/p' "$REL"; echo llm-hub-server.tar.gz; echo SHA256SUMS)"
+for page in index.html vi/index.html; do
+    linked="$(grep -oE 'href="https://dl[^"]*' "$ROOT/apps/site/$page" | sed 's|.*/latest/||')"
+    assert "$page links exactly the released files" "$(sort <<<"$linked")" "$(sort <<<"$released")"
+done
+commands() { awk '/<pre>/{p=1} p; /<\/pre>/{p=0}' "$ROOT/apps/site/$1"; }
+assert "both languages give the same commands" "$(commands vi/index.html)" "$(commands index.html)"
 
 assert "latest is not moved by pre-release tags (v1.2.0-rc.1)" \
     "$(grep -c "value=latest,enable=\${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}" "$REL")" "1"
