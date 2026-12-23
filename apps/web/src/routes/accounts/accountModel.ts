@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { components } from "@/api/schema";
+import { t } from "@/i18n";
 
 type Schemas = components["schemas"];
 export type CredentialPayload = Schemas["CredentialPayload"];
@@ -124,14 +125,14 @@ function accountFormSchema({
       name: z
         .string()
         .trim()
-        .min(1, "name is required")
+        .min(1, t("name is required"))
         .regex(
           /^[A-Za-z0-9_-]+$/,
-          "name may contain only letters, digits, '-' and '_'",
+          t("name may contain only letters, digits, '-' and '_'"),
         )
         .refine(
           (name) => !existingNames.includes(name),
-          "a credential with this name already exists",
+          t("a credential with this name already exists"),
         ),
       authType: z.string(),
       secret: z.string(),
@@ -148,7 +149,7 @@ function accountFormSchema({
         ctx.addIssue({
           code: "custom",
           path: ["secret"],
-          message: "auth value is required for api_key and bearer",
+          message: t("auth value is required for api_key and bearer"),
         });
       }
       if (
@@ -159,7 +160,7 @@ function accountFormSchema({
         ctx.addIssue({
           code: "custom",
           path: ["openaiBaseUrl"],
-          message: "enter at least one base URL",
+          message: t("enter at least one base URL"),
         });
       }
     });

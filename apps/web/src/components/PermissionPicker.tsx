@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { t } from "@/i18n";
 
 export const INVOKE_PREFIX = "llm.invoke:";
 
@@ -16,7 +17,7 @@ export function CheckList({
   options,
   value,
   onChange,
-  empty = "None available",
+  empty = t("None available"),
 }: {
   legend: string;
   options: readonly string[];
@@ -79,17 +80,17 @@ export function PermissionPicker({
   return (
     <div className="space-y-3">
       <CheckList
-        legend="Permissions"
+        legend={t("Permissions")}
         options={options}
         value={value}
         onChange={onChange}
       />
       <div className="space-y-2">
-        <Label htmlFor={inputId}>Model glob</Label>
+        <Label htmlFor={inputId}>{t("Model glob")}</Label>
         <div className="flex gap-2">
           <Input
             id={inputId}
-            placeholder="e.g. glm-*"
+            placeholder={t("e.g. glm-*")}
             className="font-mono"
             value={glob}
             onChange={(e) => setGlob(e.target.value)}
@@ -106,7 +107,7 @@ export function PermissionPicker({
             onClick={addGlob}
             disabled={!glob.trim()}
           >
-            Add model
+            {t("Add model")}
           </Button>
         </div>
         {extra.length > 0 && (
@@ -115,7 +116,7 @@ export function PermissionPicker({
               <RemovableBadge
                 key={p}
                 label={p}
-                removeLabel={`Remove ${p}`}
+                removeLabel={t("Remove {p}", { p })}
                 onRemove={() => onChange(value.filter((x) => x !== p))}
               />
             ))}

@@ -10,6 +10,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
 
 type ConfirmDialogProps = {
   open: boolean;
@@ -32,11 +33,11 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
-  confirmLabel = "Confirm",
+  confirmLabel = t("Confirm"),
   destructive = false,
   pending = false,
   error,
-  errorTitle = "Not saved",
+  errorTitle = t("Not saved"),
   onConfirm,
 }: ConfirmDialogProps) {
   return (
@@ -50,7 +51,9 @@ export function ConfirmDialog({
         </AlertDialogHeader>
         {error != null && <ErrorBanner error={error} title={errorTitle} />}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={pending}>
+            {t("Cancel")}
+          </AlertDialogCancel>
           <Button
             variant={destructive ? "destructive" : "default"}
             disabled={pending}

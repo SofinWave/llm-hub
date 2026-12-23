@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { t } from "@/i18n";
 
 export type TestAccountResponse = components["schemas"]["TestProviderResponse"];
 
@@ -45,14 +46,16 @@ export function TestAccountDialog({
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Test {credentialName}</DialogTitle>
+          <DialogTitle>
+            {t("Test {name}", { name: credentialName })}
+          </DialogTitle>
           <DialogDescription>
-            Sends one small request through this credential.
+            {t("Sends one small request through this credential.")}
           </DialogDescription>
         </DialogHeader>
         <form className="flex items-end gap-2" onSubmit={run}>
           <div className="grid flex-1 gap-1.5">
-            <Label htmlFor="test-model">Model</Label>
+            <Label htmlFor="test-model">{t("Model")}</Label>
             <Input
               id="test-model"
               value={model}
@@ -60,10 +63,12 @@ export function TestAccountDialog({
             />
           </div>
           <Button type="submit" disabled={test.isPending || !model.trim()}>
-            {test.isPending ? "Testing…" : "Run test"}
+            {test.isPending ? t("Testing…") : t("Run test")}
           </Button>
         </form>
-        {test.isError && <ErrorBanner error={test.error} title="Test failed" />}
+        {test.isError && (
+          <ErrorBanner error={test.error} title={t("Test failed")} />
+        )}
         {test.data && <TestResult result={test.data} />}
       </DialogContent>
     </Dialog>
@@ -75,7 +80,7 @@ function TestResult({ result }: { result: TestAccountResponse }) {
     <div className="grid gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant={result.success ? "secondary" : "destructive"}>
-          {result.success ? "OK" : "Failed"}
+          {result.success ? t("OK") : t("Failed")}
         </Badge>
         <span className="tabular-nums">{result.latency_ms} ms</span>
         {result.status_code != null && (
@@ -95,5 +100,5 @@ function TestResult({ result }: { result: TestAccountResponse }) {
 
 /** Short summary for the credentials table, e.g. "OK · 120 ms". */
 export function testSummary(result: TestAccountResponse): string {
-  return `${result.success ? "OK" : "Failed"} · ${result.latency_ms} ms`;
+  return `${result.success ? t("OK") : t("Failed")} · ${result.latency_ms} ms`;
 }

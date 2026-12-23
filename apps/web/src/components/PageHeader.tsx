@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { t } from "@/i18n";
 
 /** Mobile-only bar that opens the sidebar sheet; desktop uses the edge arrow. */
 export function MobileHeader() {
   return (
     <header className="flex h-12 items-center gap-2 border-b px-4 md:hidden">
-      <SidebarTrigger aria-label="Toggle sidebar" />
+      <SidebarTrigger aria-label={t("Toggle sidebar")} />
       <Separator orientation="vertical" className="h-4" />
       <span className="text-muted-foreground text-sm">llm-hub</span>
     </header>

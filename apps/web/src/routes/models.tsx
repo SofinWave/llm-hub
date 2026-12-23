@@ -36,6 +36,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useSectionDraft } from "@/components/useSectionDraft";
+import { t } from "@/i18n";
 import {
   FORMATS,
   levelsFor,
@@ -83,9 +84,9 @@ export function ModelsScreen() {
     update.mutate(toModelsSection(draft), {
       onSuccess: () => {
         saved(draft);
-        notifySaved("Models");
+        notifySaved(t("Models"));
       },
-      onError: (e) => notifySaveFailed("Models", e),
+      onError: (e) => notifySaveFailed(t("Models"), e),
     });
   };
 
@@ -98,18 +99,20 @@ export function ModelsScreen() {
     <>
       <UnsavedGuard dirty={dirty} />
       <PageHeader
-        title="Models"
-        description="A model is a name clients can ask for: exact (smart) or a wildcard (minimax-*). The proxy sends it to the targets in order, each with its own upstream model, thinking level and wire format. Exact names are checked before wildcards."
+        title={t("Models")}
+        description={t(
+          "A model is a name clients can ask for: exact (smart) or a wildcard (minimax-*). The proxy sends it to the targets in order, each with its own upstream model, thinking level and wire format. Exact names are checked before wildcards.",
+        )}
         actions={
           draft && (
             <div className="flex gap-2">
               <Button variant="outline" onClick={() => setTemplateOpen(true)}>
                 <LayoutTemplate aria-hidden />
-                Add from template
+                {t("Add from template")}
               </Button>
               <Button onClick={addModel}>
                 <Plus aria-hidden />
-                Add model
+                {t("Add model")}
               </Button>
             </div>
           )
@@ -125,14 +128,18 @@ export function ModelsScreen() {
           }}
         />
       )}
-      {update.isError && <ErrorBanner error={update.error} title="Not saved" />}
+      {update.isError && (
+        <ErrorBanner error={update.error} title={t("Not saved")} />
+      )}
       {config.isPending && !loadError && <PageSkeleton />}
 
       {draft && draft.length === 0 && (
         <ListEmpty
           icon={Boxes}
-          title="No models yet"
-          description="Give clients a model name, like “smart” or “minimax-*”, and serve it from one or more credentials."
+          title={t("No models yet")}
+          description={t(
+            "Give clients a model name, like “smart” or “minimax-*”, and serve it from one or more credentials.",
+          )}
         />
       )}
 
@@ -207,16 +214,18 @@ function TemplateDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Add from template</DialogTitle>
+          <DialogTitle>{t("Add from template")}</DialogTitle>
           <DialogDescription>
-            Suggested models for your credentials. Each passes the client's
-            model name through to one credential, with the wire format that kind
-            needs.
+            {t(
+              "Suggested models for your credentials. Each passes the client's model name through to one credential, with the wire format that kind needs.",
+            )}
           </DialogDescription>
         </DialogHeader>
         {offers.length === 0 ? (
           <p className="text-muted-foreground text-sm">
-            No suggestions for your credentials, or they are already added.
+            {t(
+              "No suggestions for your credentials, or they are already added.",
+            )}
           </p>
         ) : (
           <ul className="grid gap-2">
@@ -231,7 +240,8 @@ function TemplateDialog({
                 >
                   <span className="font-mono">{suggestion.name}</span>
                   <span className="text-muted-foreground">
-                    via {credential} · {suggestion.format}
+                    {t("via {credential}", { credential })} ·{" "}
+                    {suggestion.format}
                   </span>
                 </Button>
               </li>
@@ -270,14 +280,14 @@ function ModelCard({
       <Card>
         <CardHeader className="flex flex-row items-center gap-2">
           <Input
-            aria-label={`Name, model ${n}`}
-            placeholder="Name, e.g. smart or minimax-*"
+            aria-label={t("Name, model {n}", { n })}
+            placeholder={t("Name, e.g. smart or minimax-*")}
             className="max-w-xs font-mono font-medium"
             value={model.name}
             onChange={(e) => onChange({ name: e.target.value })}
           />
           <OptionSelect
-            label={`Strategy, model ${n}`}
+            label={t("Strategy, model {n}", { n })}
             className="w-40"
             value={model.strategy}
             options={STRATEGIES}
@@ -289,7 +299,7 @@ function ModelCard({
             size="icon"
             variant="ghost"
             className="ml-auto"
-            aria-label={`Delete model ${n}`}
+            aria-label={t("Delete model {n}", { n })}
             onClick={onDelete}
           >
             <Trash2 aria-hidden />
@@ -322,7 +332,7 @@ function ModelCard({
           <Button
             variant="outline"
             size="sm"
-            aria-label={`Add target, model ${n}`}
+            aria-label={t("Add target, model {n}", { n })}
             onClick={() =>
               onChange({
                 targets: [...model.targets, newTarget(selectable[0])],
@@ -330,7 +340,7 @@ function ModelCard({
             }
           >
             <Plus aria-hidden />
-            Add target
+            {t("Add target")}
           </Button>
         </CardFooter>
       </Card>
@@ -368,7 +378,10 @@ function TargetRow({
       context.credentials.find((c) => c.name === target.credential)?.kind,
   );
   const forceId = useId();
-  const label = `model ${modelNumber} target ${position + 1}`;
+  const label = t("model {modelNumber} target {position}", {
+    modelNumber,
+    position: position + 1,
+  });
   const levels = levelsFor(kind);
   const hasLevel = target.thinkingLevel !== UNSET_LEVEL;
   // A stored level the kind no longer offers stays visible rather than
@@ -383,7 +396,7 @@ function TargetRow({
         {position + 1}
       </span>
       <CredentialPicker
-        label={`Credential, ${label}`}
+        label={t("Credential, {label}", { label })}
         value={target.credential}
         credentials={selectable}
         onChange={(credential) =>
@@ -391,8 +404,8 @@ function TargetRow({
         }
       />
       <Input
-        aria-label={`Upstream model, ${label}`}
-        placeholder="Upstream model, or * for the client's"
+        aria-label={t("Upstream model, {label}", { label })}
+        placeholder={t("Upstream model, or * for the client's")}
         className="font-mono"
         value={target.model}
         onChange={(e) => onChange({ ...target, model: e.target.value })}
@@ -401,7 +414,10 @@ function TargetRow({
         <Button
           size="icon"
           variant="ghost"
-          aria-label={`Move target ${position + 1} up, model ${modelNumber}`}
+          aria-label={t("Move target {position} up, model {modelNumber}", {
+            position: position + 1,
+            modelNumber,
+          })}
           disabled={position === 0}
           onClick={() => onMove(-1)}
         >
@@ -410,7 +426,10 @@ function TargetRow({
         <Button
           size="icon"
           variant="ghost"
-          aria-label={`Move target ${position + 1} down, model ${modelNumber}`}
+          aria-label={t("Move target {position} down, model {modelNumber}", {
+            position: position + 1,
+            modelNumber,
+          })}
           disabled={position === count - 1}
           onClick={() => onMove(1)}
         >
@@ -419,7 +438,10 @@ function TargetRow({
         <Button
           size="icon"
           variant="ghost"
-          aria-label={`Remove target ${position + 1}, model ${modelNumber}`}
+          aria-label={t("Remove target {position}, model {modelNumber}", {
+            position: position + 1,
+            modelNumber,
+          })}
           onClick={onRemove}
         >
           <X aria-hidden />
@@ -428,12 +450,15 @@ function TargetRow({
       <div className="flex flex-wrap items-center gap-3 sm:col-start-2 sm:col-end-5">
         {(levels.length > 0 || hasLevel) && (
           <OptionSelect
-            label={`Thinking level, ${label}`}
+            label={t("Thinking level, {label}", { label })}
             className="w-44"
             value={target.thinkingLevel}
             options={levelOptions.map((v) => ({
               value: v,
-              label: v === UNSET_LEVEL ? "Thinking: unset" : `Thinking: ${v}`,
+              label:
+                v === UNSET_LEVEL
+                  ? t("Thinking: unset")
+                  : t("Thinking: {v}", { v }),
             }))}
             onChange={(thinkingLevel) =>
               onChange({
@@ -449,22 +474,27 @@ function TargetRow({
           <div className="flex items-center gap-2 text-sm">
             <Checkbox
               id={forceId}
-              aria-label={`Force thinking level, ${label}`}
+              aria-label={t("Force thinking level, {label}", { label })}
               checked={target.thinkingForce}
               onCheckedChange={(c) =>
                 onChange({ ...target, thinkingForce: c === true })
               }
             />
-            <Label htmlFor={forceId}>Override the client's setting</Label>
+            <Label htmlFor={forceId}>
+              {t("Override the client's setting")}
+            </Label>
           </div>
         )}
         <OptionSelect
-          label={`Format, ${label}`}
+          label={t("Format, {label}", { label })}
           className="w-48"
           value={target.format}
           options={FORMATS.map((f) => ({
             value: f.value,
-            label: f.value === "" ? "Format: default" : `Format: ${f.label}`,
+            label:
+              f.value === ""
+                ? t("Format: default")
+                : t("Format: {label}", { label: f.label }),
           }))}
           onChange={(format) => onChange({ ...target, format })}
         />

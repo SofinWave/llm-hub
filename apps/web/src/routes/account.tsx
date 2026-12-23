@@ -18,6 +18,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { t } from "@/i18n";
 import { formatCompact, formatCost, formatDuration } from "@/lib/format";
 
 type Schemas = components["schemas"];
@@ -51,7 +52,7 @@ function WindowRow({ w }: { w: Window }) {
       <div className="space-y-1">
         <div className="flex justify-between gap-4 text-sm">
           <span>{w.label}</span>
-          <span className="text-muted-foreground">Balance</span>
+          <span className="text-muted-foreground">{t("Balance")}</span>
         </div>
         <ul className="text-muted-foreground text-sm">
           {w.sub_items.map((s) => (
@@ -64,14 +65,19 @@ function WindowRow({ w }: { w: Window }) {
   const resets =
     w.resets_at_ms == null
       ? null
-      : `resets in ${formatDuration(w.resets_at_ms - Date.now())}`;
+      : t("resets in {time}", {
+          time: formatDuration(w.resets_at_ms - Date.now()),
+        });
   return (
     <div className="space-y-1">
       <div className="flex justify-between gap-4 text-sm">
         <span>{w.label}</span>
         <span className="tabular-nums">{w.used_pct.toFixed(1)}%</span>
       </div>
-      <ProgressBar pct={w.used_pct} label={`${w.label} usage`} />
+      <ProgressBar
+        pct={w.used_pct}
+        label={t("{label} usage", { label: w.label })}
+      />
       <div className="flex justify-between gap-4 text-muted-foreground text-xs">
         <span>
           {w.used != null && w.limit != null
@@ -107,18 +113,22 @@ function ProviderCard({ p }: { p: ProviderUsage }) {
           {p.plan && p.status === "available" && (
             <Badge variant="secondary">{capitalize(p.plan)}</Badge>
           )}
-          {p.status === "error" && <Badge variant="destructive">Error</Badge>}
+          {p.status === "error" && (
+            <Badge variant="destructive">{t("Error")}</Badge>
+          )}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         {p.status === "not_supported" && (
           <p className="text-muted-foreground text-sm">
-            No account usage API available for this provider.
+            {t("No account usage API available for this provider.")}
           </p>
         )}
         {p.status === "error" && (
           <p role="alert" className="text-destructive text-sm">
-            Failed to fetch usage data: {p.error_message ?? "no details"}
+            {t("Failed to fetch usage data: {error}", {
+              error: p.error_message ?? t("no details"),
+            })}
           </p>
         )}
         {p.status === "available" && (
@@ -126,7 +136,7 @@ function ProviderCard({ p }: { p: ProviderUsage }) {
             {p.windows.length > 0 && (
               <section className="space-y-3">
                 <h3 className="font-medium text-muted-foreground text-xs uppercase">
-                  Upstream API
+                  {t("Upstream API")}
                 </h3>
                 {p.windows.map((w) => (
                   <WindowRow key={w.label} w={w} />
@@ -136,11 +146,11 @@ function ProviderCard({ p }: { p: ProviderUsage }) {
             {hasProxyData && (
               <section className="space-y-2">
                 <h3 className="font-medium text-muted-foreground text-xs uppercase">
-                  Proxy log (estimated)
+                  {t("Proxy log (estimated)")}
                 </h3>
                 {p.monthly_cost_usd != null && (
                   <div className="flex justify-between gap-4 text-sm">
-                    <span>Monthly expenses (30d)</span>
+                    <span>{t("Monthly expenses (30d)")}</span>
                     <span className="tabular-nums">
                       {formatCost(p.monthly_cost_usd)}
                     </span>
@@ -149,20 +159,28 @@ function ProviderCard({ p }: { p: ProviderUsage }) {
                 {usage && (
                   <>
                     <div className="flex justify-between gap-4 text-sm">
-                      <span>Model usage (24h)</span>
+                      <span>{t("Model usage (24h)")}</span>
                       <span className="text-muted-foreground tabular-nums">
-                        {formatCompact(usage.total_tokens)} tokens,{" "}
-                        {formatCompact(usage.total_calls)} calls
+                        {t("{tokens} tokens, {calls} calls", {
+                          tokens: formatCompact(usage.total_tokens),
+                          calls: formatCompact(usage.total_calls),
+                        })}
                       </span>
                     </div>
                     {(usage.model_breakdown ?? []).length > 0 && (
                       <table className="w-full text-sm">
                         <thead className="text-left text-muted-foreground text-xs">
                           <tr>
-                            <th className="font-normal">Model</th>
-                            <th className="text-right font-normal">Tokens</th>
-                            <th className="text-right font-normal">Calls</th>
-                            <th className="text-right font-normal">Cost</th>
+                            <th className="font-normal">{t("Model")}</th>
+                            <th className="text-right font-normal">
+                              {t("Tokens")}
+                            </th>
+                            <th className="text-right font-normal">
+                              {t("Calls")}
+                            </th>
+                            <th className="text-right font-normal">
+                              {t("Cost")}
+                            </th>
                           </tr>
                         </thead>
                         <tbody>
@@ -195,9 +213,9 @@ function ProviderCard({ p }: { p: ProviderUsage }) {
 }
 
 const STATE_LABEL = {
-  ok: "OK",
-  warn: "Warning",
-  rejecting: "Exceeded",
+  ok: t("OK"),
+  warn: t("Warning"),
+  rejecting: t("Exceeded"),
 } as const;
 
 function MetricCell({ name, m }: { name: string; m: Metric }) {
@@ -205,7 +223,7 @@ function MetricCell({ name, m }: { name: string; m: Metric }) {
     return (
       <div className="space-y-1 text-sm">
         <div className="text-muted-foreground">{name}</div>
-        <div className="text-muted-foreground text-xs">No limit</div>
+        <div className="text-muted-foreground text-xs">{t("No limit")}</div>
       </div>
     );
   }
@@ -221,7 +239,7 @@ function MetricCell({ name, m }: { name: string; m: Metric }) {
         <span className="text-muted-foreground">{name}</span>
         <Badge variant={variant}>{STATE_LABEL[m.state]}</Badge>
       </div>
-      <ProgressBar pct={m.pct} label={`${name} quota`} />
+      <ProgressBar pct={m.pct} label={t("{name} quota", { name })} />
       <div className="text-xs tabular-nums">
         {m.used} / {m.max ?? "-"}
       </div>
@@ -233,11 +251,11 @@ function QuotaSection() {
   const { data, error, refetch } = useQuotaStatus();
   return (
     <section className="space-y-3">
-      <h2 className="font-semibold text-lg">Local quotas</h2>
+      <h2 className="font-semibold text-lg">{t("Local quotas")}</h2>
       {error && <ErrorBanner error={error} onRetry={() => void refetch()} />}
       {data && data.quotas.length === 0 && (
         <p className="text-muted-foreground text-sm">
-          No quota rules configured.
+          {t("No quota rules configured.")}
         </p>
       )}
       <div className="grid gap-3 md:grid-cols-2">
@@ -251,13 +269,16 @@ function QuotaSection() {
             <CardHeader>
               <CardTitle>{q.provider}</CardTitle>
               <CardDescription>
-                {q.window}, resets in {formatDuration(q.window_resets_in_ms)}
+                {t("{window}, resets in {time}", {
+                  window: q.window,
+                  time: formatDuration(q.window_resets_in_ms),
+                })}
               </CardDescription>
             </CardHeader>
             <CardContent className="grid grid-cols-3 gap-3">
-              <MetricCell name="Requests" m={q.requests} />
-              <MetricCell name="Input" m={q.input_tokens} />
-              <MetricCell name="Output" m={q.output_tokens} />
+              <MetricCell name={t("Requests")} m={q.requests} />
+              <MetricCell name={t("Input")} m={q.input_tokens} />
+              <MetricCell name={t("Output")} m={q.output_tokens} />
             </CardContent>
           </Card>
         ))}
@@ -273,12 +294,16 @@ export function AccountScreen() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Account"
-        description="Balances, plan limits and quota for each provider account."
+        title={t("Account")}
+        description={t(
+          "Balances, plan limits and quota for each provider account.",
+        )}
         actions={
           <>
             <p className="text-muted-foreground text-sm">
-              Auto-refreshes every {ACCOUNT_REFRESH_MS / 1000} s
+              {t("Auto-refreshes every {seconds}s", {
+                seconds: ACCOUNT_REFRESH_MS / 1000,
+              })}
             </p>
             <Button
               variant="outline"
@@ -293,7 +318,7 @@ export function AccountScreen() {
                 aria-hidden
                 className={isFetching ? "animate-spin" : ""}
               />
-              Refresh
+              {t("Refresh")}
             </Button>
           </>
         }
@@ -304,8 +329,10 @@ export function AccountScreen() {
       {data && data.providers.length === 0 && (
         <ListEmpty
           icon={UserRound}
-          title="No providers with account usage."
-          description="Providers whose kind reports balances or plan limits show up here."
+          title={t("No providers with account usage.")}
+          description={t(
+            "Providers whose kind reports balances or plan limits show up here.",
+          )}
         />
       )}
       <div className="grid gap-4 lg:grid-cols-2">

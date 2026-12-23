@@ -4,6 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { t } from "@/i18n";
 import { api } from "./client";
 import { unwrap } from "./errors";
 import type { components } from "./schema";
@@ -197,7 +198,7 @@ export function loginFailure(complete: {
   if (complete.error) return complete.error;
   const result = complete.data;
   if (!result || result.success || result.pending) return null;
-  return result.error || "Sign-in failed";
+  return result.error || t("Sign-in failed");
 }
 
 export const useUpdateModels = () =>

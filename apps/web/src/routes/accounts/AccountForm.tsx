@@ -3,6 +3,7 @@ import { ErrorBanner } from "@/components/ErrorBanner";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { t } from "@/i18n";
 import { AuthSection } from "./AuthSection";
 import {
   type AccountFormErrors,
@@ -41,9 +42,9 @@ type AccountFormProps = {
 };
 
 const MODE_LABELS: Record<CredentialMode, string> = {
-  enabled: "Enabled",
-  monitor: "Monitor (usage only, never routed)",
-  disabled: "Disabled",
+  enabled: t("Enabled"),
+  monitor: t("Monitor (usage only, never routed)"),
+  disabled: t("Disabled"),
 };
 
 export function AccountForm({
@@ -93,7 +94,7 @@ export function AccountForm({
   if (!kind) {
     kindOptions.unshift({
       value: values.kind,
-      label: `${values.kind} (unknown)`,
+      label: t("{kind} (unknown)", { kind: values.kind }),
     });
   }
 
@@ -104,10 +105,10 @@ export function AccountForm({
       <form className="grid gap-5" onSubmit={submit} noValidate>
         <fieldset className="grid gap-3">
           <Field
-            label="Name"
+            label={t("Name")}
             help="name"
             error={errors.name}
-            hint={stored ? "Names can't be changed." : undefined}
+            hint={stored ? t("Names can't be changed.") : undefined}
           >
             {(id, describedBy) => (
               <Input
@@ -121,7 +122,7 @@ export function AccountForm({
             )}
           </Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Kind" help="kind">
+            <Field label={t("Kind")} help="kind">
               {(id) => (
                 <KindPicker
                   id={id}
@@ -132,7 +133,7 @@ export function AccountForm({
               )}
             </Field>
             <SelectField
-              label="Mode"
+              label={t("Mode")}
               help="mode"
               value={values.mode}
               options={CREDENTIAL_MODES.map((m) => ({
@@ -161,11 +162,14 @@ export function AccountForm({
           </>
         ) : (
           <ErrorBanner
-            title="Unknown kind"
-            error={`Kind '${values.kind}' is unknown to this proxy. Pick a supported kind to edit this credential; saving is disabled until then.`}
+            title={t("Unknown kind")}
+            error={t(
+              "Kind '{kind}' is unknown to this proxy. Pick a supported kind to edit this credential; saving is disabled until then.",
+              { kind: values.kind },
+            )}
           />
         )}
-        {error != null && <ErrorBanner error={error} title="Not saved" />}
+        {error != null && <ErrorBanner error={error} title={t("Not saved")} />}
         <DialogFooter>
           <Button
             type="button"
@@ -173,10 +177,10 @@ export function AccountForm({
             onClick={onCancel}
             disabled={pending}
           >
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button type="submit" disabled={pending || !kind}>
-            {pending ? "Saving…" : "Save"}
+            {pending ? t("Saving…") : t("Save")}
           </Button>
         </DialogFooter>
       </form>

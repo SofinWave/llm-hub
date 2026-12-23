@@ -37,6 +37,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { t } from "@/i18n";
 import { formatDateTime } from "@/lib/format";
 
 type Schemas = components["schemas"];
@@ -85,7 +86,7 @@ function PasswordField({
         onChange={(e) => onChange(e.target.value)}
       />
       <p className="text-muted-foreground text-xs">
-        At least {MIN_PASSWORD} characters.
+        {t("At least {n} characters.", { n: MIN_PASSWORD })}
       </p>
     </div>
   );
@@ -137,10 +138,10 @@ function UserDialog({
 
   const title =
     target.mode === "create"
-      ? "Add user"
+      ? t("Add user")
       : target.mode === "password"
-        ? `Reset password for ${target.user.username}`
-        : `Edit ${target.user.username}`;
+        ? t("Reset password for {username}", { username: target.user.username })
+        : t("Edit {username}", { username: target.user.username });
 
   return (
     <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
@@ -148,14 +149,14 @@ function UserDialog({
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>
           {target.mode === "password"
-            ? "The user signs in with the new password next time."
-            : "Roles and direct permissions add up."}
+            ? t("The user signs in with the new password next time.")
+            : t("Roles and direct permissions add up.")}
         </DialogDescription>
       </DialogHeader>
       <form className="space-y-4" onSubmit={submit}>
         {target.mode === "create" && (
           <div className="space-y-2">
-            <Label htmlFor="user-name">Username</Label>
+            <Label htmlFor="user-name">{t("Username")}</Label>
             <Input
               id="user-name"
               required
@@ -167,7 +168,7 @@ function UserDialog({
         {target.mode !== "access" && (
           <PasswordField
             id="user-password"
-            label={target.mode === "create" ? "Password" : "New password"}
+            label={target.mode === "create" ? t("Password") : t("New password")}
             value={password}
             onChange={setPassword}
           />
@@ -175,7 +176,7 @@ function UserDialog({
         {target.mode !== "password" && (
           <>
             <CheckList
-              legend="Roles"
+              legend={t("Roles")}
               options={roleNames}
               value={roles}
               onChange={setRoles}
@@ -187,10 +188,10 @@ function UserDialog({
             />
           </>
         )}
-        {error && <ErrorBanner error={error} title="Not saved" />}
+        {error && <ErrorBanner error={error} title={t("Not saved")} />}
         <DialogFooter>
           <Button type="submit" disabled={pending}>
-            Save
+            {t("Save")}
           </Button>
         </DialogFooter>
       </form>
@@ -234,15 +235,17 @@ function RoleDialog({
     <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
       <DialogHeader>
         <DialogTitle>
-          {existing ? `Edit role ${existing.name}` : "Add role"}
+          {existing
+            ? t("Edit role {name}", { name: existing.name })
+            : t("Add role")}
         </DialogTitle>
         <DialogDescription>
-          Users with this role get these permissions.
+          {t("Users with this role get these permissions.")}
         </DialogDescription>
       </DialogHeader>
       <form className="space-y-4" onSubmit={submit}>
         <div className="space-y-2">
-          <Label htmlFor="role-name">Name</Label>
+          <Label htmlFor="role-name">{t("Name")}</Label>
           <Input
             id="role-name"
             required
@@ -255,10 +258,10 @@ function RoleDialog({
           value={permissions}
           onChange={setPermissions}
         />
-        {error && <ErrorBanner error={error} title="Not saved" />}
+        {error && <ErrorBanner error={error} title={t("Not saved")} />}
         <DialogFooter>
           <Button type="submit" disabled={pending || !name.trim()}>
-            Save
+            {t("Save")}
           </Button>
         </DialogFooter>
       </form>
@@ -279,28 +282,30 @@ function UsersSection({
 
   return (
     <SectionCard
-      title="Users"
+      title={t("Users")}
       action={
         <Button size="sm" onClick={() => setTarget({ mode: "create" })}>
           <Plus aria-hidden />
-          Add user
+          {t("Add user")}
         </Button>
       }
     >
       {error && <ErrorBanner error={error} onRetry={() => void refetch()} />}
-      {update.error && <ErrorBanner error={update.error} title="Not saved" />}
+      {update.error && (
+        <ErrorBanner error={update.error} title={t("Not saved")} />
+      )}
       {isPending && !error && <PageSkeleton rows={1} />}
       {data && (
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Username</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Roles</TableHead>
-              <TableHead>Permissions</TableHead>
-              <TableHead>Last login</TableHead>
+              <TableHead>{t("Username")}</TableHead>
+              <TableHead>{t("Status")}</TableHead>
+              <TableHead>{t("Roles")}</TableHead>
+              <TableHead>{t("Permissions")}</TableHead>
+              <TableHead>{t("Last login")}</TableHead>
               <TableHead>
-                <span className="sr-only">Actions</span>
+                <span className="sr-only">{t("Actions")}</span>
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -310,7 +315,7 @@ function UsersSection({
                 <TableCell className="font-medium">{u.username}</TableCell>
                 <TableCell>
                   <Badge variant={u.is_active ? "secondary" : "outline"}>
-                    {u.is_active ? "Active" : "Inactive"}
+                    {u.is_active ? t("Active") : t("Inactive")}
                   </Badge>
                 </TableCell>
                 <TableCell>
@@ -321,7 +326,7 @@ function UsersSection({
                 </TableCell>
                 <TableCell className="whitespace-nowrap">
                   {u.last_login_at_ms == null
-                    ? "Never"
+                    ? t("Never signed in")
                     : formatDateTime(u.last_login_at_ms)}
                 </TableCell>
                 <TableCell>
@@ -330,23 +335,27 @@ function UsersSection({
                       size="sm"
                       variant="outline"
                       onClick={() => setTarget({ mode: "access", user: u })}
-                      aria-label={`Edit ${u.username}`}
+                      aria-label={t("Edit {username}", {
+                        username: u.username,
+                      })}
                     >
-                      Edit
+                      {t("Edit")}
                     </Button>
                     <Button
                       size="sm"
                       variant="outline"
                       onClick={() => setTarget({ mode: "password", user: u })}
-                      aria-label={`Reset password for ${u.username}`}
+                      aria-label={t("Reset password for {username}", {
+                        username: u.username,
+                      })}
                     >
-                      Reset password
+                      {t("Reset password")}
                     </Button>
                     <Button
                       size="sm"
                       variant="outline"
                       disabled={update.isPending}
-                      aria-label={`${u.is_active ? "Deactivate" : "Activate"} ${u.username}`}
+                      aria-label={`${u.is_active ? t("Deactivate") : t("Activate")} ${u.username}`}
                       onClick={() =>
                         update.mutate({
                           id: u.id,
@@ -354,7 +363,7 @@ function UsersSection({
                         })
                       }
                     >
-                      {u.is_active ? "Deactivate" : "Activate"}
+                      {u.is_active ? t("Deactivate") : t("Activate")}
                     </Button>
                   </div>
                 </TableCell>
@@ -398,21 +407,21 @@ function RolesSection({
 
   return (
     <SectionCard
-      title="Roles"
+      title={t("Roles")}
       action={
         <Button size="sm" onClick={() => setTarget({ mode: "create" })}>
           <Plus aria-hidden />
-          Add role
+          {t("Add role")}
         </Button>
       }
     >
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Name</TableHead>
-            <TableHead>Permissions</TableHead>
+            <TableHead>{t("Name")}</TableHead>
+            <TableHead>{t("Permissions")}</TableHead>
             <TableHead>
-              <span className="sr-only">Actions</span>
+              <span className="sr-only">{t("Actions")}</span>
             </TableHead>
           </TableRow>
         </TableHeader>
@@ -428,22 +437,22 @@ function RolesSection({
                   <Button
                     size="sm"
                     variant="outline"
-                    aria-label={`Edit role ${role.name}`}
+                    aria-label={t("Edit role {name}", { name: role.name })}
                     onClick={() => setTarget({ mode: "edit", role })}
                   >
-                    Edit
+                    {t("Edit")}
                   </Button>
                   {role.name !== ADMIN_ROLE && (
                     <Button
                       size="sm"
                       variant="outline"
-                      aria-label={`Delete role ${role.name}`}
+                      aria-label={t("Delete role {name}", { name: role.name })}
                       onClick={() => {
                         remove.reset();
                         setDeleting(role);
                       }}
                     >
-                      Delete
+                      {t("Delete")}
                     </Button>
                   )}
                 </div>
@@ -468,13 +477,13 @@ function RolesSection({
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(open) => !open && setDeleting(null)}
-        title={`Delete role ${deleting?.name ?? ""}?`}
-        description="Users and keys with this role lose its permissions."
-        confirmLabel="Delete"
+        title={t("Delete role {name}?", { name: deleting?.name ?? "" })}
+        description={t("Users and keys with this role lose its permissions.")}
+        confirmLabel={t("Delete")}
         destructive
         pending={remove.isPending}
         error={remove.error}
-        errorTitle="Not deleted"
+        errorTitle={t("Not deleted")}
         onConfirm={() => {
           if (deleting)
             remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) });
@@ -493,8 +502,8 @@ export function UsersScreen() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Users & Roles"
-        description="Who can sign in, and what they can do."
+        title={t("Users & Roles")}
+        description={t("Who can sign in, and what they can do.")}
       />
       <UsersSection roleNames={roleList.map((r) => r.name)} catalogue={names} />
       {roles.error && (

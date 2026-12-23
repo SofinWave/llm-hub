@@ -12,6 +12,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useSectionDraft } from "@/components/useSectionDraft";
+import { t } from "@/i18n";
 import { Field, SwitchField } from "./accounts/fields";
 
 type Draft = {
@@ -42,7 +43,9 @@ function retriesError(value: string) {
   const v = value.trim();
   return v === "" || (/^\d+$/.test(v) && Number(v) <= MAX_RETRIES)
     ? undefined
-    : `Retries must be a whole number from 0 to ${MAX_RETRIES}`;
+    : t("Retries must be a whole number from 0 to {max}", {
+        max: MAX_RETRIES,
+      });
 }
 
 function timeoutError(value: string) {
@@ -50,7 +53,7 @@ function timeoutError(value: string) {
   const n = Number(v);
   return v === "" || (/^\d+$/.test(v) && n >= 1 && n <= MAX_TIMEOUT_SECS)
     ? undefined
-    : `Timeout must be 1 to ${MAX_TIMEOUT_SECS} seconds`;
+    : t("Timeout must be 1 to {max} seconds", { max: MAX_TIMEOUT_SECS });
 }
 
 const toPayload = (d: Draft): components["schemas"]["SettingsPayload"] => ({
@@ -82,7 +85,7 @@ function portError(port: string) {
   const n = Number(port);
   return port.trim() !== "" && Number.isInteger(n) && n >= 1 && n <= 65535
     ? undefined
-    : "Port must be a whole number between 1 and 65535";
+    : t("Port must be a whole number between 1 and 65535");
 }
 
 export function SettingsScreen() {
@@ -121,9 +124,9 @@ export function SettingsScreen() {
       onSuccess: () => {
         saved(sent);
         setRestart(next);
-        notifySaved("Settings");
+        notifySaved(t("Settings"));
       },
-      onError: (e) => notifySaveFailed("Settings", e),
+      onError: (e) => notifySaveFailed(t("Settings"), e),
     });
   };
 
@@ -137,21 +140,27 @@ export function SettingsScreen() {
     <>
       <UnsavedGuard dirty={dirty} />
       <PageHeader
-        title="Settings"
-        description="Where the proxy listens, how it retries upstream calls, and how it keeps conversations on one credential. A port change needs a restart."
+        title={t("Settings")}
+        description={t(
+          "Where the proxy listens, how it retries upstream calls, and how it keeps conversations on one credential. A port change needs a restart.",
+        )}
       />
 
       {config.error && (
         <ErrorBanner error={config.error} onRetry={() => config.refetch()} />
       )}
-      {update.isError && <ErrorBanner error={update.error} title="Not saved" />}
+      {update.isError && (
+        <ErrorBanner error={update.error} title={t("Not saved")} />
+      )}
       {restart && !dirty && (
         <Alert>
-          <AlertTitle>Restart required</AlertTitle>
+          <AlertTitle>{t("Restart required")}</AlertTitle>
           <AlertDescription>
             <p>
-              The proxy keeps listening on its current port until it is
-              restarted. After a restart it will listen on {restart.port}.
+              {t(
+                "The proxy keeps listening on its current port until it is restarted. After a restart it will listen on {port}.",
+                { port: restart.port },
+              )}
             </p>
           </AlertDescription>
         </Alert>
@@ -160,13 +169,13 @@ export function SettingsScreen() {
 
       {draft && (
         <SectionCard
-          title="Daemon"
+          title={t("Daemon")}
           description={
-            managed ? "The port is managed by the Docker setup." : undefined
+            managed ? t("The port is managed by the Docker setup.") : undefined
           }
         >
           <div className="grid max-w-xl gap-4">
-            <Field label="Port" error={error}>
+            <Field label={t("Port")} error={error}>
               {(id, describedBy) => (
                 <Input
                   id={id}
@@ -184,17 +193,24 @@ export function SettingsScreen() {
 
       {draft && (
         <SectionCard
-          title="Session affinity"
-          description="Keep a conversation on the same account when a model has several credentials."
+          title={t("Session affinity")}
+          description={t(
+            "Keep a conversation on the same account when a model has several credentials.",
+          )}
         >
           <div className="grid max-w-xl gap-4">
             <SwitchField
-              label="Sticky sessions"
-              hint="Requests with the same header values go to the same credential."
+              label={t("Sticky sessions")}
+              hint={t(
+                "Requests with the same header values go to the same credential.",
+              )}
               checked={draft.affinityEnabled}
               onChange={(affinityEnabled) => change({ affinityEnabled })}
             />
-            <Field label="Affinity headers" hint="One header name per line.">
+            <Field
+              label={t("Affinity headers")}
+              hint={t("One header name per line.")}
+            >
               {(id, describedBy) => (
                 <Textarea
                   id={id}
@@ -212,14 +228,16 @@ export function SettingsScreen() {
 
       {draft && (
         <SectionCard
-          title="Retries and timeout"
-          description="Apply to every model."
+          title={t("Retries and timeout")}
+          description={t("Apply to every model.")}
         >
           <div className="grid max-w-xl grid-cols-1 gap-4 sm:grid-cols-2">
             <Field
-              label="Retries"
+              label={t("Retries")}
               error={retriesMessage}
-              hint="Extra attempts after a 429, 5xx, 529, network error or timeout."
+              hint={t(
+                "Extra attempts after a 429, 5xx, 529, network error or timeout.",
+              )}
             >
               {(id, describedBy) => (
                 <Input
@@ -232,9 +250,11 @@ export function SettingsScreen() {
               )}
             </Field>
             <Field
-              label="Request timeout (seconds)"
+              label={t("Request timeout (seconds)")}
               error={timeoutMessage}
-              hint="Per attempt, until the upstream starts answering. Empty means no limit."
+              hint={t(
+                "Per attempt, until the upstream starts answering. Empty means no limit.",
+              )}
             >
               {(id, describedBy) => (
                 <Input

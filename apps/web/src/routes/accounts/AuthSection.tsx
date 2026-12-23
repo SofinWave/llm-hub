@@ -3,6 +3,7 @@ import { useState } from "react";
 import { SecretField } from "@/components/SecretField";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { t } from "@/i18n";
 import {
   type AuthPayload,
   OAUTH_AUTH_TYPES,
@@ -11,10 +12,10 @@ import {
 import { Field, type SectionProps, SelectField } from "./fields";
 
 const AUTH_LABELS: Record<string, string> = {
-  api_key: "API key (x-api-key)",
-  bearer: "Bearer token",
-  anthropic_oauth: "Anthropic OAuth",
-  openai_oauth: "OpenAI OAuth",
+  api_key: t("API key (x-api-key)"),
+  bearer: t("Bearer token"),
+  anthropic_oauth: t("Anthropic OAuth"),
+  openai_oauth: t("OpenAI OAuth"),
 };
 
 type AuthSectionProps = SectionProps & {
@@ -38,9 +39,9 @@ export function AuthSection({
 
   return (
     <fieldset className="grid gap-3">
-      <legend className="mb-1 font-medium">Authentication</legend>
+      <legend className="mb-1 font-medium">{t("Authentication")}</legend>
       <SelectField
-        label="Auth type"
+        label={t("Auth type")}
         help="authType"
         value={values.authType}
         options={options}
@@ -48,14 +49,17 @@ export function AuthSection({
       />
       {SECRET_AUTH_TYPES.includes(values.authType) && (
         <Field
-          label={values.authType === "api_key" ? "API key" : "Token"}
+          label={values.authType === "api_key" ? t("API key") : t("Token")}
           help="secret"
           error={errors.secret}
           hint={
             sameAsStored && storedAuth && "value" in storedAuth ? (
               <span className="inline-flex items-center gap-1">
-                Leave blank to keep the stored value:
-                <SecretField value={storedAuth.value} label="stored secret" />
+                {t("Leave blank to keep the stored value:")}
+                <SecretField
+                  value={storedAuth.value}
+                  label={t("stored secret")}
+                />
               </span>
             ) : undefined
           }
@@ -66,7 +70,7 @@ export function AuthSection({
                 id={id}
                 type={showTyped ? "text" : "password"}
                 autoComplete="off"
-                placeholder={sameAsStored ? "Unchanged" : undefined}
+                placeholder={sameAsStored ? t("Unchanged") : undefined}
                 aria-describedby={describedBy}
                 aria-invalid={errors.secret ? true : undefined}
                 value={values.secret}
@@ -76,7 +80,9 @@ export function AuthSection({
                 type="button"
                 size="icon"
                 variant="ghost"
-                aria-label={showTyped ? "Hide typed value" : "Show typed value"}
+                aria-label={
+                  showTyped ? t("Hide typed value") : t("Show typed value")
+                }
                 onClick={() => setShowTyped((s) => !s)}
               >
                 {showTyped ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
@@ -88,8 +94,8 @@ export function AuthSection({
       {OAUTH_AUTH_TYPES.includes(values.authType) && (
         <p className="text-muted-foreground text-xs">
           {sameAsStored
-            ? "Stored tokens are kept. Use Sign in to replace them."
-            : "Save, then use Sign in to fetch tokens."}
+            ? t("Stored tokens are kept. Use Sign in to replace them.")
+            : t("Save, then use Sign in to fetch tokens.")}
         </p>
       )}
     </fieldset>

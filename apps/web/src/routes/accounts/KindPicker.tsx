@@ -15,6 +15,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { t } from "@/i18n";
 
 type KindPickerProps = {
   id: string;
@@ -47,9 +48,9 @@ export function KindPicker({ id, value, options, onChange }: KindPickerProps) {
       </PopoverTrigger>
       <PopoverContent className="w-(--radix-popover-trigger-width) p-0">
         <Command>
-          <CommandInput placeholder="Search providers…" />
+          <CommandInput placeholder={t("Search providers…")} />
           <CommandList>
-            <CommandEmpty>No provider found.</CommandEmpty>
+            <CommandEmpty>{t("No provider found.")}</CommandEmpty>
             {options.map((o) => (
               <CommandItem
                 key={o.value}

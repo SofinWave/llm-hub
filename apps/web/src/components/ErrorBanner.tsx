@@ -7,6 +7,7 @@ import {
   AlertTitle,
 } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
 
 type ErrorBannerProps = {
   error: unknown;
@@ -16,7 +17,7 @@ type ErrorBannerProps = {
 
 export function ErrorBanner({
   error,
-  title = "Request failed",
+  title = t("Request failed"),
   onRetry,
 }: ErrorBannerProps) {
   return (
@@ -27,7 +28,7 @@ export function ErrorBanner({
       {onRetry && (
         <AlertAction>
           <Button size="sm" variant="outline" onClick={onRetry}>
-            Retry
+            {t("Retry")}
           </Button>
         </AlertAction>
       )}

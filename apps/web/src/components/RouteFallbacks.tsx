@@ -7,6 +7,7 @@ import {
   AlertTitle,
 } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
 
 export function RoutePending() {
   return (
@@ -15,7 +16,7 @@ export function RoutePending() {
       className="flex items-center gap-2 text-muted-foreground text-sm"
     >
       <Loader2 aria-hidden className="size-4 animate-spin" />
-      Loading…
+      {t("Loading…")}
     </div>
   );
 }
@@ -31,11 +32,11 @@ export function RouteError({
   return (
     <Alert variant="destructive">
       <CircleAlert aria-hidden />
-      <AlertTitle>This screen failed to load</AlertTitle>
+      <AlertTitle>{t("This screen failed to load")}</AlertTitle>
       <AlertDescription>{errorText(error)}</AlertDescription>
       <AlertAction>
         <Button size="sm" variant="outline" onClick={onReload}>
-          Reload
+          {t("Reload")}
         </Button>
       </AlertAction>
     </Alert>

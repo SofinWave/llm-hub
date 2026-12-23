@@ -33,6 +33,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { t } from "@/i18n";
 import { AccountForm, type AccountFormResult } from "./AccountForm";
 import {
   blankAuth,
@@ -128,15 +129,17 @@ export function AccountsScreen() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Credentials"
-        description="Upstream accounts the proxy can send requests to. Mode controls whether a credential takes traffic, is only monitored, or is off."
+        title={t("Credentials")}
+        description={t(
+          "Upstream accounts the proxy can send requests to. Mode controls whether a credential takes traffic, is only monitored, or is off.",
+        )}
         actions={
           <Button
             disabled={kinds.length === 0}
             onClick={() => openForm({ mode: "create" })}
           >
             <Plus aria-hidden />
-            Add credential
+            {t("Add credential")}
           </Button>
         }
       />
@@ -151,7 +154,7 @@ export function AccountsScreen() {
         />
       )}
       {setMode.isError && (
-        <ErrorBanner error={setMode.error} title="Mode not changed" />
+        <ErrorBanner error={setMode.error} title={t("Mode not changed")} />
       )}
 
       {config.isPending && !loadError && <PageSkeleton rows={2} />}
@@ -159,8 +162,8 @@ export function AccountsScreen() {
       {config.data && credentials.length === 0 && (
         <ListEmpty
           icon={Server}
-          title="No credentials yet"
-          description="Add one, then list it as a target of a model."
+          title={t("No credentials yet")}
+          description={t("Add one, then list it as a target of a model.")}
         />
       )}
 
@@ -169,12 +172,12 @@ export function AccountsScreen() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Kind</TableHead>
-                <TableHead>Mode</TableHead>
-                <TableHead>Auth</TableHead>
-                <TableHead>Last test</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>{t("Name")}</TableHead>
+                <TableHead>{t("Kind")}</TableHead>
+                <TableHead>{t("Mode")}</TableHead>
+                <TableHead>{t("Auth")}</TableHead>
+                <TableHead>{t("Last test")}</TableHead>
+                <TableHead className="text-right">{t("Actions")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -207,10 +210,12 @@ export function AccountsScreen() {
           <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
             <DialogHeader>
               <DialogTitle>
-                {editing ? `Edit ${editing.name}` : "Add credential"}
+                {editing
+                  ? t("Edit {name}", { name: editing.name })
+                  : t("Add credential")}
               </DialogTitle>
               <DialogDescription>
-                Fields follow the selected kind. Changes apply on save.
+                {t("Fields follow the selected kind. Changes apply on save.")}
               </DialogDescription>
             </DialogHeader>
             <AccountForm
@@ -241,13 +246,15 @@ export function AccountsScreen() {
       <ConfirmDialog
         open={deleteTarget !== null}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
-        title={`Delete credential ${deleteTarget ?? ""}?`}
-        description="The proxy stops using it immediately. This can't be undone."
-        confirmLabel="Delete"
+        title={t("Delete credential {name}?", { name: deleteTarget ?? "" })}
+        description={t(
+          "The proxy stops using it immediately. This can't be undone.",
+        )}
+        confirmLabel={t("Delete")}
         destructive
         pending={remove.isPending}
         error={remove.error}
-        errorTitle="Couldn't delete"
+        errorTitle={t("Couldn't delete")}
         onConfirm={confirmDelete}
       />
     </div>
@@ -255,9 +262,9 @@ export function AccountsScreen() {
 }
 
 const MODE_LABELS: Record<CredentialMode, string> = {
-  enabled: "Enabled",
-  monitor: "Monitor",
-  disabled: "Disabled",
+  enabled: t("Enabled"),
+  monitor: t("Monitor"),
+  disabled: t("Disabled"),
 };
 
 type AccountRowProps = {
@@ -294,7 +301,7 @@ function AccountRow({
         <OptionSelect
           size="sm"
           className="w-32"
-          label={`Mode for ${p.name}`}
+          label={t("Mode for {name}", { name: p.name })}
           value={credentialMode(p)}
           disabled={modeBusy}
           options={CREDENTIAL_MODES.map((m) => ({
@@ -320,18 +327,24 @@ function AccountRow({
         <div className="flex justify-end gap-1">
           <Button size="sm" variant="ghost" onClick={onTest}>
             <FlaskConical aria-hidden />
-            <span className="sr-only">Test {p.name}</span>
+            <span className="sr-only">
+              {t("Test {name}", { name: p.name })}
+            </span>
           </Button>
           {kind?.login_flow && (
             <SignInAction credential={p} loginFlow={kind.login_flow} />
           )}
           <Button size="sm" variant="ghost" onClick={onEdit}>
             <Pencil aria-hidden />
-            <span className="sr-only">Edit {p.name}</span>
+            <span className="sr-only">
+              {t("Edit {name}", { name: p.name })}
+            </span>
           </Button>
           <Button size="sm" variant="ghost" onClick={onDelete}>
             <Trash2 aria-hidden />
-            <span className="sr-only">Delete {p.name}</span>
+            <span className="sr-only">
+              {t("Delete {name}", { name: p.name })}
+            </span>
           </Button>
         </div>
       </TableCell>
@@ -349,7 +362,7 @@ function AuthSummary({ credential }: { credential: CredentialPayload }) {
           <Badge variant="outline">{auth.type}</Badge>
           <SecretField
             value={auth.value}
-            label={`secret for ${credential.name}`}
+            label={t("secret for {name}", { name: credential.name })}
           />
         </span>
       );
@@ -359,7 +372,7 @@ function AuthSummary({ credential }: { credential: CredentialPayload }) {
         <span className="inline-flex items-center gap-2">
           <Badge variant="outline">{auth.type}</Badge>
           <span className="text-muted-foreground text-xs">
-            {auth.access_token ? "signed in" : "not signed in"}
+            {auth.access_token ? t("signed in") : t("not signed in")}
           </span>
         </span>
       );

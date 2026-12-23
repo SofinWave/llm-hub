@@ -31,6 +31,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { t } from "@/i18n";
 import { formatDateTime } from "@/lib/format";
 
 type Schemas = components["schemas"];
@@ -40,9 +41,10 @@ const when = (ms?: number | null, none = "-") =>
   ms == null ? none : formatDateTime(ms);
 
 function keyStatus(key: Key, now: number) {
-  if (key.revoked_at_ms != null) return "Revoked";
-  if (key.expires_at_ms != null && key.expires_at_ms <= now) return "Expired";
-  return "Active";
+  if (key.revoked_at_ms != null) return t("Revoked");
+  if (key.expires_at_ms != null && key.expires_at_ms <= now)
+    return t("Expired");
+  return t("Active");
 }
 
 /** End of the chosen local day, in epoch ms; undefined for no date. */
@@ -106,14 +108,14 @@ function CreateKeyDialog({
     >
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Create key</DialogTitle>
+          <DialogTitle>{t("Create key")}</DialogTitle>
           <DialogDescription>
-            A key can only get permissions you hold yourself.
+            {t("A key can only get permissions you hold yourself.")}
           </DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={submit}>
           <div className="space-y-2">
-            <Label htmlFor="key-name">Name</Label>
+            <Label htmlFor="key-name">{t("Name")}</Label>
             <Input
               id="key-name"
               required
@@ -122,7 +124,7 @@ function CreateKeyDialog({
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="key-expires">Expires (optional)</Label>
+            <Label htmlFor="key-expires">{t("Expires (optional)")}</Label>
             <Input
               id="key-expires"
               type="date"
@@ -132,7 +134,7 @@ function CreateKeyDialog({
           </div>
           {canListRoles && (
             <CheckList
-              legend="Roles"
+              legend={t("Roles")}
               options={(roles.data ?? []).map((r) => r.name)}
               value={roleNames}
               onChange={setRoleNames}
@@ -144,11 +146,11 @@ function CreateKeyDialog({
             onChange={setPermissions}
           />
           {create.error && (
-            <ErrorBanner error={create.error} title="Not created" />
+            <ErrorBanner error={create.error} title={t("Not created")} />
           )}
           <DialogFooter>
             <Button type="submit" disabled={!name.trim() || create.isPending}>
-              Create
+              {t("Create")}
             </Button>
           </DialogFooter>
         </form>
@@ -168,19 +170,21 @@ function SecretDialog({
     <Dialog open={secret !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Key created</DialogTitle>
-          <DialogDescription>This key is shown only once.</DialogDescription>
+          <DialogTitle>{t("Key created")}</DialogTitle>
+          <DialogDescription>
+            {t("This key is shown only once.")}
+          </DialogDescription>
         </DialogHeader>
         {secret && (
           <div className="flex items-center gap-2">
             <code className="min-w-0 flex-1 break-all rounded-md bg-muted px-2 py-1.5 font-mono text-xs">
               {secret}
             </code>
-            <CopyButton value={secret} label="Copy key" />
+            <CopyButton value={secret} label={t("Copy key")} />
           </div>
         )}
         <DialogFooter>
-          <Button onClick={onClose}>Done</Button>
+          <Button onClick={onClose}>{t("Done")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -198,12 +202,12 @@ export function KeysScreen() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Keys"
-        description="Virtual keys for /v1 requests."
+        title={t("Keys")}
+        description={t("Virtual keys for /v1 requests.")}
         actions={
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus aria-hidden />
-            Create key
+            {t("Create key")}
           </Button>
         }
       />
@@ -214,8 +218,8 @@ export function KeysScreen() {
       {data && data.length === 0 && (
         <ListEmpty
           icon={KeyRound}
-          title="No keys yet"
-          description="Create one to call the proxy."
+          title={t("No keys yet")}
+          description={t("Create one to call the proxy.")}
         />
       )}
 
@@ -224,14 +228,14 @@ export function KeysScreen() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Prefix</TableHead>
-                <TableHead>Created</TableHead>
-                <TableHead>Last used</TableHead>
-                <TableHead>Expires</TableHead>
-                <TableHead>Status</TableHead>
+                <TableHead>{t("Name")}</TableHead>
+                <TableHead>{t("Prefix")}</TableHead>
+                <TableHead>{t("Created")}</TableHead>
+                <TableHead>{t("Last used")}</TableHead>
+                <TableHead>{t("Expires")}</TableHead>
+                <TableHead>{t("Status")}</TableHead>
                 <TableHead>
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">{t("Actions")}</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -242,20 +246,23 @@ export function KeysScreen() {
                   <TableRow key={key.id}>
                     <TableCell className="font-medium">{key.name}</TableCell>
                     <TableCell className="font-mono text-xs">
-                      sk-hub-{key.prefix}…
+                      sk-hub-
+                      {key.prefix}…
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       {when(key.created_at_ms)}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
-                      {when(key.last_used_at_ms, "Never")}
+                      {when(key.last_used_at_ms, t("Never used"))}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
-                      {when(key.expires_at_ms, "Never")}
+                      {when(key.expires_at_ms, t("Never"))}
                     </TableCell>
                     <TableCell>
                       <Badge
-                        variant={status === "Active" ? "secondary" : "outline"}
+                        variant={
+                          status === t("Active") ? "secondary" : "outline"
+                        }
                       >
                         {status}
                       </Badge>
@@ -265,13 +272,13 @@ export function KeysScreen() {
                         <Button
                           size="sm"
                           variant="outline"
-                          aria-label={`Revoke ${key.name}`}
+                          aria-label={t("Revoke {name}", { name: key.name })}
                           onClick={() => {
                             revoke.reset();
                             setRevoking(key);
                           }}
                         >
-                          Revoke
+                          {t("Revoke")}
                         </Button>
                       )}
                     </TableCell>
@@ -295,13 +302,13 @@ export function KeysScreen() {
       <ConfirmDialog
         open={revoking !== null}
         onOpenChange={(open) => !open && setRevoking(null)}
-        title={`Revoke ${revoking?.name ?? "key"}?`}
-        description="Requests with this key stop working right away."
-        confirmLabel="Revoke"
+        title={t("Revoke {name}?", { name: revoking?.name ?? "key" })}
+        description={t("Requests with this key stop working right away.")}
+        confirmLabel={t("Revoke")}
         destructive
         pending={revoke.isPending}
         error={revoke.error}
-        errorTitle="Not revoked"
+        errorTitle={t("Not revoked")}
         onConfirm={() => {
           if (revoking)
             revoke.mutate(revoking.id, { onSuccess: () => setRevoking(null) });

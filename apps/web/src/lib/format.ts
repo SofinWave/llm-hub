@@ -1,3 +1,5 @@
+import { dateLocale } from "@/i18n";
+
 /** Compact uptime: the two largest units, e.g. 3725 -> "1h 2m". */
 export function formatUptime(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
@@ -16,7 +18,7 @@ export function formatNumber(n: number): string {
 }
 
 export function formatDateTime(epochMs: number): string {
-  return new Date(epochMs).toLocaleString("en-US");
+  return new Date(epochMs).toLocaleString(dateLocale);
 }
 
 /** Compact count: 950 -> "950", 1_234 -> "1.2K", 999_999 -> "1.0M". */

@@ -1,4 +1,5 @@
 import type { components } from "@/api/schema";
+import { t } from "@/i18n";
 
 type Schemas = components["schemas"];
 export type QuotaPayload = Schemas["QuotaPayload"];
@@ -89,13 +90,13 @@ const whole = (s: string) => s.trim() === "" || /^\d+$/.test(s.trim());
 
 /** Convenience checks only; the daemon stays the authority. */
 export function validateQuota(d: QuotaDraft): string | undefined {
-  if (d.provider === "") return "Choose a credential";
+  if (d.provider === "") return t("Choose a credential");
   if (d.windowKind === "rolling" && !ROLLING_RE.test(d.rolling.trim()))
-    return "Rolling window must be a number and a unit, e.g. 5h or 7d";
+    return t("Rolling window must be a number and a unit, e.g. 5h or 7d");
   if (![d.maxRequests, d.maxInputTokens, d.maxOutputTokens].every(whole))
-    return "Limits must be whole numbers";
+    return t("Limits must be whole numbers");
   const warn = d.warnPct.trim();
   if (warn !== "" && !(/^\d+$/.test(warn) && Number(warn) <= 100))
-    return "Warn % must be between 0 and 100";
+    return t("Warn % must be between 0 and 100");
   return undefined;
 }

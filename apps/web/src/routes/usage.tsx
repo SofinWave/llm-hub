@@ -32,6 +32,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { t } from "@/i18n";
 import { formatCompact, formatCost, formatNumber } from "@/lib/format";
 
 type Summary = components["schemas"]["UsageSummaryResponse"];
@@ -108,7 +109,7 @@ function DailyChart({ daily }: { daily: DailyRow[] }) {
           />
           <Bar
             dataKey="cost_usd"
-            name="Cost"
+            name={t("Cost")}
             fill="var(--primary)"
             radius={[4, 4, 0, 0]}
           />
@@ -164,21 +165,21 @@ function ModelTable({ models }: { models: ModelRow[] }) {
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Model</TableHead>
-          <TableHead>Provider</TableHead>
-          <TableHead className="text-right">Requests</TableHead>
-          <TableHead className="text-right">Input</TableHead>
-          <TableHead className="text-right">Output</TableHead>
-          <TableHead className="text-right">Cache read</TableHead>
-          <TableHead className="text-right">Cache write</TableHead>
+          <TableHead>{t("Model")}</TableHead>
+          <TableHead>{t("Provider")}</TableHead>
+          <TableHead className="text-right">{t("Requests")}</TableHead>
+          <TableHead className="text-right">{t("Input")}</TableHead>
+          <TableHead className="text-right">{t("Output")}</TableHead>
+          <TableHead className="text-right">{t("Cache read")}</TableHead>
+          <TableHead className="text-right">{t("Cache write")}</TableHead>
           <SortHead
-            label="Tokens"
+            label={t("Tokens")}
             active={sort.key === "tokens"}
             desc={sort.desc}
             onClick={() => toggle("tokens")}
           />
           <SortHead
-            label="Cost"
+            label={t("Cost")}
             active={sort.key === "cost"}
             desc={sort.desc}
             onClick={() => toggle("cost")}
@@ -239,21 +240,23 @@ export function UsageScreen() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Usage"
-        description="Requests, tokens and estimated cost served by this proxy."
+        title={t("Usage")}
+        description={t(
+          "Requests, tokens and estimated cost served by this proxy.",
+        )}
         actions={
           <>
             <ToggleGroup
               type="single"
               variant="outline"
               size="sm"
-              aria-label="Range"
+              aria-label={t("Range")}
               value={range}
               onValueChange={(r) => r && setRange(r as Range)}
             >
               {RANGES.map((r) => (
-                <ToggleGroupItem key={r} value={r} aria-label={r}>
-                  {r}
+                <ToggleGroupItem key={r} value={r} aria-label={t(r)}>
+                  {t(r)}
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
@@ -262,7 +265,7 @@ export function UsageScreen() {
               size="icon-sm"
               onClick={() => void refetch()}
               disabled={isFetching}
-              aria-label="Refresh"
+              aria-label={t("Refresh")}
             >
               <RefreshCw
                 aria-hidden
@@ -279,21 +282,23 @@ export function UsageScreen() {
       {data && data.daily.length === 0 && data.models.length === 0 && (
         <ListEmpty
           icon={BarChart3}
-          title="No usage in this range."
-          description="Pick a longer range, or send some requests through the proxy."
+          title={t("No usage in this range.")}
+          description={t(
+            "Pick a longer range, or send some requests through the proxy.",
+          )}
         />
       )}
 
       {data && (data.daily.length > 0 || data.models.length > 0) && (
         <>
           <section className="grid gap-4 sm:grid-cols-3">
-            <Stat label="Requests" value={formatNumber(totals.requests)} />
-            <Stat label="Tokens" value={formatCompact(totals.tokens)} />
-            <Stat label="Cost" value={formatCost(totals.cost)} />
+            <Stat label={t("Requests")} value={formatNumber(totals.requests)} />
+            <Stat label={t("Tokens")} value={formatCompact(totals.tokens)} />
+            <Stat label={t("Cost")} value={formatCost(totals.cost)} />
           </section>
           <Card size="sm">
             <CardHeader>
-              <CardTitle>Daily cost</CardTitle>
+              <CardTitle>{t("Daily cost")}</CardTitle>
             </CardHeader>
             <CardContent>
               <DailyChart daily={data.daily} />

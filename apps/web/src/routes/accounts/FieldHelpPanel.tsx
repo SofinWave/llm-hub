@@ -9,6 +9,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { t } from "@/i18n";
 import type { FieldHelp, HelpTopic } from "./fieldHelp";
 
 const OpenHelpContext = createContext<((topic: HelpTopic) => void) | null>(
@@ -63,7 +64,7 @@ export function FieldHelpProvider({
               </SheetDescription>
               {help.options && (
                 <section className="grid gap-2">
-                  <h3 className="font-medium">Options</h3>
+                  <h3 className="font-medium">{t("Options")}</h3>
                   <ul className="grid gap-2">
                     {help.options.map((o) => {
                       const selected = o.value === help.selected;
@@ -79,7 +80,7 @@ export function FieldHelpProvider({
                             {o.label}
                             {selected && (
                               <Badge variant="secondary" className="ml-auto">
-                                Selected
+                                {t("Selected")}
                               </Badge>
                             )}
                           </span>
@@ -113,7 +114,7 @@ export function HelpButton({
   return (
     <button
       type="button"
-      aria-label={`Help: ${label}`}
+      aria-label={t("Help: {label}", { label })}
       className="-my-1 rounded-full p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       onClick={() => openHelp(topic)}
     >

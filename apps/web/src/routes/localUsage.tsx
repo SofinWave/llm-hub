@@ -22,6 +22,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { t } from "@/i18n";
 import { formatCompact, formatCost, formatNumber } from "@/lib/format";
 
 type Summary = components["schemas"]["CollectedUsageSummaryResponse"];
@@ -78,13 +79,13 @@ function TotalsTable({
         <TableHeader>
           <TableRow>
             <TableHead>{keyLabel}</TableHead>
-            <TableHead className="text-right">Messages</TableHead>
-            <TableHead className="text-right">Input</TableHead>
-            <TableHead className="text-right">Output</TableHead>
-            <TableHead className="text-right">Cache read</TableHead>
-            <TableHead className="text-right">Cache write</TableHead>
-            <TableHead className="text-right">Tokens</TableHead>
-            <TableHead className="text-right">Cost</TableHead>
+            <TableHead className="text-right">{t("Messages")}</TableHead>
+            <TableHead className="text-right">{t("Input")}</TableHead>
+            <TableHead className="text-right">{t("Output")}</TableHead>
+            <TableHead className="text-right">{t("Cache read")}</TableHead>
+            <TableHead className="text-right">{t("Cache write")}</TableHead>
+            <TableHead className="text-right">{t("Tokens")}</TableHead>
+            <TableHead className="text-right">{t("Cost")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -140,21 +141,23 @@ export function LocalUsageScreen() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Local usage"
-        description="Usage of OpenCode, Claude Code and Codex on your machines, sent by llm-hub-collector and priced with the hub's pricing."
+        title={t("Local usage")}
+        description={t(
+          "Usage of OpenCode, Claude Code and Codex on your machines, sent by llm-hub-collector and priced with the hub's pricing.",
+        )}
         actions={
           <>
             <ToggleGroup
               type="single"
               variant="outline"
               size="sm"
-              aria-label="Range"
+              aria-label={t("Range")}
               value={range}
               onValueChange={(r) => r && setRange(r as Range)}
             >
               {RANGES.map((r) => (
-                <ToggleGroupItem key={r} value={r} aria-label={r}>
-                  {r}
+                <ToggleGroupItem key={r} value={r} aria-label={t(r)}>
+                  {t(r)}
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
@@ -163,7 +166,7 @@ export function LocalUsageScreen() {
               size="icon-sm"
               onClick={() => void refetch()}
               disabled={isFetching}
-              aria-label="Refresh"
+              aria-label={t("Refresh")}
             >
               <RefreshCw
                 aria-hidden
@@ -180,25 +183,35 @@ export function LocalUsageScreen() {
       {data && data.daily.length === 0 && (
         <ListEmpty
           icon={Laptop}
-          title="No collected usage in this range."
-          description="Run llm-hub-collector on a machine with a key that holds usage.ingest (see docs/collector.md)."
+          title={t("No collected usage in this range.")}
+          description={t(
+            "Run llm-hub-collector on a machine with a key that holds usage.ingest (see docs/collector.md).",
+          )}
         />
       )}
 
       {data && data.daily.length > 0 && (
         <>
           <section className="grid gap-4 sm:grid-cols-3">
-            <Stat label="Messages" value={formatNumber(totals.messages)} />
-            <Stat label="Tokens" value={formatCompact(totals.tokens)} />
-            <Stat label="Cost" value={formatCost(totals.cost)} />
+            <Stat label={t("Messages")} value={formatNumber(totals.messages)} />
+            <Stat label={t("Tokens")} value={formatCompact(totals.tokens)} />
+            <Stat label={t("Cost")} value={formatCost(totals.cost)} />
           </section>
-          <TotalsTable title="By model" keyLabel="Model" rows={data.models} />
           <TotalsTable
-            title="By machine"
-            keyLabel="Machine / source"
+            title={t("By model")}
+            keyLabel={t("Model")}
+            rows={data.models}
+          />
+          <TotalsTable
+            title={t("By machine")}
+            keyLabel={t("Machine / source")}
             rows={data.machines}
           />
-          <TotalsTable title="By day" keyLabel="Day" rows={newestFirst} />
+          <TotalsTable
+            title={t("By day")}
+            keyLabel={t("Day")}
+            rows={newestFirst}
+          />
         </>
       )}
     </div>

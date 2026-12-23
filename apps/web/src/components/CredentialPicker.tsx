@@ -13,6 +13,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { t } from "@/i18n";
 
 type CredentialPickerProps = {
   label: string;
@@ -46,9 +47,9 @@ export function CredentialPicker({
         >
           <span className={value === "" ? "text-muted-foreground" : ""}>
             {value === ""
-              ? "Select credential…"
+              ? t("Select credential…")
               : stale
-                ? `${value} (unavailable)`
+                ? t("{value} (unavailable)", { value })
                 : value}
           </span>
           <ChevronsUpDown className="opacity-50" aria-hidden />
@@ -56,9 +57,9 @@ export function CredentialPicker({
       </PopoverTrigger>
       <PopoverContent className="w-(--radix-popover-trigger-width) p-0">
         <Command>
-          <CommandInput placeholder="Search credentials…" />
+          <CommandInput placeholder={t("Search credentials…")} />
           <CommandList>
-            <CommandEmpty>No credential found.</CommandEmpty>
+            <CommandEmpty>{t("No credential found.")}</CommandEmpty>
             {credentials.map((name) => (
               <CommandItem
                 key={name}

@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { rich, t } from "@/i18n";
 import {
   type LoginDialogProps,
   ReplacesAuthNote,
@@ -84,65 +85,70 @@ export function MuseLoginDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Sign in {credentialName}</DialogTitle>
+          <DialogTitle>
+            {t("Sign in {name}", { name: credentialName })}
+          </DialogTitle>
           <DialogDescription>
-            Approve this proxy with your Meta account. The minted API key is
-            stored on this credential.
+            {t(
+              "Approve this proxy with your Meta account. The minted API key is stored on this credential.",
+            )}
           </DialogDescription>
         </DialogHeader>
         <ReplacesAuthNote replacesAuth={replacesAuth} />
-        {start.isPending && <p className="text-sm">Starting sign-in…</p>}
+        {start.isPending && <p className="text-sm">{t("Starting sign-in…")}</p>}
         {start.isError && (
           <ErrorBanner
             error={start.error}
-            title="Could not start sign-in"
+            title={t("Could not start sign-in")}
             onRetry={restart}
           />
         )}
         {session && (
           <div className="grid gap-3 text-sm">
             <p>
-              Open{" "}
-              <a
-                className="break-all underline"
-                href={session.authorization_url}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {session.authorization_url}
-              </a>{" "}
-              and enter this code:
+              {rich("Open {link} and enter this code:", {
+                link: (
+                  <a
+                    className="break-all underline"
+                    href={session.authorization_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {session.authorization_url}
+                  </a>
+                ),
+              })}
             </p>
             {session.user_code && (
               <div className="flex items-center gap-2">
                 <code className="rounded-md bg-muted px-3 py-1.5 font-mono text-lg tracking-widest">
                   {session.user_code}
                 </code>
-                <CopyButton value={session.user_code} label="Copy code" />
+                <CopyButton value={session.user_code} label={t("Copy code")} />
               </div>
             )}
             {failure != null ? (
               <>
-                <ErrorBanner error={failure} title="Sign-in failed" />
+                <ErrorBanner error={failure} title={t("Sign-in failed")} />
                 <div className="flex justify-end">
                   <Button variant="outline" onClick={startOver}>
-                    Start over
+                    {t("Start over")}
                   </Button>
                 </div>
               </>
             ) : poll ? (
               <div className="flex items-center justify-between gap-2">
                 <span className="text-muted-foreground">
-                  Waiting for approval…
+                  {t("Waiting for approval…")}
                 </span>
                 <Button variant="outline" onClick={() => setPoll(null)}>
-                  Stop checking
+                  {t("Stop checking")}
                 </Button>
               </div>
             ) : (
               <div className="flex items-center justify-between gap-2">
                 <span className="text-muted-foreground">
-                  Not checking for approval.
+                  {t("Not checking for approval.")}
                 </span>
                 {/* One check at a time: a second request on the same
                     state_id could race the first and lose an approval. */}
@@ -150,7 +156,7 @@ export function MuseLoginDialog({
                   disabled={complete.isPending}
                   onClick={() => setPoll({ delay: 0 })}
                 >
-                  Check again
+                  {t("Check again")}
                 </Button>
               </div>
             )}
