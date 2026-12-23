@@ -1,7 +1,7 @@
 # Dev overrides: cargo-watch + Vite behind Caddy. Host ports are published
 # only by .docker/compose/ports/*.yml when their HOST_MACHINE_*_PORT is set,
 # never here.
-name: cli-router-dev
+name: llm-hub-dev
 
 services:
   proxy:

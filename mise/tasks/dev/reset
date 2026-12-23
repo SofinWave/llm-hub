@@ -10,12 +10,12 @@ ROOT_TASKS="$(cd "$(dirname "$0")/.." && pwd)"
 
 cd "$PROJECT_ROOT"
 
-if stack_running cli-router-dev; then
+if stack_running llm-hub-dev; then
     echo "error: the dev stack is running. Run 'mise run local:docker:down' first." >&2
     exit 1
 fi
 
-VOLUME=cli-router-dev_pg-data-dev
+VOLUME=llm-hub-dev_pg-data-dev
 
 read -r -p "This deletes all dev data (Docker volume $VOLUME). Continue? [y/N] " answer || answer=""
 case "$answer" in
@@ -27,7 +27,7 @@ case "$answer" in
 esac
 
 # The postgres container keeps the volume in use even when stopped.
-docker compose -p cli-router-dev rm -f -s postgres >/dev/null 2>&1 || true
+docker compose -p llm-hub-dev rm -f -s postgres >/dev/null 2>&1 || true
 docker volume rm "$VOLUME" >/dev/null 2>&1 || true
 
 bash "$ROOT_TASKS/dev/import"

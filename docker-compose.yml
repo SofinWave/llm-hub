@@ -1,4 +1,4 @@
-name: cli-router
+name: llm-hub
 
 services:
   proxy:

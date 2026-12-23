@@ -273,7 +273,7 @@ assert "dev:import succeeds when prod stack up" "$rc" "0"
 assert "dev:import backs up proxy.db in the prod container" \
     "$(log_count '-p cli-router exec -T proxy sqlite3')" "1"
 assert "dev:import runs the importer in the dev project" \
-    "$(log_count '-p cli-router-dev run --rm')" "1"
+    "$(log_count '-p llm-hub-dev run --rm')" "1"
 assert "dev:import passes both SQLite files" \
     "$(log_count 'import-sqlite --proxy-db /import/proxy.db --pricing-db /import/pricing.db')" "1"
 assert "dev:import removes its plaintext backups" \
@@ -295,7 +295,7 @@ assert "dev:import omits --pricing-db" "$(log_count '--pricing-db')" "0"
 reset_env
 TZ_READLINK_TARGET=/var/db/timezone/zoneinfo/Asia/Ho_Chi_Minh
 export TZ_READLINK_TARGET
-DOCKER_STACK_UP=cli-router-dev
+DOCKER_STACK_UP=llm-hub-dev
 export DOCKER_STACK_UP
 mkdir -p "$HOME/.local/share/cli-router"
 : > "$HOME/.local/share/cli-router/proxy.db"
@@ -334,14 +334,14 @@ out=$(echo y | bash "$ROOT/mise/tasks/dev/reset" 2>&1)
 rc=$?
 assert "dev:reset with confirmation succeeds" "$rc" "0"
 assert "dev:reset removes the dev Postgres volume" \
-    "$(log_count 'volume rm cli-router-dev_pg-data-dev')" "1"
+    "$(log_count 'volume rm llm-hub-dev_pg-data-dev')" "1"
 assert "dev:reset re-imports" "$(log_count 'import-sqlite')" "1"
 
 # --- dev:reset refuses while the dev stack is up --------------------
 reset_env
 TZ_READLINK_TARGET=/var/db/timezone/zoneinfo/Asia/Ho_Chi_Minh
 export TZ_READLINK_TARGET
-DOCKER_STACK_UP=cli-router-dev
+DOCKER_STACK_UP=llm-hub-dev
 export DOCKER_STACK_UP
 out=$(echo y | bash "$ROOT/mise/tasks/dev/reset" 2>&1)
 rc=$?

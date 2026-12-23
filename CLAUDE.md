@@ -116,8 +116,8 @@ standalone by `deploy/compose.standalone.yml`) to a GitHub release, and copies t
 `.github/workflows/ci.yml` runs the gates. Caddy routes are shared by both sites in `.docker/caddy/routes.caddy` + `snippets.caddy`.
 
 **Stack layout:**
-- `docker-compose.yml` — base (prod): `proxy` + `postgres` + `caddy`, project `cli-router`, no host ports; the hub waits for a healthy Postgres.
-- `docker-compose.override.yml` — dev overrides: project `cli-router-dev`, `dev` build targets, `web` (Vite), bind mounts, dev Postgres credentials and a dev-only master key (`LLM_HUB_DEV_MASTER_KEY` overrides it).
+- `docker-compose.yml` — base (prod): `proxy` + `postgres` + `caddy`, project `llm-hub`, no host ports; the hub waits for a healthy Postgres.
+- `docker-compose.override.yml` — dev overrides: project `llm-hub-dev`, `dev` build targets, `web` (Vite), bind mounts, dev Postgres credentials and a dev-only master key (`LLM_HUB_DEV_MASTER_KEY` overrides it).
 - `.docker/compose/ports/*.yml` — published host ports, added only when their `HOST_MACHINE_<SERVICE>_PORT` variable is set. Defaults live in `mise.toml` `[env]` (`HOST_MACHINE_CADDY_PORT=8788`, `HOST_MACHINE_PROD_CADDY_PORT=8787`); `mise.local.toml.example` documents `false` to unpublish.
 - `.docker/caddy/Caddyfile` — single entrypoint: serves the homepage at `/` and the web UI at `/admin` (static in prod, Vite in dev), and reverse-proxies everything else to the proxy.
 - `crates/hub/Dockerfile` and `apps/web/Dockerfile` — `dev` / `builder` / `runner` stages.

@@ -176,7 +176,7 @@ against a database that already has config, requests or pricing. `passthrough` a
 requests have no owner, so they show for users with `usage.read_all` (the admin).
 
 Then sign in (step 3), create virtual keys, switch every client to the new URL and key, and
-stop the old local stack (`mise run prod:docker:down`). The SQLite copies hold your credential
+stop the old local stack (`docker compose -p cli-router down`). The SQLite copies hold your credential
 secrets **unencrypted**, so delete them once you are happy: `/app/llm-hub/shared/import/` on the VPS, and
 on your machine `./proxy.db`, `./pricing.db` and the copy inside the old container:
 
