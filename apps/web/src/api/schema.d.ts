@@ -4,7 +4,7 @@
  */
 
 export interface paths {
-    "/admin/account/usage": {
+    "/api/admin/account/usage": {
         parameters: {
             query?: never;
             header?: never;
@@ -20,7 +20,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/bridge/muse-web": {
+    "/api/admin/bridge/muse-web": {
         parameters: {
             query?: never;
             header?: never;
@@ -36,7 +36,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/bridge/muse-web/settings": {
+    "/api/admin/bridge/muse-web/settings": {
         parameters: {
             query?: never;
             header?: never;
@@ -52,7 +52,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/bridge/muse-web/tokens/rotate": {
+    "/api/admin/bridge/muse-web/tokens/rotate": {
         parameters: {
             query?: never;
             header?: never;
@@ -68,7 +68,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/collected-usage/summary": {
+    "/api/admin/collected-usage/summary": {
         parameters: {
             query?: never;
             header?: never;
@@ -84,7 +84,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/config": {
+    "/api/admin/config": {
         parameters: {
             query?: never;
             header?: never;
@@ -100,7 +100,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/credential-kinds": {
+    "/api/admin/credential-kinds": {
         parameters: {
             query?: never;
             header?: never;
@@ -116,7 +116,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/credentials": {
+    "/api/admin/credentials": {
         parameters: {
             query?: never;
             header?: never;
@@ -132,7 +132,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/credentials/{name}": {
+    "/api/admin/credentials/{name}": {
         parameters: {
             query?: never;
             header?: never;
@@ -148,7 +148,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/credentials/{name}/test": {
+    "/api/admin/credentials/{name}/test": {
         parameters: {
             query?: never;
             header?: never;
@@ -164,7 +164,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/keys": {
+    "/api/admin/keys": {
         parameters: {
             query?: never;
             header?: never;
@@ -180,7 +180,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/keys/{id}": {
+    "/api/admin/keys/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -196,7 +196,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/models": {
+    "/api/admin/models": {
         parameters: {
             query?: never;
             header?: never;
@@ -212,7 +212,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/oauth/anthropic/complete": {
+    "/api/admin/oauth/anthropic/complete": {
         parameters: {
             query?: never;
             header?: never;
@@ -228,7 +228,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/oauth/anthropic/start": {
+    "/api/admin/oauth/anthropic/start": {
         parameters: {
             query?: never;
             header?: never;
@@ -244,7 +244,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/oauth/muse/complete": {
+    "/api/admin/oauth/muse/complete": {
         parameters: {
             query?: never;
             header?: never;
@@ -260,7 +260,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/oauth/muse/start": {
+    "/api/admin/oauth/muse/start": {
         parameters: {
             query?: never;
             header?: never;
@@ -276,7 +276,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/oauth/openai/complete": {
+    "/api/admin/oauth/openai/complete": {
         parameters: {
             query?: never;
             header?: never;
@@ -292,7 +292,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/oauth/openai/start": {
+    "/api/admin/oauth/openai/start": {
         parameters: {
             query?: never;
             header?: never;
@@ -308,7 +308,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/permissions": {
+    "/api/admin/permissions": {
         parameters: {
             query?: never;
             header?: never;
@@ -324,7 +324,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/quota": {
+    "/api/admin/quota": {
         parameters: {
             query?: never;
             header?: never;
@@ -340,7 +340,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/quota/status": {
+    "/api/admin/quota/status": {
         parameters: {
             query?: never;
             header?: never;
@@ -356,7 +356,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/requests/recent": {
+    "/api/admin/requests/recent": {
         parameters: {
             query?: never;
             header?: never;
@@ -372,7 +372,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/roles": {
+    "/api/admin/roles": {
         parameters: {
             query?: never;
             header?: never;
@@ -388,7 +388,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/roles/{id}": {
+    "/api/admin/roles/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -404,7 +404,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/settings": {
+    "/api/admin/settings": {
         parameters: {
             query?: never;
             header?: never;
@@ -420,7 +420,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/status": {
+    "/api/admin/status": {
         parameters: {
             query?: never;
             header?: never;
@@ -436,7 +436,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/usage/summary": {
+    "/api/admin/usage/summary": {
         parameters: {
             query?: never;
             header?: never;
@@ -452,7 +452,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/users": {
+    "/api/admin/users": {
         parameters: {
             query?: never;
             header?: never;
@@ -468,7 +468,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/users/{id}": {
+    "/api/admin/users/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -670,7 +670,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
-         * @description `GET /admin/account/usage`
+         * @description `GET /api/admin/account/usage`
          *
          *     Merged account-level usage from all configured providers.
          */
@@ -682,7 +682,7 @@ export interface components {
             enabled?: boolean;
             headers?: string[];
         };
-        /** @description Affinity (sticky-auth) status reported by `GET /admin/status`. */
+        /** @description Affinity (sticky-auth) status reported by `GET /api/admin/status`. */
         AffinityStatus: {
             enabled: boolean;
             headers: string[];
@@ -790,7 +790,7 @@ export interface components {
             reasoning_tokens: number;
         };
         /**
-         * @description `GET /admin/collected-usage/summary?from_ms=<ms>&to_ms=<ms>` — collected
+         * @description `GET /api/admin/collected-usage/summary?from_ms=<ms>&to_ms=<ms>` — collected
          *     usage grouped three ways. Cost is the server price, else the source's.
          */
         CollectedUsageSummaryResponse: {
@@ -805,14 +805,14 @@ export interface components {
             /** Format: int64 */
             to_ms: number;
         };
-        /** @description `POST /admin/oauth/anthropic/complete` request body. */
+        /** @description `POST /api/admin/oauth/anthropic/complete` request body. */
         CompleteOAuthRequest: {
             /** @description The `code` value from the redirect URL (everything before `#`). */
             code: string;
             credential_name: string;
             state_id: string;
         };
-        /** @description `POST /admin/oauth/anthropic/complete` response. */
+        /** @description `POST /api/admin/oauth/anthropic/complete` response. */
         CompleteOAuthResponse: {
             config?: null | components["schemas"]["ConfigPayload"];
             error?: string | null;
@@ -824,7 +824,7 @@ export interface components {
             success: boolean;
         };
         /**
-         * @description `GET /admin/config` and `PUT /admin/config` body.
+         * @description `GET /api/admin/config` and `PUT /api/admin/config` body.
          *
          *     Mirrors `hub::config::Config` but lives outside the hub crate so the
          *     TUI can deserialise it without depending on the daemon.
@@ -854,7 +854,7 @@ export interface components {
             /** @description System prompt (included in count). */
             system?: string | null;
         };
-        /** @description `POST /admin/keys` */
+        /** @description `POST /api/admin/keys` */
         CreateApiKeyRequest: {
             /** Format: int64 */
             expires_at_ms?: number | null;
@@ -863,12 +863,12 @@ export interface components {
             permissions?: string[];
             roles?: string[];
         };
-        /** @description `POST /admin/keys` response: `key` is shown only this once. */
+        /** @description `POST /api/admin/keys` response: `key` is shown only this once. */
         CreateApiKeyResponse: {
             key: string;
             record: components["schemas"]["ApiKeyPayload"];
         };
-        /** @description `POST /admin/users` */
+        /** @description `POST /api/admin/users` */
         CreateUserRequest: {
             password: string;
             permissions?: string[];
@@ -886,8 +886,8 @@ export interface components {
             label: string;
             /**
              * @description Interactive sign-in flow the admin API offers for this kind:
-             *     `anthropic_oauth` (`/admin/oauth/anthropic/*`), `openai_oauth`
-             *     (`/admin/oauth/openai/*`) or `muse_device` (`/admin/oauth/muse/*`).
+             *     `anthropic_oauth` (`/api/admin/oauth/anthropic/*`), `openai_oauth`
+             *     (`/api/admin/oauth/openai/*`) or `muse_device` (`/api/admin/oauth/muse/*`).
              */
             login_flow?: string | null;
             /**
@@ -907,7 +907,7 @@ export interface components {
             thinking_levels: string[];
         };
         /**
-         * @description `GET /admin/credential-kinds` — one entry per credential kind, in the
+         * @description `GET /api/admin/credential-kinds` — one entry per credential kind, in the
          *     proxy's declaration order. Clients render the credential form from this
          *     instead of keeping their own per-kind rules.
          */
@@ -1126,11 +1126,11 @@ export interface components {
             /** Format: int64 */
             requests: number;
         };
-        /** @description The model list (`PUT /admin/models` replaces it whole). */
+        /** @description The model list (`PUT /api/admin/models` replaces it whole). */
         ModelsSectionPayload: {
             models: components["schemas"]["ModelEntryPayload"][];
         };
-        /** @description `GET /admin/bridge/muse-web` */
+        /** @description `GET /api/admin/bridge/muse-web` */
         MuseBridgeInfo: {
             /** @description Token the Chrome extension presents. */
             bridge_token: string;
@@ -1143,7 +1143,7 @@ export interface components {
             status: components["schemas"]["MuseBridgeStatusDto"];
             videos_dir: string;
         };
-        /** @description `PUT /admin/bridge/muse-web/settings` */
+        /** @description `PUT /api/admin/bridge/muse-web/settings` */
         MuseBridgeSettingsRequest: {
             /**
              * Format: int64
@@ -1214,7 +1214,7 @@ export interface components {
             top_p?: number | null;
         };
         /**
-         * @description `GET /admin/permissions`: the seeded catalogue. `llm.invoke:<glob>`
+         * @description `GET /api/admin/permissions`: the seeded catalogue. `llm.invoke:<glob>`
          *     names beyond `llm.invoke:*` are free-form.
          */
         PermissionCatalogue: {
@@ -1269,7 +1269,7 @@ export interface components {
             /** Format: int64 */
             window_resets_in_ms: number;
         };
-        /** @description `GET /admin/quota/status` */
+        /** @description `GET /api/admin/quota/status` */
         QuotaStatusListDto: {
             quotas: components["schemas"]["QuotaStatusDto"][];
         };
@@ -1310,7 +1310,7 @@ export interface components {
              */
             upstream_model?: string | null;
         };
-        /** @description `GET /admin/requests/recent?limit=N&offset=M` */
+        /** @description `GET /api/admin/requests/recent?limit=N&offset=M` */
         RecentRequestsResponse: {
             items: components["schemas"]["RecentRequestItem"][];
             /** Format: int64 */
@@ -1348,7 +1348,7 @@ export interface components {
             permissions: string[];
         };
         /**
-         * @description `POST /admin/roles` and `PUT /admin/roles/{id}` (the name is ignored on
+         * @description `POST /api/admin/roles` and `PUT /api/admin/roles/{id}` (the name is ignored on
          *     update).
          */
         RoleRequest: {
@@ -1372,7 +1372,7 @@ export interface components {
         /** @enum {string} */
         RoutingStrategyPayload: "failover" | "round_robin";
         /**
-         * @description Daemon-level settings (`PUT /admin/settings`). A `None` affinity or router
+         * @description Daemon-level settings (`PUT /api/admin/settings`). A `None` affinity or router
          *     keeps the current value.
          */
         SettingsPayload: {
@@ -1382,13 +1382,13 @@ export interface components {
             router?: null | components["schemas"]["RouterSettingsPayload"];
         };
         /**
-         * @description `POST /admin/oauth/anthropic/start` request body — names the credential
+         * @description `POST /api/admin/oauth/anthropic/start` request body — names the credential
          *     whose auth will be replaced once the flow completes.
          */
         StartOAuthRequest: {
             credential_name: string;
         };
-        /** @description `POST /admin/oauth/anthropic/start` response. */
+        /** @description `POST /api/admin/oauth/anthropic/start` response. */
         StartOAuthResponse: {
             /**
              * @description Open this in a browser. Anthropic redirects to a manual-callback
@@ -1406,7 +1406,7 @@ export interface components {
              */
             user_code?: string | null;
         };
-        /** @description `GET /admin/status` */
+        /** @description `GET /api/admin/status` */
         StatusResponse: {
             /** @description Current affinity (sticky-auth) configuration. */
             affinity: components["schemas"]["AffinityStatus"];
@@ -1462,7 +1462,7 @@ export interface components {
             format: string;
             name: string;
         };
-        /** @description `POST /admin/credentials/:name/test` request body. */
+        /** @description `POST /api/admin/credentials/:name/test` request body. */
         TestProviderRequest: {
             /**
              * @description Upstream model id to ping with (e.g. `"claude-3-5-haiku-latest"` for an
@@ -1470,7 +1470,7 @@ export interface components {
              */
             model: string;
         };
-        /** @description `POST /admin/credentials/:name/test` */
+        /** @description `POST /api/admin/credentials/:name/test` */
         TestProviderResponse: {
             error?: string | null;
             /** Format: int64 */
@@ -1479,7 +1479,7 @@ export interface components {
             status_code?: number | null;
             success: boolean;
         };
-        /** @description `PUT /admin/users/{id}` — omitted fields stay unchanged. */
+        /** @description `PUT /api/admin/users/{id}` — omitted fields stay unchanged. */
         UpdateUserRequest: {
             is_active?: boolean | null;
             password?: string | null;
@@ -1492,7 +1492,7 @@ export interface components {
             used: number;
         };
         /**
-         * @description `GET /admin/usage/summary?from=<ms>&to=<ms>`
+         * @description `GET /api/admin/usage/summary?from=<ms>&to=<ms>`
          *
          *     Server-side aggregated view of the proxy's request log. `from`/`to` are
          *     inclusive epoch milliseconds. Both arrays are empty when no rows match.

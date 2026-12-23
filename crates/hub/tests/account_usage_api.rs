@@ -1,4 +1,4 @@
-//! Integration test: GET /admin/account/usage with stub adapters.
+//! Integration test: GET /api/admin/account/usage with stub adapters.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -137,11 +137,11 @@ async fn account_usage_endpoint_returns_merged_providers() {
 
     let uc = Arc::new(GetAccountUsage::new(Arc::new(map), Arc::new(StubRead)));
     let app = Router::new()
-        .route("/admin/account/usage", get(handler))
+        .route("/api/admin/account/usage", get(handler))
         .with_state(uc);
 
     let req = Request::builder()
-        .uri("/admin/account/usage")
+        .uri("/api/admin/account/usage")
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -181,11 +181,11 @@ async fn account_usage_endpoint_returns_error_provider() {
 
     let uc = Arc::new(GetAccountUsage::new(Arc::new(map), Arc::new(StubRead)));
     let app = Router::new()
-        .route("/admin/account/usage", get(handler))
+        .route("/api/admin/account/usage", get(handler))
         .with_state(uc);
 
     let req = Request::builder()
-        .uri("/admin/account/usage")
+        .uri("/api/admin/account/usage")
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();

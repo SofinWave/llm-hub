@@ -17,14 +17,14 @@ type Schemas = components["schemas"];
 type ConfigPayload = Schemas["ConfigPayload"];
 
 const baseRoutes: FakeRoutes = {
-  "GET /admin/config": () => json<ConfigPayload>(config),
-  "GET /admin/credential-kinds": () =>
+  "GET /api/admin/config": () => json<ConfigPayload>(config),
+  "GET /api/admin/credential-kinds": () =>
     json<Schemas["CredentialKindsResponse"]>(kinds),
 };
 
 function renderAccounts(extra: FakeRoutes = {}) {
   const user = userEvent.setup();
-  const view = renderApp("/ui/credentials", { ...baseRoutes, ...extra });
+  const view = renderApp("/admin/credentials", { ...baseRoutes, ...extra });
   return { user, ...view };
 }
 
@@ -88,7 +88,7 @@ describe("Credentials screen", () => {
       json<ConfigPayload>(config),
     );
     const { user } = renderAccounts({
-      "PUT /admin/credentials/main-anthropic": put.handler,
+      "PUT /api/admin/credentials/main-anthropic": put.handler,
     });
     const row = await rowFor("main-anthropic");
     await user.click(row.getByRole("button", { name: "Edit main-anthropic" }));
@@ -120,7 +120,7 @@ describe("Credentials screen", () => {
       json<ConfigPayload>(config),
     );
     const { user } = renderAccounts({
-      "PUT /admin/credentials/main-anthropic": put.handler,
+      "PUT /api/admin/credentials/main-anthropic": put.handler,
     });
     const row = await rowFor("main-anthropic");
     await user.click(row.getByRole("button", { name: "Edit main-anthropic" }));
@@ -179,7 +179,7 @@ describe("Credentials screen", () => {
       json<ConfigPayload>(config),
     );
     const { user } = renderAccounts({
-      "POST /admin/credentials": post.handler,
+      "POST /api/admin/credentials": post.handler,
     });
     await user.click(
       await screen.findByRole("button", { name: "Add credential" }),
@@ -247,7 +247,7 @@ describe("Credentials screen", () => {
       json<ConfigPayload>(config),
     );
     const { user } = renderAccounts({
-      "POST /admin/credentials": post.handler,
+      "POST /api/admin/credentials": post.handler,
     });
     await user.click(
       await screen.findByRole("button", { name: "Add credential" }),
@@ -275,7 +275,7 @@ describe("Credentials screen", () => {
 
   it("server 400 keeps edits and shows message", async () => {
     const { user } = renderAccounts({
-      "PUT /admin/credentials/main-anthropic": () =>
+      "PUT /api/admin/credentials/main-anthropic": () =>
         json<Schemas["ApiError"]>({ error: "bad url" }, { status: 400 }),
     });
     const row = await rowFor("main-anthropic");
@@ -292,7 +292,7 @@ describe("Credentials screen", () => {
   it("delete requires confirmation", async () => {
     let deletes = 0;
     const { user } = renderAccounts({
-      "DELETE /admin/credentials/zai-coder": () => {
+      "DELETE /api/admin/credentials/zai-coder": () => {
         deletes += 1;
         return json<ConfigPayload>({
           ...config,
@@ -322,7 +322,7 @@ describe("Credentials screen", () => {
 
   it("shows the server message when a delete is rejected", async () => {
     const { user } = renderAccounts({
-      "DELETE /admin/credentials/main-anthropic": () =>
+      "DELETE /api/admin/credentials/main-anthropic": () =>
         json<Schemas["ErrorEnvelope"]>(
           {
             error: {
@@ -353,7 +353,7 @@ describe("Credentials screen", () => {
       json<ConfigPayload>(config),
     );
     const { user } = renderAccounts({
-      "PUT /admin/credentials/main-anthropic": put.handler,
+      "PUT /api/admin/credentials/main-anthropic": put.handler,
     });
     const row = await rowFor("main-anthropic");
 
@@ -383,7 +383,7 @@ describe("Credentials screen", () => {
       json<ConfigPayload>(config),
     );
     const { user } = renderAccounts({
-      "GET /admin/config": () => {
+      "GET /api/admin/config": () => {
         reads += 1;
         if (reads === 1) return json<ConfigPayload>(config);
         // Another client changed the base URL after this page loaded.
@@ -396,7 +396,7 @@ describe("Credentials screen", () => {
           ),
         });
       },
-      "PUT /admin/credentials/main-anthropic": put.handler,
+      "PUT /api/admin/credentials/main-anthropic": put.handler,
     });
     const row = await rowFor("main-anthropic");
 
@@ -423,7 +423,7 @@ describe("Credentials screen", () => {
       }),
     );
     const { user } = renderAccounts({
-      "POST /admin/credentials/main-anthropic/test": post.handler,
+      "POST /api/admin/credentials/main-anthropic/test": post.handler,
     });
     const row = await rowFor("main-anthropic");
     await user.click(row.getByRole("button", { name: "Test main-anthropic" }));
@@ -446,7 +446,7 @@ describe("Credentials screen", () => {
       json<ConfigPayload>(config),
     );
     const { user } = renderAccounts({
-      "PUT /admin/credentials/zai-coder": put.handler,
+      "PUT /api/admin/credentials/zai-coder": put.handler,
     });
     const row = await rowFor("zai-coder");
     await user.click(row.getByRole("button", { name: "Edit zai-coder" }));
@@ -488,7 +488,7 @@ describe("Credentials screen", () => {
       auth: { type: "api_key", value: "old-key" },
     };
     const { user } = renderAccounts({
-      "GET /admin/config": () =>
+      "GET /api/admin/config": () =>
         json<ConfigPayload>({ ...config, credentials: [legacy] }),
     });
     const row = await rowFor("old-one");

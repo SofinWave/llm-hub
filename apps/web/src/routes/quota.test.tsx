@@ -14,9 +14,9 @@ type Section = Schemas["QuotaSectionPayload"];
 function setup(current: ConfigPayload, status = 200, message = "") {
   const user = userEvent.setup();
   const bodies: Section[] = [];
-  const view = renderApp("/ui/quota", {
-    "GET /admin/config": () => json<ConfigPayload>(current),
-    "PUT /admin/quota": async (req) => {
+  const view = renderApp("/admin/quota", {
+    "GET /api/admin/config": () => json<ConfigPayload>(current),
+    "PUT /api/admin/quota": async (req) => {
       bodies.push((await req.clone().json()) as Section);
       if (status !== 200)
         return json<Schemas["ErrorEnvelope"]>(
@@ -199,17 +199,18 @@ describe("Quota screen", () => {
   it("does not block navigation after a successful save", async () => {
     let stored = config;
     const user = userEvent.setup();
-    const view = renderApp("/ui/quota", {
-      "GET /admin/config": () => json<ConfigPayload>(stored),
-      "PUT /admin/quota": async (req) => {
+    const view = renderApp("/admin/quota", {
+      "GET /api/admin/config": () => json<ConfigPayload>(stored),
+      "PUT /api/admin/quota": async (req) => {
         const body = (await req.json()) as Section;
         stored = { ...stored, ...body };
         return json<ConfigPayload>(stored);
       },
-      "GET /admin/status": () => json({}),
-      "GET /admin/usage/summary": () =>
+      "GET /api/admin/status": () => json({}),
+      "GET /api/admin/usage/summary": () =>
         json({ from_ms: 0, to_ms: 0, daily: [], models: [] }),
-      "GET /admin/requests/recent": () => json({ items: [], total_count: 0 }),
+      "GET /api/admin/requests/recent": () =>
+        json({ items: [], total_count: 0 }),
     });
     await screen.findByRole("button", { name: "Add quota rule" });
     await user.click(screen.getByRole("button", { name: "Add quota rule" }));
@@ -232,9 +233,9 @@ describe("Quota screen", () => {
     });
     let stored = config;
     const user = userEvent.setup();
-    renderApp("/ui/quota", {
-      "GET /admin/config": () => json<ConfigPayload>(stored),
-      "PUT /admin/quota": async (req) => {
+    renderApp("/admin/quota", {
+      "GET /api/admin/config": () => json<ConfigPayload>(stored),
+      "PUT /api/admin/quota": async (req) => {
         const body = (await req.json()) as Section;
         await gate;
         stored = { ...stored, ...body };

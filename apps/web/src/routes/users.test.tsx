@@ -28,14 +28,14 @@ function setup() {
   let users: User[] = [alice];
   const updates: Schemas["UpdateUserRequest"][] = [];
   const deletedRoles: string[] = [];
-  const view = renderApp("/ui/users", {
-    "GET /admin/users": () => json<User[]>(users),
-    "GET /admin/roles": () => json<Role[]>(roles),
-    "GET /admin/permissions": () =>
+  const view = renderApp("/admin/users", {
+    "GET /api/admin/users": () => json<User[]>(users),
+    "GET /api/admin/roles": () => json<Role[]>(roles),
+    "GET /api/admin/permissions": () =>
       json<Schemas["PermissionCatalogue"]>({
         names: ["llm.invoke:*", "usage.read", "keys.manage", "users.manage"],
       }),
-    "PUT /admin/users/2": async (req) => {
+    "PUT /api/admin/users/2": async (req) => {
       const body = (await req.clone().json()) as Schemas["UpdateUserRequest"];
       updates.push(body);
       users = users.map((u) =>
@@ -43,7 +43,7 @@ function setup() {
       );
       return json<User>(users[0]);
     },
-    "DELETE /admin/roles/2": (req) => {
+    "DELETE /api/admin/roles/2": (req) => {
       deletedRoles.push(new URL(req.url).pathname);
       return new Response(null, { status: 204 });
     },
@@ -80,6 +80,6 @@ describe("Users & Roles screen", () => {
     );
     const confirm = await screen.findByRole("alertdialog");
     await user.click(within(confirm).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(deletedRoles).toEqual(["/admin/roles/2"]));
+    await waitFor(() => expect(deletedRoles).toEqual(["/api/admin/roles/2"]));
   });
 });

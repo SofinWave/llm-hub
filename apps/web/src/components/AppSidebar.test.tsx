@@ -7,13 +7,13 @@ import { adminMe, renderApp } from "@/test/renderApp";
 type MeResponse = components["schemas"]["MeResponse"];
 
 function renderAs(permissions: string[]) {
-  renderApp("/ui/status", {
+  renderApp("/admin/status", {
     "GET /auth/me": () =>
       json<MeResponse>({ id: 2, username: "viewer", permissions }),
-    "GET /admin/status": () => json({}),
-    "GET /admin/usage/summary": () =>
+    "GET /api/admin/status": () => json({}),
+    "GET /api/admin/usage/summary": () =>
       json({ from_ms: 0, to_ms: 0, daily: [], models: [] }),
-    "GET /admin/requests/recent": () => json({ items: [], total_count: 0 }),
+    "GET /api/admin/requests/recent": () => json({ items: [], total_count: 0 }),
   });
 }
 

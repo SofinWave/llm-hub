@@ -1,4 +1,4 @@
-//! `/admin/*` and `/auth/*`: sessions, the permission map, login limits,
+//! `/api/admin/*` and `/auth/*`: sessions, the permission map, login limits,
 //! and the access API (keys, users, roles).
 
 mod common;
@@ -91,7 +91,12 @@ impl Hub {
 #[tokio::test]
 async fn admin_without_session_is_401() {
     let h = hub().await;
-    for path in ["/admin/status", "/admin/config", "/metrics", "/auth/me"] {
+    for path in [
+        "/api/admin/status",
+        "/api/admin/config",
+        "/metrics",
+        "/auth/me",
+    ] {
         let r = h
             .client
             .get(format!("{}{path}", h.base))
@@ -101,7 +106,7 @@ async fn admin_without_session_is_401() {
         assert_eq!(r.status(), 401, "{path}");
     }
     let r = h
-        .get("/admin/status", "not-a-session")
+        .get("/api/admin/status", "not-a-session")
         .send()
         .await
         .unwrap();
@@ -247,15 +252,19 @@ async fn permission_map_is_enforced() {
     let h = hub().await;
     h.user("reader", &[], &["usage.read"]).await;
     let token = h.token("reader").await;
-    for path in ["/admin/requests/recent", "/admin/status", "/metrics"] {
+    for path in [
+        "/api/admin/requests/recent",
+        "/api/admin/status",
+        "/metrics",
+    ] {
         let r = h.get(path, &token).send().await.unwrap();
         assert_eq!(r.status(), 200, "{path}");
     }
     for path in [
-        "/admin/config",
-        "/admin/account/usage",
-        "/admin/users",
-        "/admin/keys",
+        "/api/admin/config",
+        "/api/admin/account/usage",
+        "/api/admin/users",
+        "/api/admin/keys",
     ] {
         let r = h.get(path, &token).send().await.unwrap();
         assert_eq!(r.status(), 403, "{path}");
@@ -264,7 +273,7 @@ async fn permission_map_is_enforced() {
     }
     let r = h
         .client
-        .put(format!("{}/admin/models", h.base))
+        .put(format!("{}/api/admin/models", h.base))
         .bearer_auth(&token)
         .json(&json!({"models": []}))
         .send()
@@ -320,7 +329,7 @@ async fn key_creation_respects_owner_and_secret_shown_once() {
     let token = h.token("alice").await;
     let create = |permissions: Value| {
         h.client
-            .post(format!("{}/admin/keys", h.base))
+            .post(format!("{}/api/admin/keys", h.base))
             .bearer_auth(&token)
             .json(&json!({"name": "ci", "roles": [], "permissions": permissions}))
             .send()
@@ -335,7 +344,7 @@ async fn key_creation_respects_owner_and_secret_shown_once() {
     assert_eq!(body["record"]["prefix"].as_str().unwrap(), &secret[7..15]);
 
     let list: Value = h
-        .get("/admin/keys", &token)
+        .get("/api/admin/keys", &token)
         .send()
         .await
         .unwrap()
@@ -349,14 +358,14 @@ async fn key_creation_respects_owner_and_secret_shown_once() {
 
     let r = h
         .client
-        .delete(format!("{}/admin/keys/{id}", h.base))
+        .delete(format!("{}/api/admin/keys/{id}", h.base))
         .bearer_auth(&token)
         .send()
         .await
         .unwrap();
     assert_eq!(r.status(), 204);
     let list: Value = h
-        .get("/admin/keys", &token)
+        .get("/api/admin/keys", &token)
         .send()
         .await
         .unwrap()
@@ -372,12 +381,12 @@ async fn users_and_roles_api_needs_users_manage() {
     h.user("root", &["admin"], &[]).await;
     h.user("alice", &[], &["usage.read"]).await;
     let alice = h.token("alice").await;
-    let r = h.get("/admin/users", &alice).send().await.unwrap();
+    let r = h.get("/api/admin/users", &alice).send().await.unwrap();
     assert_eq!(r.status(), 403);
 
     let root = h.token("root").await;
     let users: Value = h
-        .get("/admin/users", &root)
+        .get("/api/admin/users", &root)
         .send()
         .await
         .unwrap()
@@ -387,7 +396,7 @@ async fn users_and_roles_api_needs_users_manage() {
     assert_eq!(users.as_array().unwrap().len(), 2);
     let r = h
         .client
-        .post(format!("{}/admin/users", h.base))
+        .post(format!("{}/api/admin/users", h.base))
         .bearer_auth(&root)
         .json(&json!({"username": "bob", "password": "long enough", "roles": [], "permissions": ["usage.read"]}))
         .send()
@@ -397,7 +406,7 @@ async fn users_and_roles_api_needs_users_manage() {
     let bob: Value = r.json().await.unwrap();
     let r = h
         .client
-        .put(format!("{}/admin/users/{}", h.base, bob["id"]))
+        .put(format!("{}/api/admin/users/{}", h.base, bob["id"]))
         .bearer_auth(&root)
         .json(&json!({"is_active": false}))
         .send()
@@ -409,7 +418,7 @@ async fn users_and_roles_api_needs_users_manage() {
 
     let r = h
         .client
-        .post(format!("{}/admin/roles", h.base))
+        .post(format!("{}/api/admin/roles", h.base))
         .bearer_auth(&root)
         .json(&json!({"name": "reader", "permissions": ["usage.read"]}))
         .send()
@@ -417,7 +426,7 @@ async fn users_and_roles_api_needs_users_manage() {
         .unwrap();
     assert_eq!(r.status(), 201);
     let roles: Value = h
-        .get("/admin/roles", &root)
+        .get("/api/admin/roles", &root)
         .send()
         .await
         .unwrap()
@@ -433,14 +442,14 @@ async fn users_and_roles_api_needs_users_manage() {
         .clone();
     let r = h
         .client
-        .delete(format!("{}/admin/roles/{admin_id}", h.base))
+        .delete(format!("{}/api/admin/roles/{admin_id}", h.base))
         .bearer_auth(&root)
         .send()
         .await
         .unwrap();
     assert_eq!(r.status(), 409);
     let catalogue: Value = h
-        .get("/admin/permissions", &root)
+        .get("/api/admin/permissions", &root)
         .send()
         .await
         .unwrap()
@@ -469,7 +478,7 @@ async fn admin_ignores_the_host_header() {
     h.user("alice", &[], &["usage.read"]).await;
     let token = h.token("alice").await;
     let r = h
-        .get("/admin/status", &token)
+        .get("/api/admin/status", &token)
         .header("host", "hub.example.com")
         .send()
         .await
@@ -524,7 +533,7 @@ impl Hub {
     }
 
     async fn recent(&self, token: &str, query: &str) -> Value {
-        self.get(&format!("/admin/requests/recent{query}"), token)
+        self.get(&format!("/api/admin/requests/recent{query}"), token)
             .send()
             .await
             .unwrap()
@@ -572,7 +581,7 @@ async fn config_secrets_need_credentials_write() {
 
     let token = h.token("viewer").await;
     let body: Value = h
-        .get("/admin/config", &token)
+        .get("/api/admin/config", &token)
         .send()
         .await
         .unwrap()
@@ -583,7 +592,7 @@ async fn config_secrets_need_credentials_write() {
 
     let token = h.token("editor").await;
     let body: Value = h
-        .get("/admin/config", &token)
+        .get("/api/admin/config", &token)
         .send()
         .await
         .unwrap()

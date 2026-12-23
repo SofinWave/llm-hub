@@ -63,7 +63,7 @@ async fn models_reflect_config_changes_without_restart() {
     let base = common::start_with_config(common::config_with_models()).await;
     let c = reqwest::Client::new();
     let r = c
-        .put(format!("{base}/admin/models"))
+        .put(format!("{base}/api/admin/models"))
         .json(&json!({"models": [{"name": "fresh",
             "targets": [{"credential": "base", "model": "m"}]}]}))
         .send()
@@ -82,7 +82,7 @@ async fn models_reflect_config_changes_without_restart() {
         .iter()
         .map(|m| m["id"].as_str().unwrap())
         .collect();
-    // `PUT /admin/models` replaces the whole list.
+    // `PUT /api/admin/models` replaces the whole list.
     assert_eq!(ids, vec!["fresh"]);
 }
 

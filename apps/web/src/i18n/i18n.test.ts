@@ -66,9 +66,9 @@ describe("i18n", () => {
   it("shows the app in Vietnamese", async () => {
     await reloadIn("vi");
     const { renderApp } = await import("@/test/renderApp");
-    renderApp("/ui/keys", {
-      "GET /admin/keys": () => json([]),
-      "GET /admin/roles": () => json([]),
+    renderApp("/admin/keys", {
+      "GET /api/admin/keys": () => json([]),
+      "GET /api/admin/roles": () => json([]),
     });
     expect(
       await screen.findByRole("link", { name: "Cài đặt" }),

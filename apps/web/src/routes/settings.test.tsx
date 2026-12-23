@@ -15,7 +15,7 @@ const viewer: Schemas["MeResponse"] = {
 
 /** Signed in without `credentials.read`: the page is for everyone. */
 function setup(routes: FakeRoutes = {}) {
-  const view = renderApp("/ui/settings", {
+  const view = renderApp("/admin/settings", {
     "GET /auth/me": () => json(viewer),
     ...routes,
   });

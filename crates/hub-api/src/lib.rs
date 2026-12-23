@@ -8,7 +8,7 @@ mod auth;
 pub use auth::*;
 use std::collections::BTreeMap;
 
-/// `GET /admin/status`
+/// `GET /api/admin/status`
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct StatusResponse {
     /// Epoch milliseconds when the daemon started.
@@ -36,7 +36,7 @@ pub struct StatusResponse {
     pub managed_by_container: bool,
 }
 
-/// Affinity (sticky-auth) status reported by `GET /admin/status`.
+/// Affinity (sticky-auth) status reported by `GET /api/admin/status`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct AffinityStatus {
     pub enabled: bool,
@@ -92,7 +92,7 @@ fn default_warn_pct() -> u8 {
     80
 }
 
-/// `GET /admin/config` and `PUT /admin/config` body.
+/// `GET /api/admin/config` and `PUT /api/admin/config` body.
 ///
 /// Mirrors `hub::config::Config` but lives outside the hub crate so the
 /// TUI can deserialise it without depending on the daemon.
@@ -146,7 +146,7 @@ pub struct QuotaSectionPayload {
     pub quota: Vec<QuotaPayload>,
 }
 
-/// Daemon-level settings (`PUT /admin/settings`). A `None` affinity or router
+/// Daemon-level settings (`PUT /api/admin/settings`). A `None` affinity or router
 /// keeps the current value.
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SettingsPayload {
@@ -159,7 +159,7 @@ pub struct SettingsPayload {
 
 // ---- Credential kinds ----
 
-/// `GET /admin/credential-kinds` — one entry per credential kind, in the
+/// `GET /api/admin/credential-kinds` — one entry per credential kind, in the
 /// proxy's declaration order. Clients render the credential form from this
 /// instead of keeping their own per-kind rules.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -189,8 +189,8 @@ pub struct CredentialKindInfo {
     /// Default model for the credential connectivity test.
     pub suggested_test_model: Option<String>,
     /// Interactive sign-in flow the admin API offers for this kind:
-    /// `anthropic_oauth` (`/admin/oauth/anthropic/*`), `openai_oauth`
-    /// (`/admin/oauth/openai/*`) or `muse_device` (`/admin/oauth/muse/*`).
+    /// `anthropic_oauth` (`/api/admin/oauth/anthropic/*`), `openai_oauth`
+    /// (`/api/admin/oauth/openai/*`) or `muse_device` (`/api/admin/oauth/muse/*`).
     pub login_flow: Option<String>,
 }
 
@@ -323,13 +323,13 @@ pub struct ModelTargetPayload {
     pub format: Option<String>,
 }
 
-/// The model list (`PUT /admin/models` replaces it whole).
+/// The model list (`PUT /api/admin/models` replaces it whole).
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ModelsSectionPayload {
     pub models: Vec<ModelEntryPayload>,
 }
 
-/// `GET /admin/requests/recent?limit=N&offset=M`
+/// `GET /api/admin/requests/recent?limit=N&offset=M`
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RecentRequestsResponse {
     pub items: Vec<RecentRequestItem>,
@@ -364,7 +364,7 @@ pub struct RecentRequestItem {
     pub upstream_model: Option<String>,
 }
 
-/// `POST /admin/credentials/:name/test` request body.
+/// `POST /api/admin/credentials/:name/test` request body.
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct TestProviderRequest {
     /// Upstream model id to ping with (e.g. `"claude-3-5-haiku-latest"` for an
@@ -372,7 +372,7 @@ pub struct TestProviderRequest {
     pub model: String,
 }
 
-/// `POST /admin/credentials/:name/test`
+/// `POST /api/admin/credentials/:name/test`
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct TestProviderResponse {
     pub success: bool,
@@ -404,14 +404,14 @@ pub struct ApiError {
 
 // ---- OAuth (Anthropic, paste flow) ----
 
-/// `POST /admin/oauth/anthropic/start` request body — names the credential
+/// `POST /api/admin/oauth/anthropic/start` request body — names the credential
 /// whose auth will be replaced once the flow completes.
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct StartOAuthRequest {
     pub credential_name: String,
 }
 
-/// `POST /admin/oauth/anthropic/start` response.
+/// `POST /api/admin/oauth/anthropic/start` response.
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct StartOAuthResponse {
     /// Open this in a browser. Anthropic redirects to a manual-callback
@@ -426,7 +426,7 @@ pub struct StartOAuthResponse {
     pub user_code: Option<String>,
 }
 
-/// `POST /admin/oauth/anthropic/complete` request body.
+/// `POST /api/admin/oauth/anthropic/complete` request body.
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CompleteOAuthRequest {
     pub state_id: String,
@@ -435,7 +435,7 @@ pub struct CompleteOAuthRequest {
     pub credential_name: String,
 }
 
-/// `POST /admin/oauth/anthropic/complete` response.
+/// `POST /api/admin/oauth/anthropic/complete` response.
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CompleteOAuthResponse {
     pub success: bool,
@@ -489,7 +489,7 @@ pub struct IngestResponse {
     pub accepted: usize,
 }
 
-/// `GET /admin/collected-usage/summary?from_ms=<ms>&to_ms=<ms>` — collected
+/// `GET /api/admin/collected-usage/summary?from_ms=<ms>&to_ms=<ms>` — collected
 /// usage grouped three ways. Cost is the server price, else the source's.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CollectedUsageSummaryResponse {
@@ -515,7 +515,7 @@ pub struct CollectedTotalItem {
     pub cost_usd: f64,
 }
 
-/// `GET /admin/usage/summary?from=<ms>&to=<ms>`
+/// `GET /api/admin/usage/summary?from=<ms>&to=<ms>`
 ///
 /// Server-side aggregated view of the proxy's request log. `from`/`to` are
 /// inclusive epoch milliseconds. Both arrays are empty when no rows match.
@@ -557,7 +557,7 @@ pub struct ModelUsageRow {
 
 // ---- Quota status ----
 
-/// `GET /admin/quota/status`
+/// `GET /api/admin/quota/status`
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct QuotaStatusListDto {
     pub quotas: Vec<QuotaStatusDto>,
@@ -594,7 +594,7 @@ pub enum QuotaMetricState {
 // Account usage DTOs
 // ---------------------------------------------------------------------------
 
-/// `GET /admin/account/usage`
+/// `GET /api/admin/account/usage`
 ///
 /// Merged account-level usage from all configured providers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -693,7 +693,7 @@ pub struct MuseVideoJobDto {
     pub error: Option<String>,
 }
 
-/// `GET /admin/bridge/muse-web`
+/// `GET /api/admin/bridge/muse-web`
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
 pub struct MuseBridgeInfo {
     pub status: MuseBridgeStatusDto,
@@ -707,7 +707,7 @@ pub struct MuseBridgeInfo {
     pub recent: Vec<MuseVideoJobDto>,
 }
 
-/// `PUT /admin/bridge/muse-web/settings`
+/// `PUT /api/admin/bridge/muse-web/settings`
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
 pub struct MuseBridgeSettingsRequest {
     /// 60–7200 seconds.

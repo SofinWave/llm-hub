@@ -4,7 +4,7 @@ The VPS runs four containers from `deploy/compose.yml`:
 
 | service    | what it does                                                        | reachable from |
 |------------|---------------------------------------------------------------------|----------------|
-| `caddy`    | web UI at `/ui`, proxies the rest to the hub (plain HTTP)            | the shared edge proxy |
+| `caddy`    | web UI at `/admin`, proxies the rest to the hub (plain HTTP)            | the shared edge proxy |
 | `proxy`    | the hub (`llm-hub`), non-root, read-only root FS                    | Caddy only     |
 | `postgres` | config, users, keys, request log, pricing                           | hub and backup |
 | `backup`   | a `pg_dump` per day into the `backups` volume, kept 14 days         | —              |
@@ -22,7 +22,8 @@ each hostname to its project over the Docker network `edge`. llm-hub joins that 
 
 - A server set up with the infrastructure repo's `host/bootstrap.sh`: Docker with the Compose
   plugin, `/app` owned by the deploy user, the `edge` network and `/app/edge` running.
-- DNS: an `A` record for your hostname pointing **straight at the server**. Do not put a CDN
+- DNS: an `A` record for your hostname pointing **straight at the server** (ours is in
+  `infra/live/prod/dns`, see "Infrastructure" below). Do not put a CDN
   proxy in front (for Cloudflare: "DNS only", grey cloud). A proxy's origin timeout (~100 s on
   Cloudflare) cuts long streamed generations, and it hides the client address the login rate
   limit relies on.
@@ -68,7 +69,7 @@ domain changes. To take the hub offline, delete that file and run `/app/edge/rel
 
 ## 3. First sign-in and a virtual key
 
-1. Open `https://<your domain>/ui/` and sign in with `LLM_HUB_ADMIN_USERNAME` /
+1. Open `https://<your domain>/admin/` and sign in with `LLM_HUB_ADMIN_USERNAME` /
    `LLM_HUB_ADMIN_PASSWORD`. The admin is created only while the database has no users; you
    can delete both lines from `.env` afterwards.
 2. Add credentials and models (or import them, step 4).
@@ -200,3 +201,38 @@ docker compose start proxy caddy
 - **Streams stop after a while**: check for a CDN proxy in front of the server (see step 1).
 - **Locked out of the web UI after failed logins**: wait 15 minutes (5 failures per username or
   address in 15 minutes).
+
+## Infrastructure (`infra/`)
+
+DNS and the download bucket are managed with Terragrunt and OpenTofu, one state file per stack
+in the organisation's S3 state bucket under `llm-hub/`:
+
+| Stack | Manages |
+|---|---|
+| `infra/live/prod/dns` | the `A` record of `llm-hub.kingnnt.org` (never proxied) |
+| `infra/live/prod/downloads` | the R2 bucket `llm-hub-downloads`, public at `dl.kingnnt.org` |
+
+It needs the AWS profile named in `infra/mise.toml` (for the state) and a Cloudflare API token
+that can read the zone, edit its DNS and edit R2 storage. Put the token in the gitignored
+`infra/mise.local.toml`:
+
+```toml
+[env]
+CLOUDFLARE_API_TOKEN = "..."
+```
+
+```bash
+cd infra && mise trust && mise install
+cd live/prod/dns && terragrunt plan      # then: terragrunt apply
+cd ../downloads && terragrunt plan       # then: terragrunt apply
+```
+
+The release workflow uploads every `v*` release to `<tag>/` in the bucket, and stable releases
+to `latest/` too, which is where the homepage's links point. It needs, once:
+
+1. An R2 API token with **Object Read & Write** on this bucket only (Cloudflare → R2 → Manage API
+   tokens).
+2. In the GitHub repository, the secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, and the
+   variables `R2_BUCKET` and `R2_ENDPOINT` (the outputs of the `downloads` stack).
+
+Until `R2_ENDPOINT` is set, the upload job is skipped.

@@ -126,15 +126,15 @@ impl AdminClient {
     }
 
     pub fn get_status(&self) -> Result<StatusResponse, ClientError> {
-        self.get_json(&format!("{}/admin/status", self.base_url()))
+        self.get_json(&format!("{}/api/admin/status", self.base_url()))
     }
 
     pub fn get_config(&self) -> Result<ConfigPayload, ClientError> {
-        self.get_json(&format!("{}/admin/config", self.base_url()))
+        self.get_json(&format!("{}/api/admin/config", self.base_url()))
     }
 
     pub fn put_config(&self, payload: &ConfigPayload) -> Result<ConfigPayload, ClientError> {
-        let url = format!("{}/admin/config", self.base_url());
+        let url = format!("{}/api/admin/config", self.base_url());
         let resp = self
             .request("PUT", &url)
             .set("content-type", "application/json")
@@ -150,7 +150,7 @@ impl AdminClient {
         offset: u32,
     ) -> Result<RecentRequestsResponse, ClientError> {
         self.get_json(&format!(
-            "{}/admin/requests/recent?limit={limit}&offset={offset}",
+            "{}/api/admin/requests/recent?limit={limit}&offset={offset}",
             self.base_url()
         ))
     }
@@ -161,13 +161,13 @@ impl AdminClient {
         to_ms: i64,
     ) -> Result<UsageSummaryResponse, ClientError> {
         self.get_json(&format!(
-            "{}/admin/usage/summary?from={from_ms}&to={to_ms}",
+            "{}/api/admin/usage/summary?from={from_ms}&to={to_ms}",
             self.base_url()
         ))
     }
 
     pub fn oauth_start(&self, credential_name: &str) -> Result<StartOAuthResponse, ClientError> {
-        let url = format!("{}/admin/oauth/anthropic/start", self.base_url());
+        let url = format!("{}/api/admin/oauth/anthropic/start", self.base_url());
         let body = StartOAuthRequest {
             credential_name: credential_name.into(),
         };
@@ -186,7 +186,7 @@ impl AdminClient {
         code: &str,
         credential_name: &str,
     ) -> Result<CompleteOAuthResponse, ClientError> {
-        let url = format!("{}/admin/oauth/anthropic/complete", self.base_url());
+        let url = format!("{}/api/admin/oauth/anthropic/complete", self.base_url());
         let body = CompleteOAuthRequest {
             state_id: state_id.into(),
             code: code.into(),
@@ -205,7 +205,7 @@ impl AdminClient {
         &self,
         credential_name: &str,
     ) -> Result<StartOAuthResponse, ClientError> {
-        let url = format!("{}/admin/oauth/openai/start", self.base_url());
+        let url = format!("{}/api/admin/oauth/openai/start", self.base_url());
         let body = StartOAuthRequest {
             credential_name: credential_name.into(),
         };
@@ -224,7 +224,7 @@ impl AdminClient {
         code: &str,
         credential_name: &str,
     ) -> Result<CompleteOAuthResponse, ClientError> {
-        let url = format!("{}/admin/oauth/openai/complete", self.base_url());
+        let url = format!("{}/api/admin/oauth/openai/complete", self.base_url());
         let body = CompleteOAuthRequest {
             state_id: state_id.into(),
             code: code.into(),
@@ -243,7 +243,7 @@ impl AdminClient {
         &self,
         credential_name: &str,
     ) -> Result<StartOAuthResponse, ClientError> {
-        let url = format!("{}/admin/oauth/muse/start", self.base_url());
+        let url = format!("{}/api/admin/oauth/muse/start", self.base_url());
         let body = StartOAuthRequest {
             credential_name: credential_name.into(),
         };
@@ -262,7 +262,7 @@ impl AdminClient {
         state_id: &str,
         credential_name: &str,
     ) -> Result<CompleteOAuthResponse, ClientError> {
-        let url = format!("{}/admin/oauth/muse/complete", self.base_url());
+        let url = format!("{}/api/admin/oauth/muse/complete", self.base_url());
         let body = CompleteOAuthRequest {
             state_id: state_id.into(),
             code: String::new(),
@@ -278,11 +278,11 @@ impl AdminClient {
     }
 
     pub fn get_quota_status(&self) -> Result<QuotaStatusListDto, ClientError> {
-        self.get_json(&format!("{}/admin/quota/status", self.base_url()))
+        self.get_json(&format!("{}/api/admin/quota/status", self.base_url()))
     }
 
     pub fn get_account_usage(&self) -> Result<AccountUsageResponse, ClientError> {
-        self.get_json(&format!("{}/admin/account/usage", self.base_url()))
+        self.get_json(&format!("{}/api/admin/account/usage", self.base_url()))
     }
 
     pub fn test_credential(
@@ -290,7 +290,7 @@ impl AdminClient {
         name: &str,
         model: &str,
     ) -> Result<TestProviderResponse, ClientError> {
-        let url = format!("{}/admin/credentials/{name}/test", self.base_url());
+        let url = format!("{}/api/admin/credentials/{name}/test", self.base_url());
         let body = TestProviderRequest {
             model: model.into(),
         };
@@ -351,7 +351,7 @@ mod usage_summary_client_tests {
         };
 
         Mock::given(method("GET"))
-            .and(path("/admin/usage/summary"))
+            .and(path("/api/admin/usage/summary"))
             .and(query_param("from", "100"))
             .and(query_param("to", "200"))
             .respond_with(ResponseTemplate::new(200).set_body_json(&payload))
@@ -372,7 +372,7 @@ mod config_round_trip_tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     /// The TUI edits credentials only; whatever `models` and `router` it read
-    /// must go back unchanged on the next `PUT /admin/config`.
+    /// must go back unchanged on the next `PUT /api/admin/config`.
     #[tokio::test]
     async fn get_config_then_put_config_preserves_models_and_router() {
         let server = MockServer::start().await;
@@ -406,12 +406,12 @@ mod config_round_trip_tests {
             "router": {"num_retries": 2, "request_timeout_secs": 30}
         });
         Mock::given(method("GET"))
-            .and(path("/admin/config"))
+            .and(path("/api/admin/config"))
             .respond_with(ResponseTemplate::new(200).set_body_json(&config))
             .mount(&server)
             .await;
         Mock::given(method("PUT"))
-            .and(path("/admin/config"))
+            .and(path("/api/admin/config"))
             .and(body_json(&config))
             .respond_with(ResponseTemplate::new(200).set_body_json(&config))
             .expect(1)
@@ -441,7 +441,7 @@ mod auth_tests {
     async fn requests_carry_bearer_token() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/admin/quota/status"))
+            .and(path("/api/admin/quota/status"))
             .and(header("authorization", "Bearer tok"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"quotas": []})))
             .mount(&server)
@@ -468,7 +468,7 @@ mod auth_tests {
             .mount(&server)
             .await;
         Mock::given(method("GET"))
-            .and(path("/admin/status"))
+            .and(path("/api/admin/status"))
             .respond_with(ResponseTemplate::new(401).set_body_json(json!({"error": {}})))
             .mount(&server)
             .await;

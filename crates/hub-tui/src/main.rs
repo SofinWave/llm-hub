@@ -2430,7 +2430,7 @@ mod login_tests {
     async fn status_401_returns_to_login() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/admin/status"))
+            .and(path("/api/admin/status"))
             .respond_with(ResponseTemplate::new(401).set_body_json(json!({"error": {}})))
             .mount(&server)
             .await;

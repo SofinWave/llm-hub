@@ -30,10 +30,10 @@ function setup(
 ) {
   const user = userEvent.setup();
   const bodies: Settings[] = [];
-  const view = renderApp("/ui/proxy", {
-    "GET /admin/config": () => json<ConfigPayload>(stored),
-    "GET /admin/status": () => json({ managed_by_container: managed }),
-    "PUT /admin/settings": async (req) => {
+  const view = renderApp("/admin/proxy", {
+    "GET /api/admin/config": () => json<ConfigPayload>(stored),
+    "GET /api/admin/status": () => json({ managed_by_container: managed }),
+    "PUT /api/admin/settings": async (req) => {
       const body = (await req.clone().json()) as Settings;
       bodies.push(body);
       return respond?.(body) ?? json<ConfigPayload>(applied(stored, body));
@@ -80,10 +80,10 @@ describe("Proxy screen", () => {
     let managed = false;
     const user = userEvent.setup();
     const bodies: Settings[] = [];
-    const view = renderApp("/ui/proxy", {
-      "GET /admin/config": () => json<ConfigPayload>(current),
-      "GET /admin/status": () => json({ managed_by_container: managed }),
-      "PUT /admin/settings": async (req) => {
+    const view = renderApp("/admin/proxy", {
+      "GET /api/admin/config": () => json<ConfigPayload>(current),
+      "GET /api/admin/status": () => json({ managed_by_container: managed }),
+      "PUT /api/admin/settings": async (req) => {
         const body = (await req.clone().json()) as Settings;
         bodies.push(body);
         return json<ConfigPayload>(applied(current, body));
@@ -154,7 +154,7 @@ describe("Proxy screen", () => {
     );
   });
 
-  it("saves affinity and router through PUT /admin/settings", async () => {
+  it("saves affinity and router through PUT /api/admin/settings", async () => {
     const { user, bodies } = setup();
     await user.click(await screen.findByLabelText("Sticky sessions"));
     await user.type(screen.getByLabelText("Affinity headers"), "x-session");
@@ -249,17 +249,18 @@ describe("Proxy screen", () => {
   it("does not block navigation after a successful save", async () => {
     let stored = current;
     const user = userEvent.setup();
-    const view = renderApp("/ui/proxy", {
-      "GET /admin/config": () => json<ConfigPayload>(stored),
-      "PUT /admin/settings": async (req) => {
+    const view = renderApp("/admin/proxy", {
+      "GET /api/admin/config": () => json<ConfigPayload>(stored),
+      "PUT /api/admin/settings": async (req) => {
         const body = (await req.json()) as Settings;
         stored = applied(stored, body);
         return json<ConfigPayload>(stored);
       },
-      "GET /admin/status": () => json({}),
-      "GET /admin/usage/summary": () =>
+      "GET /api/admin/status": () => json({}),
+      "GET /api/admin/usage/summary": () =>
         json({ from_ms: 0, to_ms: 0, daily: [], models: [] }),
-      "GET /admin/requests/recent": () => json({ items: [], total_count: 0 }),
+      "GET /api/admin/requests/recent": () =>
+        json({ items: [], total_count: 0 }),
     });
     const port = await screen.findByLabelText("Port");
     await user.clear(port);
@@ -281,10 +282,10 @@ describe("Proxy screen", () => {
     });
     let stored = current;
     const user = userEvent.setup();
-    renderApp("/ui/proxy", {
-      "GET /admin/config": () => json<ConfigPayload>(stored),
-      "GET /admin/status": () => json({}),
-      "PUT /admin/settings": async (req) => {
+    renderApp("/admin/proxy", {
+      "GET /api/admin/config": () => json<ConfigPayload>(stored),
+      "GET /api/admin/status": () => json({}),
+      "PUT /api/admin/settings": async (req) => {
         const body = (await req.json()) as Settings;
         await gate;
         stored = applied(stored, body);

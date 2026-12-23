@@ -300,7 +300,7 @@ pub async fn change_password_handler(
 
 #[utoipa::path(
     get,
-    path = "/admin/keys",
+    path = "/api/admin/keys",
     responses((status = 200, description = "The caller's API keys", body = Vec<ApiKeyPayload>)),
     tag = "Access"
 )]
@@ -314,7 +314,7 @@ pub async fn list_keys_handler(
 
 #[utoipa::path(
     post,
-    path = "/admin/keys",
+    path = "/api/admin/keys",
     request_body = CreateApiKeyRequest,
     responses(
         (status = 201, description = "Created; `key` is shown only this once", body = CreateApiKeyResponse),
@@ -351,7 +351,7 @@ pub async fn create_key_handler(
 
 #[utoipa::path(
     delete,
-    path = "/admin/keys/{id}",
+    path = "/api/admin/keys/{id}",
     params(("id" = i64, Path, description = "Key id")),
     responses(
         (status = 204, description = "Revoked"),
@@ -370,7 +370,7 @@ pub async fn revoke_key_handler(
 
 #[utoipa::path(
     get,
-    path = "/admin/users",
+    path = "/api/admin/users",
     responses((status = 200, description = "Every user", body = Vec<UserPayload>)),
     tag = "Access"
 )]
@@ -383,7 +383,7 @@ pub async fn list_users_handler(
 
 #[utoipa::path(
     post,
-    path = "/admin/users",
+    path = "/api/admin/users",
     request_body = CreateUserRequest,
     responses(
         (status = 201, description = "Created", body = UserPayload),
@@ -409,7 +409,7 @@ pub async fn create_user_handler(
 
 #[utoipa::path(
     put,
-    path = "/admin/users/{id}",
+    path = "/api/admin/users/{id}",
     params(("id" = i64, Path, description = "User id")),
     request_body = UpdateUserRequest,
     responses(
@@ -442,7 +442,7 @@ pub async fn update_user_handler(
 
 #[utoipa::path(
     get,
-    path = "/admin/roles",
+    path = "/api/admin/roles",
     responses((status = 200, description = "Every role", body = Vec<RolePayload>)),
     tag = "Access"
 )]
@@ -464,7 +464,7 @@ pub async fn list_roles_handler(
 
 #[utoipa::path(
     post,
-    path = "/admin/roles",
+    path = "/api/admin/roles",
     request_body = RoleRequest,
     responses(
         (status = 201, description = "Created", body = RolePayload),
@@ -495,7 +495,7 @@ pub async fn create_role_handler(
 
 #[utoipa::path(
     put,
-    path = "/admin/roles/{id}",
+    path = "/api/admin/roles/{id}",
     params(("id" = i64, Path, description = "Role id")),
     request_body = RoleRequest,
     responses(
@@ -515,7 +515,7 @@ pub async fn update_role_handler(
 
 #[utoipa::path(
     delete,
-    path = "/admin/roles/{id}",
+    path = "/api/admin/roles/{id}",
     params(("id" = i64, Path, description = "Role id")),
     responses(
         (status = 204, description = "Deleted"),
@@ -533,7 +533,7 @@ pub async fn delete_role_handler(
 
 #[utoipa::path(
     get,
-    path = "/admin/permissions",
+    path = "/api/admin/permissions",
     responses((status = 200, description = "The seeded permission catalogue", body = PermissionCatalogue)),
     tag = "Access"
 )]
@@ -543,8 +543,8 @@ pub async fn permissions_handler() -> Json<PermissionCatalogue> {
     })
 }
 
-/// `/auth/*`, `/admin/keys`, `/admin/users`, `/admin/roles`,
-/// `/admin/permissions`. Everything but login needs a session.
+/// `/auth/*`, `/api/admin/keys`, `/api/admin/users`, `/api/admin/roles`,
+/// `/api/admin/permissions`. Everything but login needs a session.
 pub fn build_access_router(access: Arc<Access>, authenticator: Arc<dyn Authenticator>) -> Router {
     let public = Router::new()
         .route("/auth/login", post(login_handler))
@@ -556,28 +556,31 @@ pub fn build_access_router(access: Arc<Access>, authenticator: Arc<dyn Authentic
     let keys = with_permissions(
         Router::new()
             .route(
-                "/admin/keys",
+                "/api/admin/keys",
                 get(list_keys_handler).post(create_key_handler),
             )
-            .route("/admin/keys/:id", axum::routing::delete(revoke_key_handler)),
+            .route(
+                "/api/admin/keys/:id",
+                axum::routing::delete(revoke_key_handler),
+            ),
         &["keys.manage"],
     );
     let users = with_permissions(
         Router::new()
             .route(
-                "/admin/users",
+                "/api/admin/users",
                 get(list_users_handler).post(create_user_handler),
             )
-            .route("/admin/users/:id", put(update_user_handler))
+            .route("/api/admin/users/:id", put(update_user_handler))
             .route(
-                "/admin/roles",
+                "/api/admin/roles",
                 get(list_roles_handler).post(create_role_handler),
             )
             .route(
-                "/admin/roles/:id",
+                "/api/admin/roles/:id",
                 put(update_role_handler).delete(delete_role_handler),
             )
-            .route("/admin/permissions", get(permissions_handler)),
+            .route("/api/admin/permissions", get(permissions_handler)),
         &["users.manage"],
     );
     let protected = session

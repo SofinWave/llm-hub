@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>llm-hub: one address for your LLM providers</title>
+    <meta name="description" content="A self-hosted gateway between coding tools and LLM providers: failover between accounts, virtual keys, token and cost tracking." />
+    <link rel="icon" type="image/svg+xml" href="/site/favicon.svg" />
+    <link rel="alternate" hreflang="en" href="/" />
+    <link rel="alternate" hreflang="vi" href="/vi/" />
+    <link rel="stylesheet" href="/site/style.css" />
+    <script src="/site/copy.js" type="module"></script>
+  </head>
+  <body data-copy="Copy" data-copied="Copied">
+    <header class="wrap">
+      <a class="name" href="/">llm-hub</a>
+      <nav aria-label="Main">
+        <a href="#server">Server</a>
+        <a href="#collector">Collector</a>
+        <a href="#downloads">Downloads</a>
+        <a href="https://github.com/SofinWave/llm-hub">GitHub</a>
+        <a href="/vi/" hreflang="vi" lang="vi">Tiếng Việt</a>
+        <a href="/admin/">Sign in</a>
+      </nav>
+    </header>
+
+    <main class="wrap">
+      <div class="hero">
+        <div>
+          <h1>One address for every model you code with</h1>
+          <p>llm-hub is a gateway you host yourself. Point Claude Code, Codex or any OpenAI-compatible tool at it, and it picks the account, moves on when one is rate limited, and records what each request cost.</p>
+          <div class="actions">
+            <a class="button main" href="#server">Install the server</a>
+            <a class="button" href="#collector">Get the collector</a>
+          </div>
+        </div>
+        <figure class="route">
+          <div class="ask mono">Claude Code → model: smart</div>
+          <ol class="mono">
+            <li><span>anthropic-work / claude-opus</span><span class="busy">429, cooling down</span></li>
+            <li><span>zai / glm</span><span class="ok">200, answered</span></li>
+            <li><span>deepseek / deepseek-chat</span><span class="idle">next in line</span></li>
+          </ol>
+          <figcaption>You name the model. The hub tries its accounts in the order you set.</figcaption>
+        </figure>
+      </div>
+
+      <section id="what">
+        <h2>What it does</h2>
+        <dl class="facts">
+          <div>
+            <dt>Fails over between accounts</dt>
+            <dd>List several accounts behind one model name. When one hits its limit, the next one answers.</dd>
+          </div>
+          <div>
+            <dt>Speaks both formats</dt>
+            <dd>Accepts Anthropic and OpenAI requests and translates between them, streaming included.</dd>
+          </div>
+          <div>
+            <dt>Connects many providers</dt>
+            <dd>Anthropic, OpenAI, Z.ai, DeepSeek, MiniMax, Kimi and more, by API key or by signing in where the provider allows it.</dd>
+          </div>
+          <div>
+            <dt>Hands out its own keys</dt>
+            <dd>Give each person or tool a key limited to the models you choose. Provider keys stay on the server, encrypted.</dd>
+          </div>
+          <div>
+            <dt>Tracks tokens and cost</dt>
+            <dd>Every request is logged with its tokens and price, by model, account and key.</dd>
+          </div>
+          <div>
+            <dt>Runs on your server</dt>
+            <dd>Your keys, config and logs live in your own Postgres database.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section id="server">
+        <h2>Install the server</h2>
+        <p>You need Docker with the Compose plugin. The stack is the hub, Postgres, the web UI and a daily database backup.</p>
+        <ol class="steps">
+          <li><div>
+            <h3>Download the compose files</h3>
+            <div class="cmd"><pre>curl -fsSL https://dl.kingnnt.org/latest/llm-hub-server.tar.gz | tar -xz
+cd llm-hub-server
+cp .env.example .env &amp;&amp; chmod 600 .env</pre></div>
+          </div></li>
+          <li><div>
+            <h3>Fill in three values in <code>.env</code></h3>
+            <ul>
+              <li><code>LLM_HUB_MASTER_KEY</code>: encrypts your provider keys. Keep a copy somewhere safe. Generate it with <code>openssl rand -base64 32</code></li>
+              <li><code>POSTGRES_PASSWORD</code>: generate it with <code>openssl rand -hex 24</code></li>
+              <li><code>LLM_HUB_ADMIN_PASSWORD</code>: at least 8 characters, for the first sign-in</li>
+            </ul>
+          </div></li>
+          <li><div>
+            <h3>Start it</h3>
+            <div class="cmd"><pre>docker compose up -d</pre></div>
+            <p>Open <a href="http://127.0.0.1:8787/admin/">http://127.0.0.1:8787/admin/</a> and sign in as <code>admin</code>. The port is open on this machine only; put an HTTPS reverse proxy in front to reach it from elsewhere. If sign-in does not stick over plain HTTP in Safari, use Chrome or Firefox.</p>
+          </div></li>
+          <li><div>
+            <h3>Connect a tool</h3>
+            <p>In the web UI, add a credential and a model, then create a key under <strong>Keys</strong>. Use that key in your tool:</p>
+            <div class="cmd"><pre>ANTHROPIC_BASE_URL=http://127.0.0.1:8787 ANTHROPIC_API_KEY=sk-hub-... claude</pre></div>
+            <p>OpenAI-compatible tools take <code>http://127.0.0.1:8787/v1</code> as the base URL and the same key.</p>
+          </div></li>
+        </ol>
+      </section>
+
+      <section id="collector">
+        <h2>Collect usage from your machines</h2>
+        <p>Some usage never passes through the hub. The collector reads what Claude Code, Codex and OpenCode record on a machine and sends the model, token counts and project folder of each message to your server. It never sends prompts or responses.</p>
+        <ol class="steps">
+          <li><div>
+            <h3>Create a key for it</h3>
+            <p>In the web UI, under <strong>Keys</strong>, create a key with only the <code>usage.ingest</code> permission.</p>
+          </div></li>
+          <li><div>
+            <h3>Install it</h3>
+            <div class="cmd"><pre>platform=macos-arm64   # macos-x64, linux-x64, linux-arm64
+mkdir -p ~/.local/bin
+curl -fsSL "https://dl.kingnnt.org/latest/llm-hub-collector-$platform.tar.gz" \
+  | tar -xz -C ~/.local/bin --strip-components 1</pre></div>
+          </div></li>
+          <li><div>
+            <h3>Run it once, then schedule it</h3>
+            <div class="cmd"><pre>~/.local/bin/llm-hub-collector
+~/.local/bin/collector-schedule.sh install</pre></div>
+            <p>The first run asks for your server’s URL, the key and a name for the machine. After that it runs every 15 minutes.</p>
+          </div></li>
+        </ol>
+      </section>
+
+      <section id="downloads">
+        <h2>Downloads</h2>
+        <p>These links always point at the latest stable release. Check a file against <code>SHA256SUMS</code> after downloading.</p>
+        <table class="files">
+          <thead><tr><th scope="col">For</th><th scope="col">File</th></tr></thead>
+          <tbody>
+            <tr><td>Server (Docker Compose)</td><td><a class="mono" href="https://dl.kingnnt.org/latest/llm-hub-server.tar.gz">llm-hub-server.tar.gz</a></td></tr>
+            <tr><td>Collector, macOS on Apple silicon</td><td><a class="mono" href="https://dl.kingnnt.org/latest/llm-hub-collector-macos-arm64.tar.gz">llm-hub-collector-macos-arm64.tar.gz</a></td></tr>
+            <tr><td>Collector, macOS on Intel</td><td><a class="mono" href="https://dl.kingnnt.org/latest/llm-hub-collector-macos-x64.tar.gz">llm-hub-collector-macos-x64.tar.gz</a></td></tr>
+            <tr><td>Collector, Linux x64</td><td><a class="mono" href="https://dl.kingnnt.org/latest/llm-hub-collector-linux-x64.tar.gz">llm-hub-collector-linux-x64.tar.gz</a></td></tr>
+            <tr><td>Collector, Linux arm64</td><td><a class="mono" href="https://dl.kingnnt.org/latest/llm-hub-collector-linux-arm64.tar.gz">llm-hub-collector-linux-arm64.tar.gz</a></td></tr>
+            <tr><td>Checksums</td><td><a class="mono" href="https://dl.kingnnt.org/latest/SHA256SUMS">SHA256SUMS</a></td></tr>
+          </tbody>
+        </table>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <span>llm-hub</span>
+      <a href="https://github.com/SofinWave/llm-hub/tree/develop/docs">Documentation</a>
+      <a href="https://github.com/SofinWave/llm-hub/releases">All releases</a>
+    </footer>
+  </body>
+</html>

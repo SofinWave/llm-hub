@@ -1,5 +1,5 @@
 //! `POST /v1/usage/ingest` (virtual key with `usage.ingest`) and
-//! `GET /admin/collected-usage/summary` (session with `usage.read`).
+//! `GET /api/admin/collected-usage/summary` (session with `usage.read`).
 
 use std::sync::Arc;
 
@@ -157,7 +157,7 @@ async fn ingest(s: &Setup, key: &str, rows: Vec<Value>) -> (StatusCode, Value) {
 }
 
 async fn summary(s: &Setup, bearer: &str) -> (StatusCode, Value) {
-    let req = Request::get("/admin/collected-usage/summary?from_ms=0&to_ms=9999999999999")
+    let req = Request::get("/api/admin/collected-usage/summary?from_ms=0&to_ms=9999999999999")
         .header("authorization", format!("Bearer {bearer}"))
         .body(Body::empty())
         .unwrap();

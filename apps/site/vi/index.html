@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>llm-hub: một địa chỉ cho mọi nhà cung cấp LLM</title>
+    <meta name="description" content="Cổng LLM tự cài trên máy chủ của bạn: tự chuyển tài khoản khi hết hạn mức, cấp key riêng, theo dõi token và chi phí." />
+    <link rel="icon" type="image/svg+xml" href="/site/favicon.svg" />
+    <link rel="alternate" hreflang="en" href="/" />
+    <link rel="alternate" hreflang="vi" href="/vi/" />
+    <link rel="stylesheet" href="/site/style.css" />
+    <script src="/site/copy.js" type="module"></script>
+  </head>
+  <body data-copy="Chép" data-copied="Đã chép">
+    <header class="wrap">
+      <a class="name" href="/vi/">llm-hub</a>
+      <nav aria-label="Chính">
+        <a href="#server">Server</a>
+        <a href="#collector">Collector</a>
+        <a href="#downloads">Tải về</a>
+        <a href="https://github.com/SofinWave/llm-hub">GitHub</a>
+        <a href="/" hreflang="en" lang="en">English</a>
+        <a href="/admin/">Đăng nhập</a>
+      </nav>
+    </header>
+
+    <main class="wrap">
+      <div class="hero">
+        <div>
+          <h1>Một địa chỉ cho mọi model bạn dùng để code</h1>
+          <p>llm-hub là cổng LLM bạn tự cài. Trỏ Claude Code, Codex hoặc công cụ tương thích OpenAI vào đó; hub chọn tài khoản, chuyển sang tài khoản khác khi bị giới hạn, và ghi lại chi phí từng request.</p>
+          <div class="actions">
+            <a class="button main" href="#server">Cài server</a>
+            <a class="button" href="#collector">Tải collector</a>
+          </div>
+        </div>
+        <figure class="route">
+          <div class="ask mono">Claude Code → model: smart</div>
+          <ol class="mono">
+            <li><span>anthropic-work / claude-opus</span><span class="busy">429, đang chờ</span></li>
+            <li><span>zai / glm</span><span class="ok">200, đã trả lời</span></li>
+            <li><span>deepseek / deepseek-chat</span><span class="idle">dự phòng tiếp theo</span></li>
+          </ol>
+          <figcaption>Bạn chỉ gọi tên model. Hub thử các tài khoản theo thứ tự bạn đặt.</figcaption>
+        </figure>
+      </div>
+
+      <section id="what">
+        <h2>llm-hub làm gì</h2>
+        <dl class="facts">
+          <div>
+            <dt>Tự chuyển tài khoản</dt>
+            <dd>Đặt nhiều tài khoản sau một tên model. Tài khoản này hết hạn mức thì tài khoản kế tiếp trả lời.</dd>
+          </div>
+          <div>
+            <dt>Hiểu cả hai định dạng</dt>
+            <dd>Nhận request kiểu Anthropic lẫn OpenAI và dịch qua lại, kể cả khi streaming.</dd>
+          </div>
+          <div>
+            <dt>Kết nối nhiều nhà cung cấp</dt>
+            <dd>Anthropic, OpenAI, Z.ai, DeepSeek, MiniMax, Kimi và nhiều nơi khác, bằng API key hoặc đăng nhập nếu nhà cung cấp cho phép.</dd>
+          </div>
+          <div>
+            <dt>Cấp key riêng</dt>
+            <dd>Mỗi người hoặc công cụ có một key, chỉ dùng được các model bạn chọn. Key của nhà cung cấp nằm lại trên server và được mã hóa.</dd>
+          </div>
+          <div>
+            <dt>Theo dõi token và chi phí</dt>
+            <dd>Mỗi request được ghi lại số token và giá, theo model, tài khoản và key.</dd>
+          </div>
+          <div>
+            <dt>Chạy trên server của bạn</dt>
+            <dd>Key, cấu hình và log nằm trong Postgres của chính bạn.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section id="server">
+        <h2>Cài server</h2>
+        <p>Bạn cần Docker có plugin Compose. Bộ cài gồm hub, Postgres, giao diện web và sao lưu database hằng ngày.</p>
+        <ol class="steps">
+          <li><div>
+            <h3>Tải các file compose</h3>
+            <div class="cmd"><pre>curl -fsSL https://dl.kingnnt.org/latest/llm-hub-server.tar.gz | tar -xz
+cd llm-hub-server
+cp .env.example .env &amp;&amp; chmod 600 .env</pre></div>
+          </div></li>
+          <li><div>
+            <h3>Điền ba giá trị trong <code>.env</code></h3>
+            <ul>
+              <li><code>LLM_HUB_MASTER_KEY</code>: mã hóa key của nhà cung cấp. Hãy cất một bản ở nơi an toàn. Tạo bằng <code>openssl rand -base64 32</code></li>
+              <li><code>POSTGRES_PASSWORD</code>: tạo bằng <code>openssl rand -hex 24</code></li>
+              <li><code>LLM_HUB_ADMIN_PASSWORD</code>: ít nhất 8 ký tự, dùng cho lần đăng nhập đầu tiên</li>
+            </ul>
+          </div></li>
+          <li><div>
+            <h3>Khởi động</h3>
+            <div class="cmd"><pre>docker compose up -d</pre></div>
+            <p>Mở <a href="http://127.0.0.1:8787/admin/">http://127.0.0.1:8787/admin/</a> và đăng nhập bằng tài khoản <code>admin</code>. Cổng này chỉ mở trên chính máy đó; muốn truy cập từ nơi khác, hãy đặt một reverse proxy HTTPS phía trước. Nếu Safari không giữ đăng nhập qua HTTP, hãy dùng Chrome hoặc Firefox.</p>
+          </div></li>
+          <li><div>
+            <h3>Kết nối công cụ</h3>
+            <p>Trong giao diện web, thêm credential và model, rồi tạo key ở mục <strong>Keys</strong>. Dùng key đó trong công cụ của bạn:</p>
+            <div class="cmd"><pre>ANTHROPIC_BASE_URL=http://127.0.0.1:8787 ANTHROPIC_API_KEY=sk-hub-... claude</pre></div>
+            <p>Công cụ tương thích OpenAI dùng base URL <code>http://127.0.0.1:8787/v1</code> và cùng key đó.</p>
+          </div></li>
+        </ol>
+      </section>
+
+      <section id="collector">
+        <h2>Gom usage từ các máy của bạn</h2>
+        <p>Có những request không đi qua hub. Collector đọc dữ liệu mà Claude Code, Codex và OpenCode ghi trên máy rồi gửi model, số token và thư mục project của từng tin nhắn về server. Nội dung prompt và câu trả lời không bao giờ được gửi đi.</p>
+        <ol class="steps">
+          <li><div>
+            <h3>Tạo key cho collector</h3>
+            <p>Trong giao diện web, mục <strong>Keys</strong>, tạo một key chỉ có quyền <code>usage.ingest</code>.</p>
+          </div></li>
+          <li><div>
+            <h3>Cài đặt</h3>
+            <div class="cmd"><pre>platform=macos-arm64   # macos-x64, linux-x64, linux-arm64
+mkdir -p ~/.local/bin
+curl -fsSL "https://dl.kingnnt.org/latest/llm-hub-collector-$platform.tar.gz" \
+  | tar -xz -C ~/.local/bin --strip-components 1</pre></div>
+          </div></li>
+          <li><div>
+            <h3>Chạy một lần, rồi đặt lịch</h3>
+            <div class="cmd"><pre>~/.local/bin/llm-hub-collector
+~/.local/bin/collector-schedule.sh install</pre></div>
+            <p>Lần chạy đầu sẽ hỏi URL server, key và tên máy. Sau đó collector tự chạy mỗi 15 phút.</p>
+          </div></li>
+        </ol>
+      </section>
+
+      <section id="downloads">
+        <h2>Tải về</h2>
+        <p>Các link này luôn trỏ tới bản ổn định mới nhất. Tải xong, hãy đối chiếu file với <code>SHA256SUMS</code>.</p>
+        <table class="files">
+          <thead><tr><th scope="col">Dành cho</th><th scope="col">File</th></tr></thead>
+          <tbody>
+            <tr><td>Server (Docker Compose)</td><td><a class="mono" href="https://dl.kingnnt.org/latest/llm-hub-server.tar.gz">llm-hub-server.tar.gz</a></td></tr>
+            <tr><td>Collector, macOS chip Apple</td><td><a class="mono" href="https://dl.kingnnt.org/latest/llm-hub-collector-macos-arm64.tar.gz">llm-hub-collector-macos-arm64.tar.gz</a></td></tr>
+            <tr><td>Collector, macOS chip Intel</td><td><a class="mono" href="https://dl.kingnnt.org/latest/llm-hub-collector-macos-x64.tar.gz">llm-hub-collector-macos-x64.tar.gz</a></td></tr>
+            <tr><td>Collector, Linux x64</td><td><a class="mono" href="https://dl.kingnnt.org/latest/llm-hub-collector-linux-x64.tar.gz">llm-hub-collector-linux-x64.tar.gz</a></td></tr>
+            <tr><td>Collector, Linux arm64</td><td><a class="mono" href="https://dl.kingnnt.org/latest/llm-hub-collector-linux-arm64.tar.gz">llm-hub-collector-linux-arm64.tar.gz</a></td></tr>
+            <tr><td>Mã kiểm tra</td><td><a class="mono" href="https://dl.kingnnt.org/latest/SHA256SUMS">SHA256SUMS</a></td></tr>
+          </tbody>
+        </table>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <span>llm-hub</span>
+      <a href="https://github.com/SofinWave/llm-hub/tree/develop/docs">Tài liệu</a>
+      <a href="https://github.com/SofinWave/llm-hub/releases">Các bản phát hành</a>
+    </footer>
+  </body>
+</html>

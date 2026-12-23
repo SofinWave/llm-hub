@@ -10,9 +10,9 @@ type ConfigPayload = components["schemas"]["ConfigPayload"];
 
 describe("App shell", () => {
   it("groups navigation into Overview and Configure", async () => {
-    renderApp("/ui/proxy", {
-      "GET /admin/config": () => json<ConfigPayload>(config),
-      "GET /admin/status": () => json({}),
+    renderApp("/admin/proxy", {
+      "GET /api/admin/config": () => json<ConfigPayload>(config),
+      "GET /api/admin/status": () => json({}),
     });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const overview = within(nav).getByRole("group", { name: "Overview" });
@@ -42,9 +42,9 @@ describe("App shell", () => {
   });
 
   it("is branded llm-hub", async () => {
-    renderApp("/ui/proxy", {
-      "GET /admin/config": () => json<ConfigPayload>(config),
-      "GET /admin/status": () => json({}),
+    renderApp("/admin/proxy", {
+      "GET /api/admin/config": () => json<ConfigPayload>(config),
+      "GET /api/admin/status": () => json({}),
     });
     expect(
       await screen.findByRole("link", { name: "llm-hub home" }),
@@ -54,9 +54,9 @@ describe("App shell", () => {
 
   it("collapses and expands the sidebar from the edge arrow", async () => {
     const user = userEvent.setup();
-    renderApp("/ui/proxy", {
-      "GET /admin/config": () => json<ConfigPayload>(config),
-      "GET /admin/status": () => json({}),
+    renderApp("/admin/proxy", {
+      "GET /api/admin/config": () => json<ConfigPayload>(config),
+      "GET /api/admin/status": () => json({}),
     });
     const collapse = await screen.findByRole("button", {
       name: "Collapse sidebar",
@@ -76,9 +76,9 @@ describe("App shell", () => {
   });
 
   it("has no Routing link", async () => {
-    renderApp("/ui/proxy", {
-      "GET /admin/config": () => json<ConfigPayload>(config),
-      "GET /admin/status": () => json({}),
+    renderApp("/admin/proxy", {
+      "GET /api/admin/config": () => json<ConfigPayload>(config),
+      "GET /api/admin/status": () => json({}),
     });
     await screen.findByLabelText("Port");
     expect(screen.queryByRole("link", { name: "Routing" })).toBeNull();
@@ -86,9 +86,9 @@ describe("App shell", () => {
 
   it("shows the save bar only when a section has unsaved changes", async () => {
     const user = userEvent.setup();
-    renderApp("/ui/proxy", {
-      "GET /admin/config": () => json<ConfigPayload>(config),
-      "GET /admin/status": () => json({}),
+    renderApp("/admin/proxy", {
+      "GET /api/admin/config": () => json<ConfigPayload>(config),
+      "GET /api/admin/status": () => json({}),
     });
     const port = await screen.findByLabelText("Port");
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();

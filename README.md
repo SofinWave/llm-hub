@@ -26,7 +26,7 @@ Built with [axum](https://github.com/tokio-rs/axum) (proxy), [Ratatui](https://r
 - **Streaming support** — forwards SSE streaming and buffered JSON responses unchanged
 - **Token usage logging** — parses upstream events to extract input/output/cache token counts, looks up cost, writes to `~/.local/share/cli-router/proxy.db`
 - **SQLite-backed config** — config stored in the same SQLite database (single source of truth). Admin API reads/writes DB directly. Per-credential quirks include `thinking_mode` (MiniMax), `sanitize_empty_tools` (Kimi), `format_mode` and `max_concurrent`; thinking level and wire format are set per model target. Details: `docs/specs/provider-config.md`.
-- **Admin API** — `GET/PUT /admin/config`, `PUT /admin/{models,quota,settings}`, `POST /admin/credentials`, `PUT|DELETE /admin/credentials/:name`, `GET /admin/credential-kinds`, `GET /admin/status`, `GET /admin/requests/recent`, `GET /admin/usage/summary`, `GET /admin/account/usage`, `GET /admin/quota/status`, `POST /admin/credentials/:name/test`, `POST /admin/oauth/anthropic/{start,complete}`, `POST /admin/oauth/openai/{start,complete}`
+- **Admin API** — `GET/PUT /api/admin/config`, `PUT /api/admin/{models,quota,settings}`, `POST /api/admin/credentials`, `PUT|DELETE /api/admin/credentials/:name`, `GET /api/admin/credential-kinds`, `GET /api/admin/status`, `GET /api/admin/requests/recent`, `GET /api/admin/usage/summary`, `GET /api/admin/account/usage`, `GET /api/admin/quota/status`, `POST /api/admin/credentials/:name/test`, `POST /api/admin/oauth/anthropic/{start,complete}`, `POST /api/admin/oauth/openai/{start,complete}`
 - **OAuth** — PKCE-based browser flow for Anthropic, OAuth flow for OpenAI, both with automatic token refresh (background task refreshes tokens every 60s, persists to DB). Codex `CodexAuto` auth reads from `~/.codex/auth.json`.
 - **401 retry** — on auth failure, automatically refreshes OAuth token and retries once
 - **Hot reload** — config changes via admin API take effect immediately without daemon restart
@@ -87,12 +87,12 @@ upgrades and restores.
 The project uses [mise](https://mise.jdx.dev/) for development, install, and Docker tasks:
 
 ```bash
-mise run local:docker:up     # Dev stack in Docker (dev Postgres, hot reload) — http://127.0.0.1:8788/ui/
+mise run local:docker:up     # Dev stack in Docker (dev Postgres, hot reload) — http://127.0.0.1:8788/admin/
 mise run local:docker:down   # Stop the dev stack
 mise run dev:hub-tui         # Run hub-tui against the dev proxy
 mise run dev:import          # Import the prod SQLite DBs into the dev Postgres
 mise run dev:reset           # Delete the dev Postgres volume and re-import
-mise run prod:docker:up      # Start the prod stack (Caddy + proxy) — http://127.0.0.1:8787/ui/
+mise run prod:docker:up      # Start the prod stack (Caddy + proxy) — http://127.0.0.1:8787/admin/
 mise run prod:docker:status  # Show prod stack status
 mise run prod:docker:logs    # Tail prod stack logs
 mise run prod:apps:install   # Install hub-tui and collector into ~/.cargo/bin
