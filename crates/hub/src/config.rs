@@ -1,6 +1,7 @@
 //! Application configuration types. Config is persisted in Postgres via
 //! `ConfigRepository`; this module holds the domain types and validation.
 
+use crate::provider_catalog::{self, CatalogEntry};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -182,11 +183,11 @@ pub fn validate_model_list(
                     crate::adapters::providers::thinking::thinking_levels(credential.kind);
                 if !offered.contains(&t.thinking_level) {
                     return invalid(format!(
-                        "model '{}' target {i}: thinking_level '{}' is not offered by credential '{}' (kind {:?})",
+                        "model '{}' target {i}: thinking_level '{}' is not offered by credential '{}' (kind {})",
                         m.name,
                         t.thinking_level.as_str(),
                         credential.name,
-                        credential.kind,
+                        credential.kind.as_str(),
                     ));
                 }
             }
@@ -243,28 +244,39 @@ impl ProviderMode {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderKind {
     Anthropic,
     Zai,
-    #[serde(alias = "deepseek")]
     DeepSeek,
-    #[serde(alias = "openai")]
     OpenAi,
     Codex,
     Minimax,
-    #[serde(alias = "kimi", alias = "moonshot")]
     Kimi,
-    #[serde(alias = "opencode-go", alias = "opencode_go")]
     OpencodeGo,
     /// Meta Muse Code subscription via the Meta Model API.
     Muse,
+    /// A provider from the catalog, served by the shared adapter.
+    Compatible(&'static CatalogEntry),
+}
+
+impl Serialize for ProviderKind {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for ProviderKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        Self::parse(&s)
+            .ok_or_else(|| serde::de::Error::custom(format!("unknown credential kind: {s}")))
+    }
 }
 
 impl ProviderKind {
-    /// Every variant, in declaration order.
-    pub const ALL: [ProviderKind; 9] = [
+    /// The kinds with behavior of their own, in declaration order.
+    pub const BUILTIN: [ProviderKind; 9] = [
         ProviderKind::Anthropic,
         ProviderKind::Zai,
         ProviderKind::DeepSeek,
@@ -275,6 +287,48 @@ impl ProviderKind {
         ProviderKind::OpencodeGo,
         ProviderKind::Muse,
     ];
+
+    /// Every kind a credential may have: the built-in ones, then the catalog.
+    pub fn all() -> impl Iterator<Item = ProviderKind> {
+        Self::BUILTIN.into_iter().chain(
+            provider_catalog::entries()
+                .iter()
+                .map(ProviderKind::Compatible),
+        )
+    }
+
+    /// The canonical spelling, as stored and as sent over the admin API.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProviderKind::Anthropic => "anthropic",
+            ProviderKind::Zai => "zai",
+            ProviderKind::DeepSeek => "deepseek",
+            ProviderKind::OpenAi => "openai",
+            ProviderKind::Codex => "codex",
+            ProviderKind::Minimax => "minimax",
+            ProviderKind::Kimi => "kimi",
+            ProviderKind::OpencodeGo => "opencode_go",
+            ProviderKind::Muse => "muse",
+            ProviderKind::Compatible(entry) => &entry.slug,
+        }
+    }
+
+    /// Parse a kind, ignoring case and accepting the known aliases.
+    pub fn parse(s: &str) -> Option<Self> {
+        let s = s.trim().to_ascii_lowercase();
+        Some(match s.as_str() {
+            "anthropic" => ProviderKind::Anthropic,
+            "zai" | "z.ai" | "z-ai" => ProviderKind::Zai,
+            "deepseek" | "deep_seek" | "deep-seek" => ProviderKind::DeepSeek,
+            "openai" | "open_ai" => ProviderKind::OpenAi,
+            "codex" => ProviderKind::Codex,
+            "minimax" => ProviderKind::Minimax,
+            "kimi" | "moonshot" => ProviderKind::Kimi,
+            "opencode_go" | "opencode-go" => ProviderKind::OpencodeGo,
+            "muse" => ProviderKind::Muse,
+            other => ProviderKind::Compatible(provider_catalog::find(other)?),
+        })
+    }
 
     /// Human-readable name for admin clients.
     pub fn label(self) -> &'static str {
@@ -288,6 +342,7 @@ impl ProviderKind {
             ProviderKind::Kimi => "Kimi",
             ProviderKind::OpencodeGo => "OpenCode Go",
             ProviderKind::Muse => "Meta Muse Code",
+            ProviderKind::Compatible(entry) => &entry.label,
         }
     }
 
@@ -305,7 +360,8 @@ impl ProviderKind {
             | ProviderKind::Minimax
             | ProviderKind::Kimi
             | ProviderKind::OpencodeGo
-            | ProviderKind::Muse => BASIC,
+            | ProviderKind::Muse
+            | ProviderKind::Compatible(_) => BASIC,
         }
     }
 
@@ -337,7 +393,8 @@ impl ProviderKind {
             | ProviderKind::DeepSeek
             | ProviderKind::Minimax
             | ProviderKind::Kimi
-            | ProviderKind::OpencodeGo => None,
+            | ProviderKind::OpencodeGo
+            | ProviderKind::Compatible(_) => None,
         }
     }
 
@@ -353,7 +410,8 @@ impl ProviderKind {
             ProviderKind::Codex
             | ProviderKind::Minimax
             | ProviderKind::OpencodeGo
-            | ProviderKind::Muse => None,
+            | ProviderKind::Muse
+            | ProviderKind::Compatible(_) => None,
         }
     }
 }
@@ -639,21 +697,6 @@ impl Config {
     }
 }
 
-#[cfg(test)]
-fn parse_kind(s: &str) -> Option<ProviderKind> {
-    match s.trim().to_ascii_lowercase().as_str() {
-        "anthropic" => Some(ProviderKind::Anthropic),
-        "zai" | "z.ai" | "z-ai" => Some(ProviderKind::Zai),
-        "deepseek" | "deep-seek" => Some(ProviderKind::DeepSeek),
-        "openai" | "open_ai" => Some(ProviderKind::OpenAi),
-        "codex" => Some(ProviderKind::Codex),
-        "kimi" | "moonshot" => Some(ProviderKind::Kimi),
-        "opencode_go" | "opencode-go" => Some(ProviderKind::OpencodeGo),
-        "muse" => Some(ProviderKind::Muse),
-        _ => None,
-    }
-}
-
 fn default_port() -> u16 {
     8787
 }
@@ -866,33 +909,48 @@ mod tests {
 
     #[test]
     fn parse_kind_accepts_aliases() {
-        assert_eq!(parse_kind("anthropic"), Some(ProviderKind::Anthropic));
-        assert_eq!(parse_kind("ANTHROPIC"), Some(ProviderKind::Anthropic));
-        assert_eq!(parse_kind("zai"), Some(ProviderKind::Zai));
-        assert_eq!(parse_kind("Z.AI"), Some(ProviderKind::Zai));
-        assert_eq!(parse_kind("z-ai"), Some(ProviderKind::Zai));
-        assert_eq!(parse_kind("openai"), Some(ProviderKind::OpenAi));
+        assert_eq!(
+            ProviderKind::parse("anthropic"),
+            Some(ProviderKind::Anthropic)
+        );
+        assert_eq!(
+            ProviderKind::parse("ANTHROPIC"),
+            Some(ProviderKind::Anthropic)
+        );
+        assert_eq!(ProviderKind::parse("zai"), Some(ProviderKind::Zai));
+        assert_eq!(ProviderKind::parse("Z.AI"), Some(ProviderKind::Zai));
+        assert_eq!(ProviderKind::parse("z-ai"), Some(ProviderKind::Zai));
+        assert_eq!(ProviderKind::parse("openai"), Some(ProviderKind::OpenAi));
     }
 
     #[test]
     fn parse_kind_accepts_deepseek_aliases() {
-        assert_eq!(parse_kind("deepseek"), Some(ProviderKind::DeepSeek));
-        assert_eq!(parse_kind("deep-seek"), Some(ProviderKind::DeepSeek));
-        assert_eq!(parse_kind("DEEPSEEK"), Some(ProviderKind::DeepSeek));
+        assert_eq!(
+            ProviderKind::parse("deepseek"),
+            Some(ProviderKind::DeepSeek)
+        );
+        assert_eq!(
+            ProviderKind::parse("deep-seek"),
+            Some(ProviderKind::DeepSeek)
+        );
+        assert_eq!(
+            ProviderKind::parse("DEEPSEEK"),
+            Some(ProviderKind::DeepSeek)
+        );
     }
 
     #[test]
     fn parse_kind_accepts_openai_aliases() {
-        assert_eq!(parse_kind("openai"), Some(ProviderKind::OpenAi));
-        assert_eq!(parse_kind("open_ai"), Some(ProviderKind::OpenAi));
-        assert_eq!(parse_kind("OpenAI"), Some(ProviderKind::OpenAi));
+        assert_eq!(ProviderKind::parse("openai"), Some(ProviderKind::OpenAi));
+        assert_eq!(ProviderKind::parse("open_ai"), Some(ProviderKind::OpenAi));
+        assert_eq!(ProviderKind::parse("OpenAI"), Some(ProviderKind::OpenAi));
     }
 
     #[test]
     fn parse_kind_accepts_codex() {
-        assert_eq!(parse_kind("codex"), Some(ProviderKind::Codex));
-        assert_eq!(parse_kind("CODEX"), Some(ProviderKind::Codex));
-        assert_eq!(parse_kind("Codex"), Some(ProviderKind::Codex));
+        assert_eq!(ProviderKind::parse("codex"), Some(ProviderKind::Codex));
+        assert_eq!(ProviderKind::parse("CODEX"), Some(ProviderKind::Codex));
+        assert_eq!(ProviderKind::parse("Codex"), Some(ProviderKind::Codex));
     }
 
     #[test]
@@ -909,17 +967,26 @@ mod tests {
 
     #[test]
     fn parse_kind_accepts_kimi_aliases() {
-        assert_eq!(parse_kind("kimi"), Some(ProviderKind::Kimi));
-        assert_eq!(parse_kind("moonshot"), Some(ProviderKind::Kimi));
-        assert_eq!(parse_kind("KIMI"), Some(ProviderKind::Kimi));
+        assert_eq!(ProviderKind::parse("kimi"), Some(ProviderKind::Kimi));
+        assert_eq!(ProviderKind::parse("moonshot"), Some(ProviderKind::Kimi));
+        assert_eq!(ProviderKind::parse("KIMI"), Some(ProviderKind::Kimi));
     }
 
     #[test]
     fn parse_kind_accepts_opencode_go_aliases() {
-        assert_eq!(parse_kind("opencode_go"), Some(ProviderKind::OpencodeGo));
-        assert_eq!(parse_kind("muse"), Some(ProviderKind::Muse));
-        assert_eq!(parse_kind("opencode-go"), Some(ProviderKind::OpencodeGo));
-        assert_eq!(parse_kind("OPENCODE_GO"), Some(ProviderKind::OpencodeGo));
+        assert_eq!(
+            ProviderKind::parse("opencode_go"),
+            Some(ProviderKind::OpencodeGo)
+        );
+        assert_eq!(ProviderKind::parse("muse"), Some(ProviderKind::Muse));
+        assert_eq!(
+            ProviderKind::parse("opencode-go"),
+            Some(ProviderKind::OpencodeGo)
+        );
+        assert_eq!(
+            ProviderKind::parse("OPENCODE_GO"),
+            Some(ProviderKind::OpencodeGo)
+        );
     }
 
     #[test]

@@ -521,7 +521,7 @@ async fn credential_kinds_lists_every_kind_with_suggested_models() {
         .unwrap();
     assert_eq!(r.status(), 200);
     let body: hub_api::CredentialKindsResponse = r.json().await.unwrap();
-    assert_eq!(body.kinds.len(), 9);
+    assert_eq!(body.kinds.len(), hub::config::ProviderKind::all().count());
     let go = body.kinds.iter().find(|k| k.kind == "opencode_go").unwrap();
     let suggested: Vec<(&str, &str)> = go
         .suggested_models
@@ -543,4 +543,35 @@ async fn credential_kinds_lists_every_kind_with_suggested_models() {
             .filter(|k| k.kind != "opencode_go")
             .all(|k| k.suggested_models.is_empty())
     );
+}
+
+#[tokio::test]
+async fn catalog_credentials_can_be_added_and_need_a_url() {
+    let base = start().await;
+    let post = async |body: serde_json::Value| {
+        reqwest::Client::new()
+            .post(format!("{base}/admin/credentials"))
+            .json(&body)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
+    };
+    let auth = json!({"type": "api_key", "value": "k"});
+
+    let groq = json!({
+        "name": "groq-1", "kind": "groq", "auth": auth,
+        "openai_base_url": "https://api.groq.com/openai/v1",
+    });
+    assert_eq!(post(groq).await, 200);
+    let no_url = json!({"name": "mine", "kind": "custom", "auth": auth});
+    assert_eq!(post(no_url).await, 400);
+
+    let stored = get_config(&base).await.credentials;
+    let names: Vec<(&str, &str)> = stored
+        .iter()
+        .map(|c| (c.name.as_str(), c.kind.as_str()))
+        .collect();
+    assert_eq!(names, [("base", "anthropic"), ("groq-1", "groq")]);
 }

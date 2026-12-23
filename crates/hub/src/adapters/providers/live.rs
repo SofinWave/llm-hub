@@ -75,6 +75,10 @@ impl Provider for LiveProvider {
         self.current().supported_formats()
     }
 
+    fn pricing_prefix(&self, credential: &str) -> Option<&'static str> {
+        self.current().pricing_prefix(credential)
+    }
+
     fn parse_model(&self, body: &[u8]) -> Result<String, String> {
         self.current().parse_model(body)
     }

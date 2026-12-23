@@ -297,6 +297,15 @@ impl HandleMessages {
         }
     }
 
+    /// The name to price `model` under when `credential` served it. The lookup
+    /// tries the prefixed name first, then the bare one.
+    fn priced_as(&self, credential: &str, model: &str) -> String {
+        match self.provider.pricing_prefix(credential) {
+            Some(prefix) => format!("{prefix}/{model}"),
+            None => model.to_string(),
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn handle_buffered(
         &self,
@@ -318,8 +327,9 @@ impl HandleMessages {
                     .parse_usage_json_openai(&body)
                     .unwrap_or_default(),
             };
-            let priced_as = upstream_model.as_deref().unwrap_or(&model);
-            let cost = compute_cost(&self.pricing, priced_as, &usage);
+            let priced_as =
+                self.priced_as(&provider_id, upstream_model.as_deref().unwrap_or(&model));
+            let cost = compute_cost(&self.pricing, &priced_as, &usage);
             let mut req_usage = to_request_usage(&usage, cost);
             req_usage.translation_direction = translation_direction;
             req_usage.provider = served_by;
@@ -399,7 +409,7 @@ impl HandleMessages {
         let quota = self.quota.clone();
         let req_id = request_id.clone();
         let (served_by, upstream_model) = attribution(&headers);
-        let priced_as = upstream_model.clone().unwrap_or_else(|| model.clone());
+        let priced_as = self.priced_as(&provider_id, upstream_model.as_deref().unwrap_or(&model));
         let on_finish = Box::new(move |usage: UsageRecord, normal: bool| {
             let cost = compute_cost(&pricing, &priced_as, &usage);
             let mut req_usage = to_request_usage(&usage, cost);
@@ -683,6 +693,7 @@ mod tests {
 
     /// Fake provider that returns prearranged responses.
     struct FakeProvider {
+        pricing_prefix: Option<&'static str>,
         forward_response: Mutex<Option<Result<UpstreamResponse, ProxyError>>>,
         parse_model_response: Mutex<Result<String, String>>,
         parse_usage_json_response: UsageRecord,
@@ -691,6 +702,7 @@ mod tests {
     impl FakeProvider {
         fn new(parse_model_response: Result<String, String>) -> Self {
             Self {
+                pricing_prefix: None,
                 forward_response: Mutex::new(None),
                 parse_model_response: Mutex::new(parse_model_response),
                 parse_usage_json_response: UsageRecord::default(),
@@ -700,6 +712,9 @@ mod tests {
 
     #[async_trait]
     impl Provider for FakeProvider {
+        fn pricing_prefix(&self, _credential: &str) -> Option<&'static str> {
+            self.pricing_prefix
+        }
         fn name(&self) -> &'static str {
             "fake"
         }
@@ -961,6 +976,47 @@ mod tests {
         assert_eq!(log.started.lock().unwrap().len(), 1);
         assert_eq!(log.completed.lock().unwrap().len(), 1);
         assert!(log.failed.lock().unwrap().is_empty());
+    }
+
+    /// Cost of 1000 input tokens on `llama`, served by a credential whose
+    /// models are listed under `groq/`.
+    async fn groq_cost(rows: &[shared::domain::entities::ModelPricing]) -> Option<f64> {
+        let mut prov = FakeProvider::new(Ok("llama".into()));
+        prov.pricing_prefix = Some("groq");
+        prov.forward_response = Mutex::new(Some(Ok(UpstreamResponse::Buffered {
+            status: 200,
+            headers: HeaderMap::new(),
+            body: Bytes::from_static(b"{}"),
+            provider_id: "my-groq".into(),
+            translation_direction: None,
+        })));
+        prov.parse_usage_json_response = UsageRecord {
+            input_tokens: Some(1000),
+            ..UsageRecord::default()
+        };
+        let pricing = Arc::new(FakePricingRepository::default());
+        pricing.upsert_many(rows).unwrap();
+        let log = Arc::new(FakeRequestLog::default());
+        let log_dyn: Arc<dyn RequestLogPort> = log.clone();
+        let uc = HandleMessages::new(Arc::new(prov), log_dyn, pricing, fake_clock(), noop_quota());
+        uc.execute(HandleMessagesInput {
+            headers: HeaderMap::new(),
+            body: Bytes::from_static(br#"{"model":"llama"}"#),
+            api_format: ApiFormat::Anthropic,
+            caller: test_caller(),
+        })
+        .await
+        .unwrap();
+        let completed = log.completed.lock().unwrap();
+        completed[0].2.cost_usd
+    }
+
+    #[tokio::test]
+    async fn cost_prefers_the_serving_providers_own_price() {
+        let own = pricing_row("groq/llama", 0.000001, 0.0);
+        let bare = pricing_row("llama", 0.000005, 0.0);
+        assert!((groq_cost(&[own, bare.clone()]).await.unwrap() - 0.001).abs() < 1e-12);
+        assert!((groq_cost(&[bare]).await.unwrap() - 0.005).abs() < 1e-12);
     }
 
     #[tokio::test]

@@ -119,6 +119,17 @@ Ràng buộc validate (`Config::validate` → `validate_model_list`):
 | `opencode_go` | `opencode-go` | Anthropic + OpenAI + Responses (theo model, xem §5d và §6.8) | `https://opencode.ai/zen/go` | `https://opencode.ai/zen/go/v1` |
 | `muse` | — | Anthropic + OpenAI | `https://api.meta.ai` | `https://api.meta.ai/v1` |
 
+**Catalog provider tương thích OpenAI.** Ngoài các kind trên, `kind` nhận mọi `slug` trong
+`crates/hub/src/provider_catalog.json` (`groq`, `openrouter`, `mistral`, `gemini`, `together_ai`...) và `custom`:
+
+- Tất cả dùng chung adapter OpenAI-compatible, auth `api_key`/`bearer`, chưa có `thinking_level` và chưa có account usage.
+- `custom` không có URL mặc định, phải tự nhập `openai_base_url` hoặc `anthropic_base_url`.
+- Chi phí tra theo khóa LiteLLM `<slug>/<model>` trước, không có thì tra theo tên model trần. `custom` chỉ tra tên trần.
+- Thêm provider: thêm một dòng vào file JSON. `legacy_max_tokens: true` đổi `max_completion_tokens` thành
+  `max_tokens` cho upstream chỉ hiểu tên cũ.
+- Không đổi tên hoặc xóa `slug` đã phát hành: nó được lưu làm `kind` của credential.
+- hub-tui chưa thêm/sửa được các kind này; dùng web UI.
+
 **Format nào đi qua endpoint nào:**
 - Request Anthropic (`POST /v1/messages`) → đi qua `anthropic_base_url` của credential.
 - Request OpenAI (`POST /v1/chat/completions`) → đi qua `openai_base_url`.

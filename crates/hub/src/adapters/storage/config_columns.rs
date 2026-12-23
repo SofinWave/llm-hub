@@ -6,32 +6,14 @@ use crate::config::{
 };
 
 pub fn parse_kind(s: &str) -> ProviderKind {
-    match s.trim().to_ascii_lowercase().as_str() {
-        "anthropic" => ProviderKind::Anthropic,
-        "zai" | "z.ai" | "z-ai" => ProviderKind::Zai,
-        "deepseek" | "deep_seek" => ProviderKind::DeepSeek,
-        "openai" | "open_ai" => ProviderKind::OpenAi,
-        "codex" => ProviderKind::Codex,
-        "minimax" => ProviderKind::Minimax,
-        "kimi" | "moonshot" => ProviderKind::Kimi,
-        "opencode_go" | "opencode-go" => ProviderKind::OpencodeGo,
-        "muse" => ProviderKind::Muse,
-        _ => ProviderKind::Anthropic,
-    }
+    ProviderKind::parse(s).unwrap_or_else(|| {
+        tracing::warn!(kind = %s, "unknown credential kind; treating it as anthropic");
+        ProviderKind::Anthropic
+    })
 }
 
 pub fn kind_to_str(k: ProviderKind) -> &'static str {
-    match k {
-        ProviderKind::Anthropic => "anthropic",
-        ProviderKind::Zai => "zai",
-        ProviderKind::DeepSeek => "deepseek",
-        ProviderKind::OpenAi => "openai",
-        ProviderKind::Codex => "codex",
-        ProviderKind::Minimax => "minimax",
-        ProviderKind::Kimi => "kimi",
-        ProviderKind::OpencodeGo => "opencode_go",
-        ProviderKind::Muse => "muse",
-    }
+    k.as_str()
 }
 
 pub fn parse_strategy(s: &str) -> RoutingStrategy {

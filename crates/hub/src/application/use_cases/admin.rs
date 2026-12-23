@@ -1289,34 +1289,12 @@ fn payload_to_strategy(s: hub_api::RoutingStrategyPayload) -> crate::config::Rou
 }
 
 pub(crate) fn kind_to_str(k: ProviderKind) -> &'static str {
-    match k {
-        ProviderKind::Anthropic => "anthropic",
-        ProviderKind::Zai => "zai",
-        ProviderKind::DeepSeek => "deepseek",
-        ProviderKind::OpenAi => "openai",
-        ProviderKind::Codex => "codex",
-        ProviderKind::Minimax => "minimax",
-        ProviderKind::Kimi => "kimi",
-        ProviderKind::OpencodeGo => "opencode_go",
-        ProviderKind::Muse => "muse",
-    }
+    k.as_str()
 }
 
 fn str_to_kind(s: &str) -> Result<ProviderKind, ProxyError> {
-    match s.trim().to_ascii_lowercase().as_str() {
-        "openai" | "open_ai" => Ok(ProviderKind::OpenAi),
-        "anthropic" => Ok(ProviderKind::Anthropic),
-        "zai" => Ok(ProviderKind::Zai),
-        "deepseek" => Ok(ProviderKind::DeepSeek),
-        "codex" => Ok(ProviderKind::Codex),
-        "minimax" => Ok(ProviderKind::Minimax),
-        "kimi" | "moonshot" => Ok(ProviderKind::Kimi),
-        "opencode_go" | "opencode-go" => Ok(ProviderKind::OpencodeGo),
-        "muse" => Ok(ProviderKind::Muse),
-        other => Err(ProxyError::BadRequest(format!(
-            "unknown credential kind: {other}"
-        ))),
-    }
+    ProviderKind::parse(s)
+        .ok_or_else(|| ProxyError::BadRequest(format!("unknown credential kind: {}", s.trim())))
 }
 
 fn auth_to_payload(a: &AuthConfig) -> AuthPayload {

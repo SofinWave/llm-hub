@@ -16,7 +16,7 @@ impl GetCredentialKinds {
 
     pub fn execute(&self) -> CredentialKindsResponse {
         CredentialKindsResponse {
-            kinds: ProviderKind::ALL.into_iter().map(info).collect(),
+            kinds: ProviderKind::all().map(info).collect(),
         }
     }
 }
@@ -61,8 +61,8 @@ mod tests {
     }
 
     #[test]
-    fn credential_kinds_covers_every_kind() {
-        let names: Vec<String> = kinds().into_iter().map(|k| k.kind).collect();
+    fn credential_kinds_lists_builtin_kinds_first() {
+        let names: Vec<String> = builtin().into_iter().map(|k| k.kind).collect();
         assert_eq!(
             names,
             [
@@ -82,8 +82,8 @@ mod tests {
     #[test]
     fn credential_kinds_sources_proxy_tables() {
         let infos = kinds();
-        assert_eq!(infos.len(), ProviderKind::ALL.len());
-        for (kind, info) in ProviderKind::ALL.into_iter().zip(infos) {
+        assert_eq!(infos.len(), ProviderKind::all().count());
+        for (kind, info) in ProviderKind::all().zip(infos) {
             let (anthropic, openai) = upstream::default_urls(kind);
             assert_eq!(info.default_anthropic_base_url.as_deref(), anthropic);
             assert_eq!(info.default_openai_base_url.as_deref(), openai);
@@ -139,8 +139,28 @@ mod tests {
         assert_eq!(unsupported, ["codex"]);
     }
 
+    /// The kinds with behavior of their own, without the provider catalog.
+    fn builtin() -> Vec<hub_api::CredentialKindInfo> {
+        kinds()
+            .into_iter()
+            .take(ProviderKind::BUILTIN.len())
+            .collect()
+    }
+
+    #[test]
+    fn catalog_kinds_take_a_key_and_prefill_their_url() {
+        let groq = kinds().into_iter().find(|k| k.kind == "groq").unwrap();
+        assert_eq!(groq.label, "Groq");
+        assert_eq!(
+            groq.default_openai_base_url.as_deref(),
+            Some("https://api.groq.com/openai/v1")
+        );
+        assert_eq!(groq.auth_types, ["api_key", "bearer"]);
+        assert_eq!(groq.login_flow, None);
+    }
+
     fn by_kind<T>(f: impl Fn(&hub_api::CredentialKindInfo) -> T) -> Vec<(String, T)> {
-        kinds().iter().map(|k| (k.kind.clone(), f(k))).collect()
+        builtin().iter().map(|k| (k.kind.clone(), f(k))).collect()
     }
 
     #[test]

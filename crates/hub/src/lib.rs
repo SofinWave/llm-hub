@@ -8,6 +8,7 @@ pub mod application;
 pub mod config;
 pub mod domain;
 pub mod frameworks;
+pub mod provider_catalog;
 
 use crate::application::use_cases::HandleMessages;
 use std::net::SocketAddr;

@@ -25,7 +25,29 @@ pub trait PricingStore: Send + Sync {
 /// Pricing held in memory so cost lookups never touch the database.
 #[derive(Default)]
 pub struct PricingSnapshot {
-    rows: RwLock<HashMap<String, ModelPricing>>,
+    rows: RwLock<PricingRows>,
+}
+
+#[derive(Default)]
+struct PricingRows {
+    by_key: HashMap<String, ModelPricing>,
+    /// Lowercased key → key. Lookup keys arrive lowercased, while LiteLLM
+    /// keeps the vendor's casing (`deepinfra/Qwen/Qwen3-32B`).
+    by_lower: HashMap<String, String>,
+}
+
+impl PricingRows {
+    fn insert(&mut self, row: ModelPricing) {
+        self.by_lower
+            .insert(row.lookup_key.to_lowercase(), row.lookup_key.clone());
+        self.by_key.insert(row.lookup_key.clone(), row);
+    }
+
+    fn get(&self, key: &str) -> Option<&ModelPricing> {
+        self.by_key
+            .get(key)
+            .or_else(|| self.by_key.get(self.by_lower.get(&key.to_lowercase())?))
+    }
 }
 
 impl PricingSnapshot {
@@ -37,14 +59,14 @@ impl PricingSnapshot {
 
     /// Swap in a whole new set of rows.
     pub fn replace(&self, rows: Vec<ModelPricing>) {
-        let map = rows
-            .into_iter()
-            .map(|r| (r.lookup_key.clone(), r))
-            .collect();
+        let mut map = PricingRows::default();
+        for r in rows {
+            map.insert(r);
+        }
         *self.rows.write().expect("pricing snapshot poisoned") = map;
     }
 
-    fn read(&self) -> std::sync::RwLockReadGuard<'_, HashMap<String, ModelPricing>> {
+    fn read(&self) -> std::sync::RwLockReadGuard<'_, PricingRows> {
         self.rows.read().expect("pricing snapshot poisoned")
     }
 }
@@ -53,7 +75,7 @@ impl PricingRepository for PricingSnapshot {
     fn upsert_many(&self, rows: &[ModelPricing]) -> Result<usize, ApplicationError> {
         let mut map = self.rows.write().expect("pricing snapshot poisoned");
         for r in rows {
-            map.insert(r.lookup_key.clone(), r.clone());
+            map.insert(r.clone());
         }
         Ok(rows.len())
     }
@@ -70,11 +92,11 @@ impl PricingRepository for PricingSnapshot {
     }
 
     fn list(&self) -> Result<Vec<ModelPricing>, ApplicationError> {
-        Ok(self.read().values().cloned().collect())
+        Ok(self.read().by_key.values().cloned().collect())
     }
 
     fn last_sync(&self) -> Result<Option<NaiveDate>, ApplicationError> {
-        Ok(self.read().values().map(|r| r.last_synced).max())
+        Ok(self.read().by_key.values().map(|r| r.last_synced).max())
     }
 }
 
@@ -119,6 +141,14 @@ mod tests {
             cache_write_1h_rate: None,
             last_synced: NaiveDate::from_ymd_opt(2026, 12, 19).unwrap(),
         }
+    }
+
+    #[test]
+    fn snapshot_finds_mixed_case_keys_from_lowercased_lookups() {
+        let snapshot = PricingSnapshot::new(vec![row("deepinfra/Qwen/Qwen3-32B", "Qwen3-32B")]);
+        let key = "deepinfra/qwen/qwen3-32b".to_string();
+        let found = snapshot.find_many(std::slice::from_ref(&key)).unwrap();
+        assert_eq!(found[&key].lookup_key, "deepinfra/Qwen/Qwen3-32B");
     }
 
     struct FailingSource;

@@ -484,6 +484,10 @@ impl Provider for RoutingProvider {
         FormatSupport::both()
     }
 
+    fn pricing_prefix(&self, credential: &str) -> Option<&'static str> {
+        self.leaves.get(credential)?.pricing_prefix(credential)
+    }
+
     fn parse_model(&self, body: &[u8]) -> Result<String, String> {
         messages_protocol::parse_model(body)
     }

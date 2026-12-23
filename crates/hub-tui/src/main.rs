@@ -986,6 +986,11 @@ fn open_edit_modal(state: &mut AppState) {
     let Some(prov) = state.selected_credential() else {
         return;
     };
+    if ProviderKind::parse(&prov.kind).is_none() {
+        let msg = format!("kind '{}' can only be edited in the web UI", prov.kind);
+        state.flash(msg);
+        return;
+    }
     let modal = ProviderFormModal::from_credential(state.credentials_selected, prov);
     state.modal = Modal::ProviderForm(modal);
 }
@@ -2082,6 +2087,33 @@ mod modal_key_tests {
         assert_eq!(m.anthropic_base_url, "https://custom.example.com");
         // The other, still-empty buffer gets prefilled from Zai's defaults.
         assert_eq!(m.openai_base_url, "https://api.z.ai/api/paas/v4");
+    }
+
+    #[test]
+    fn editing_a_catalog_kind_is_refused_instead_of_turning_it_into_anthropic() {
+        let mut state = app_state_with_config();
+        let Some(Ok(cfg)) = state.config.as_mut() else {
+            panic!("expected a loaded config");
+        };
+        cfg.credentials.push(hub_api::CredentialPayload {
+            name: "groq-1".into(),
+            kind: "groq".into(),
+            mode: None,
+            enabled: true,
+            auth: hub_api::AuthPayload::ApiKey { value: "k".into() },
+            anthropic_base_url: None,
+            openai_base_url: Some("https://api.groq.com/openai/v1".into()),
+            thinking_mode: None,
+            format_mode: None,
+            max_concurrent: None,
+            sanitize_empty_tools: None,
+        });
+        state.credentials_selected = 0;
+
+        open_edit_modal(&mut state);
+
+        assert!(matches!(state.modal, Modal::None));
+        assert!(state.flash.is_some_and(|m| m.contains("web UI")));
     }
 
     #[test]

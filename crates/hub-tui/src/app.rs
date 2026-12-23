@@ -413,7 +413,13 @@ impl ProviderKind {
         }
     }
     pub fn from_str_or_default(s: &str) -> Self {
-        match s {
+        Self::parse(s).unwrap_or(ProviderKind::Anthropic)
+    }
+    /// `None` for a kind this form cannot represent (the hub's provider
+    /// catalog, which only the web UI can edit).
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "anthropic" => ProviderKind::Anthropic,
             "zai" => ProviderKind::Zai,
             "deepseek" => ProviderKind::DeepSeek,
             "openai" => ProviderKind::OpenAi,
@@ -422,8 +428,8 @@ impl ProviderKind {
             "kimi" | "moonshot" => ProviderKind::Kimi,
             "opencode_go" | "opencode-go" => ProviderKind::OpencodeGo,
             "muse" => ProviderKind::Muse,
-            _ => ProviderKind::Anthropic,
-        }
+            _ => return None,
+        })
     }
 
     /// Default endpoint URLs for this provider kind, as
