@@ -2,7 +2,8 @@ name: release
 
 # Builds the hub and web (Caddy + UI) images for linux/amd64 and linux/arm64
 # on native runners and pushes them to GHCR. The VPS compose file in deploy/
-# pulls these tags.
+# pulls these tags. Also builds the collector for each desktop platform; a v*
+# tag attaches the archives to a GitHub release (a manual run only builds them).
 on:
   push:
     tags: ["v*"]
@@ -103,3 +104,61 @@ jobs:
             $(printf "${IMAGE}@sha256:%s " *)
       - name: Inspect
         run: docker buildx imagetools inspect "${IMAGE}:sha-${GITHUB_SHA::7}"
+
+  collector:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            target: aarch64-apple-darwin
+            runner: macos-15
+          - name: macos-x64
+            target: x86_64-apple-darwin
+            runner: macos-15
+          # musl: one static binary for every distribution.
+          - name: linux-x64
+            target: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+          - name: linux-arm64
+            target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install musl tools
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo build --release --locked -p collector --target ${{ matrix.target }}
+      - name: Pack
+        run: scripts/pack-collector.sh ${{ matrix.target }} ${{ matrix.name }} dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: collector_${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [merge, collector]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: collector_*
+          merge-multiple: true
+      - name: Create the GitHub release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum -- *.tar.gz > SHA256SUMS
+          flags=()
+          case "$TAG" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$TAG" --verify-tag --generate-notes "${flags[@]}" ./*.tar.gz SHA256SUMS
