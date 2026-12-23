@@ -1,7 +1,14 @@
 # llm-hub on a VPS. Copy this directory to the server, create .env from
-# .env.example, then: docker compose pull && docker compose up -d
+# .env.example, then: docker compose pull && docker compose up -d,
+# and ./edge-install.sh to publish the hostname on the shared edge proxy.
 # See docs/deploy-vps.md.
 name: llm-hub
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
 
 services:
   postgres:
@@ -14,6 +21,7 @@ services:
       - pg-data:/var/lib/postgresql/data
     networks: [internal]
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -49,6 +57,7 @@ services:
       postgres:
         condition: service_healthy
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/healthz"]
       interval: 10s
@@ -56,27 +65,23 @@ services:
       retries: 12
       start_period: 5s
 
-  # Caddy: the only published service. HTTPS for LLM_HUB_DOMAIN, the web UI
-  # at /ui, everything else proxied to the hub.
+  # The web UI at /ui, everything else proxied to the hub. Plain HTTP and no
+  # published port: the server's shared edge proxy terminates TLS and reaches
+  # this as llm-hub-gateway (edge-site.caddy).
   caddy:
     image: ghcr.io/sofinwave/llm-hub-web:${LLM_HUB_VERSION:-latest}
     command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.vps", "--adapter", "caddyfile"]
     environment:
       UI_MODE: static
-      LLM_HUB_DOMAIN: ${LLM_HUB_DOMAIN:?set LLM_HUB_DOMAIN in .env (e.g. hub.example.com)}
-      LLM_HUB_ACME_EMAIL: ${LLM_HUB_ACME_EMAIL:?set LLM_HUB_ACME_EMAIL in .env (Lets Encrypt contact)}
-    ports:
-      - "${LLM_HUB_HTTP_PORT:-80}:80"
-      - "${LLM_HUB_HTTPS_PORT:-443}:443"
-      - "${LLM_HUB_HTTPS_PORT:-443}:443/udp"
-    volumes:
-      - caddy-data:/data
-      - caddy-config:/config
-    networks: [internal, edge]
+    networks:
+      internal: {}
+      edge:
+        aliases: [llm-hub-gateway]
     depends_on:
       proxy:
         condition: service_healthy
     restart: unless-stopped
+    logging: *logging
 
   # Daily pg_dump into the `backups` volume; keeps LLM_HUB_BACKUP_KEEP_DAYS.
   backup:
@@ -98,6 +103,7 @@ services:
       postgres:
         condition: service_healthy
     restart: unless-stopped
+    logging: *logging
     # Unhealthy when the newest dump is older than two intervals.
     healthcheck:
       test: ["CMD", "bash", "/usr/local/bin/backup.sh", "--check"]
@@ -110,10 +116,11 @@ networks:
   internal:
     internal: true
   egress: {}
-  edge: {}
+  # Created by the server setup and shared with other projects.
+  edge:
+    name: edge
+    external: true
 
 volumes:
   pg-data:
-  caddy-data:
-  caddy-config:
   backups:
