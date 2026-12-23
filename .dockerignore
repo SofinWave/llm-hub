@@ -1,6 +1,7 @@
 target/
 **/node_modules/
 apps/web/dist/
+apps/web/dist-collector/
 .worktrees/
 .superpowers/
 .git/

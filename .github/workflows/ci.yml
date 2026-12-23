@@ -61,6 +61,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run check:api
       - run: bun run typecheck
+      - run: bun run build:collector
       - run: bun run lint
       - run: bun run test
 

@@ -8,6 +8,9 @@ pub enum FrameworkError {
     #[error("config: {0}")]
     Config(String),
 
+    #[error("schedule: {0}")]
+    Schedule(String),
+
     #[error(transparent)]
     Application(#[from] ApplicationError),
 }

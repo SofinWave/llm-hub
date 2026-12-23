@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:collector": "tsc -b && vite build -c vite.collector.config.ts",
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "test": "vitest run",

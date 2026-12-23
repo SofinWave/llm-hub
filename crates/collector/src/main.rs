@@ -1,23 +1,38 @@
 //! llm-hub-collector: one run sends new OpenCode, Claude Code and Codex usage
 //! to the hub, then exits. Run it by hand or from a scheduler.
+//! `llm-hub-collector ui` opens its settings and status in the browser instead.
 
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::Path;
 use std::sync::Arc;
 
-use collector::adapters::gateways::claudecode::{ClaudeCodeUsageSource, default_projects_root};
-use collector::adapters::gateways::codex::{CodexUsageSource, default_sessions_root};
-use collector::adapters::gateways::http::HttpIngestClient;
-use collector::adapters::gateways::sqlite::OpenCodeUsageSource;
-use collector::adapters::gateways::state_file::{FileWatermarks, default_state_path};
-use collector::application::ports::UsageSource;
-use collector::application::use_cases::SyncUsage;
+use collector::adapters::gateways::state_file::default_state_path;
 use collector::config::{Config, default_config_path, file_warning};
 use collector::errors::FrameworkError;
-use shared::adapters::gateways::sqlite::connection::default_db_path;
+use collector::runner::{hostname, sync};
+use collector::schedule::ScriptScheduler;
+use collector::ui;
 
 fn main() {
-    match run() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => run(),
+        ["ui"] => ui::serve(
+            ui::Paths {
+                config: default_config_path(),
+                state: default_state_path(),
+            },
+            Arc::new(ScriptScheduler),
+        )
+        .map(|()| true),
+        _ => {
+            eprintln!(
+                "usage: llm-hub-collector        send new usage to the hub\n       llm-hub-collector ui     settings and status in the browser"
+            );
+            std::process::exit(2);
+        }
+    };
+    match result {
         Ok(true) => {}
         Ok(false) => std::process::exit(1),
         Err(e) => {
@@ -40,7 +55,7 @@ fn run() -> Result<bool, FrameworkError> {
         }
         None => {
             return Err(FrameworkError::Config(format!(
-                "{} does not exist; run llm-hub-collector once in a terminal, or write it:\n\n\
+                "{} does not exist; run `llm-hub-collector ui`, or write it:\n\n\
                  server_url = \"https://hub.example.com\"\n\
                  api_key = \"sk-hub-...\"   # a key with usage.ingest\n\
                  machine_name = \"laptop\"",
@@ -56,29 +71,8 @@ fn run() -> Result<bool, FrameworkError> {
         eprintln!("Warning: {warning}");
     }
 
-    let sources: Vec<Arc<dyn UsageSource>> = vec![
-        Arc::new(OpenCodeUsageSource::new(
-            cfg.opencode_db.clone().unwrap_or_else(default_db_path),
-        )),
-        Arc::new(ClaudeCodeUsageSource::new(
-            cfg.claude_projects
-                .clone()
-                .unwrap_or_else(default_projects_root),
-        )),
-        Arc::new(CodexUsageSource::new(
-            cfg.codex_sessions
-                .clone()
-                .unwrap_or_else(default_sessions_root),
-        )),
-    ];
-    let mut marks = FileWatermarks::load(&default_state_path())?;
-    let sync = SyncUsage::new(
-        Arc::new(HttpIngestClient::new(&cfg.server_url, &cfg.api_key)),
-        cfg.machine_name.clone(),
-    );
-
     let mut ok = true;
-    for r in sync.run(&sources, &mut marks) {
+    for r in sync(&cfg, &default_state_path())? {
         match r.error {
             None => println!("{:<12} {} rows sent", r.kind.as_str(), r.sent),
             Some(e) => {
@@ -108,12 +102,6 @@ fn prompt(label: &str, default: Option<&str>) -> Result<String, FrameworkError> 
         (true, Some(d)) => d.to_string(),
         _ => v.to_string(),
     })
-}
-
-fn hostname() -> Option<String> {
-    let out = std::process::Command::new("hostname").output().ok()?;
-    let name = String::from_utf8(out.stdout).ok()?.trim().to_string();
-    (!name.is_empty()).then_some(name)
 }
 
 /// First run in a terminal: asks for the three settings.
