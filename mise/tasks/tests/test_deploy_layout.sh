@@ -193,6 +193,8 @@ done
 commands() { awk '/<pre>/{p=1} p; /<\/pre>/{p=0}' "$ROOT/apps/site/$1"; }
 assert "both languages give the same commands" "$(commands vi/index.html)" "$(commands index.html)"
 
+assert "images are tagged with the git tag itself (LLM_HUB_VERSION uses it)" \
+    "$(grep -c '^ *type=ref,event=tag$' "$REL")" "1"
 assert "latest is not moved by pre-release tags (v1.2.0-rc.1)" \
     "$(grep -c "value=latest,enable=\${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}" "$REL")" "1"
 
