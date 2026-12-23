@@ -30,6 +30,11 @@ async fn summary_groups_by_day_model_and_machine(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn summary_filters_but_keeps_the_options(pool: PgPool) {
+    contract::summary_filters_but_keeps_the_options(&repo(&pool).await).await;
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn summary_falls_back_to_the_source_cost(pool: PgPool) {
     contract::summary_falls_back_to_the_source_cost(&repo(&pool).await).await;
 }
@@ -52,7 +57,10 @@ async fn a_batch_repeating_an_identity_is_accepted(pool: PgPool) {
         contract::row("dup", contract::DAY1, "opus", Some(3.0)),
     ];
     s.upsert(Some(1), &rows).await.unwrap();
-    let sum = s.summarize(0, i64::MAX, None).await.unwrap();
+    let sum = s
+        .summarize(0, i64::MAX, None, &Default::default())
+        .await
+        .unwrap();
     assert_eq!(sum.daily[0].messages, 1);
     assert!((sum.daily[0].cost_usd - 3.0).abs() < 1e-9);
 }

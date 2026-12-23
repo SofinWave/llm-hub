@@ -58,7 +58,7 @@ impl CollectedRow {
     }
 }
 
-/// Sums for one group: a day (`YYYY-MM-DD`), a model, or `machine/source`.
+/// Sums for one group: a day (`YYYY-MM-DD`), machine, source, model or project.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CollectedTotal {
     pub key: String,
@@ -101,14 +101,64 @@ impl CollectedTotal {
     }
 }
 
+/// Narrows a summary; `None` keeps everything, values match exactly.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CollectedFilter {
+    pub machine: Option<String>,
+    pub source: Option<UsageSourceKind>,
+    pub model: Option<String>,
+    pub project: Option<String>,
+}
+
+/// The finest grouping a store returns; every summary view folds these.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CollectedGroup {
+    pub day: String,
+    pub machine: String,
+    pub source: String,
+    pub model: String,
+    pub project: String,
+    /// `key` is unused.
+    pub sums: CollectedTotal,
+}
+
+impl CollectedFilter {
+    pub fn matches(&self, g: &CollectedGroup) -> bool {
+        let is = |want: &Option<String>, got: &str| want.as_deref().is_none_or(|w| w == got);
+        is(&self.machine, &g.machine)
+            && self.source.is_none_or(|s| s.as_str() == g.source)
+            && is(&self.model, &g.model)
+            && is(&self.project, &g.project)
+    }
+}
+
+/// One machine's total, split by source tool.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CollectedMachine {
+    pub total: CollectedTotal,
+    /// Descending by cost.
+    pub sources: Vec<CollectedTotal>,
+}
+
+/// Values present in the range before filtering, each list sorted.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CollectedOptions {
+    pub machines: Vec<String>,
+    pub sources: Vec<String>,
+    pub models: Vec<String>,
+    pub projects: Vec<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CollectedSummary {
     pub from_ms: i64,
     pub to_ms: i64,
+    pub total: CollectedTotal,
     /// Ascending by date.
     pub daily: Vec<CollectedTotal>,
-    /// Descending by cost.
+    /// Descending by cost, like the lists below.
+    pub machines: Vec<CollectedMachine>,
     pub models: Vec<CollectedTotal>,
-    /// Descending by cost; key `machine/source`.
-    pub machines: Vec<CollectedTotal>,
+    pub projects: Vec<CollectedTotal>,
+    pub options: CollectedOptions,
 }

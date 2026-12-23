@@ -2,7 +2,8 @@
 
 `llm-hub-collector` reads the usage that OpenCode, Claude Code and Codex record on a
 machine and sends it to the hub. The web UI shows it under **Local usage**, priced with the
-hub's pricing table. One run sends what is new since the last run and exits; schedule it to
+hub's pricing table: the total, each machine's share, and filters by machine, tool, model and
+project. One run sends what is new since the last run and exits; schedule it to
 keep the view current.
 
 ## What it reads and sends

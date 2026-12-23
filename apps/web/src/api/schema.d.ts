@@ -772,6 +772,23 @@ export interface components {
             current_password: string;
             new_password: string;
         };
+        /**
+         * @description Values the filters can take: all those in the range, whatever the current
+         *     filters are.
+         */
+        CollectedFilterOptions: {
+            machines: string[];
+            models: string[];
+            projects: string[];
+            sources: string[];
+        };
+        /** @description One machine's usage, and the same usage split by source tool. */
+        CollectedMachineItem: {
+            /** @description Key `opencode`, `claude_code` or `codex`, by cost descending. */
+            sources: components["schemas"]["CollectedTotalItem"][];
+            /** @description Key machine name. */
+            total: components["schemas"]["CollectedTotalItem"];
+        };
         CollectedTotalItem: {
             /** Format: int64 */
             cache_read_tokens: number;
@@ -790,20 +807,26 @@ export interface components {
             reasoning_tokens: number;
         };
         /**
-         * @description `GET /api/admin/collected-usage/summary?from_ms=<ms>&to_ms=<ms>` — collected
-         *     usage grouped three ways. Cost is the server price, else the source's.
+         * @description `GET /api/admin/collected-usage/summary` — collected usage in a range, in
+         *     total and grouped. `machine`, `source`, `model` and `project` narrow every
+         *     figure. Cost is the server price, else the source's.
          */
         CollectedUsageSummaryResponse: {
             /** @description Key `YYYY-MM-DD` (server time zone), ascending. */
             daily: components["schemas"]["CollectedTotalItem"][];
             /** Format: int64 */
             from_ms: number;
-            /** @description Key `machine/source`, by cost descending. */
-            machines: components["schemas"]["CollectedTotalItem"][];
+            /** @description By cost descending. */
+            machines: components["schemas"]["CollectedMachineItem"][];
             /** @description Key model, by cost descending. */
             models: components["schemas"]["CollectedTotalItem"][];
+            options: components["schemas"]["CollectedFilterOptions"];
+            /** @description Key project directory (empty when unknown), by cost descending. */
+            projects: components["schemas"]["CollectedTotalItem"][];
             /** Format: int64 */
             to_ms: number;
+            /** @description Key empty. */
+            total: components["schemas"]["CollectedTotalItem"];
         };
         /** @description `POST /api/admin/oauth/anthropic/complete` request body. */
         CompleteOAuthRequest: {
@@ -1642,6 +1665,14 @@ export interface operations {
                 from_ms?: number;
                 /** @description End (epoch ms); default now */
                 to_ms?: number;
+                /** @description Only this machine */
+                machine?: string;
+                /** @description Only this tool: opencode, claude_code or codex */
+                source?: string;
+                /** @description Only this model */
+                model?: string;
+                /** @description Only this project directory */
+                project?: string;
             };
             header?: never;
             path?: never;
@@ -1649,7 +1680,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Collected usage by day, model and machine */
+            /** @description Collected usage in total and by day, machine, model and project */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1657,6 +1688,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CollectedUsageSummaryResponse"];
                 };
+            };
+            /** @description Unknown source */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not signed in */
             401: {

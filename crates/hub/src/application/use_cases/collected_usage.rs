@@ -3,14 +3,17 @@
 use std::sync::Arc;
 
 use hub_api::{
-    CollectedTotalItem, CollectedUsageSummaryResponse, IngestRequest, IngestResponse, IngestRow,
+    CollectedFilterOptions, CollectedMachineItem, CollectedTotalItem,
+    CollectedUsageSummaryResponse, IngestRequest, IngestResponse, IngestRow,
 };
 use shared::application::ports::PricingRepository;
 
 use crate::application::errors::ProxyError;
 use crate::application::ports::CollectedUsagePort;
 use crate::application::use_cases::handle_messages::price_tokens;
-use crate::domain::collected_usage::{CollectedRow, CollectedTotal, UsageSourceKind};
+use crate::domain::collected_usage::{
+    CollectedFilter, CollectedRow, CollectedTotal, UsageSourceKind,
+};
 
 /// Most rows one ingest request may carry.
 pub const MAX_INGEST_ROWS: usize = 1000;
@@ -131,14 +134,33 @@ impl CollectedUsage {
         from_ms: i64,
         to_ms: i64,
         user_id: Option<i64>,
+        filter: &CollectedFilter,
     ) -> Result<CollectedUsageSummaryResponse, ProxyError> {
-        let s = self.store.summarize(from_ms, to_ms, user_id).await?;
+        let s = self
+            .store
+            .summarize(from_ms, to_ms, user_id, filter)
+            .await?;
         Ok(CollectedUsageSummaryResponse {
             from_ms: s.from_ms,
             to_ms: s.to_ms,
+            total: item(s.total),
             daily: s.daily.into_iter().map(item).collect(),
+            machines: s
+                .machines
+                .into_iter()
+                .map(|m| CollectedMachineItem {
+                    total: item(m.total),
+                    sources: m.sources.into_iter().map(item).collect(),
+                })
+                .collect(),
             models: s.models.into_iter().map(item).collect(),
-            machines: s.machines.into_iter().map(item).collect(),
+            projects: s.projects.into_iter().map(item).collect(),
+            options: CollectedFilterOptions {
+                machines: s.options.machines,
+                sources: s.options.sources,
+                models: s.options.models,
+                projects: s.options.projects,
+            },
         })
     }
 }

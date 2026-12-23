@@ -157,7 +157,12 @@ async fn ingest(s: &Setup, key: &str, rows: Vec<Value>) -> (StatusCode, Value) {
 }
 
 async fn summary(s: &Setup, bearer: &str) -> (StatusCode, Value) {
-    let req = Request::get("/api/admin/collected-usage/summary?from_ms=0&to_ms=9999999999999")
+    filtered(s, bearer, "").await
+}
+
+async fn filtered(s: &Setup, bearer: &str, filter: &str) -> (StatusCode, Value) {
+    let uri = format!("/api/admin/collected-usage/summary?from_ms=0&to_ms=9999999999999{filter}");
+    let req = Request::get(uri)
         .header("authorization", format!("Bearer {bearer}"))
         .body(Body::empty())
         .unwrap();
@@ -198,7 +203,8 @@ async fn ingest_stores_priced_rows() {
     // 100 in × 0.001 + (10 out + 5 reasoning) × 0.002
     let cost = sum["models"][0]["cost_usd"].as_f64().unwrap();
     assert!((cost - 0.13).abs() < 1e-9, "{sum}");
-    assert_eq!(sum["machines"][0]["key"], "laptop/claude_code");
+    assert_eq!(sum["machines"][0]["total"]["key"], "laptop");
+    assert_eq!(sum["machines"][0]["sources"][0]["key"], "claude_code");
 }
 
 #[tokio::test]
@@ -240,6 +246,34 @@ async fn summary_shows_only_my_rows_without_read_all() {
     assert_eq!(bob["models"][0]["key"], "glm-4.6");
     let (_, alice) = summary(&s, &s.alice).await;
     assert_eq!(messages(&alice), 2);
+}
+
+#[tokio::test]
+async fn summary_takes_filters_and_never_offers_other_users_values() {
+    let s = setup().await;
+    let rows = vec![
+        row("a", "codex", "gpt-5"),
+        row("b", "claude_code", "claude-opus-4-5"),
+    ];
+    ingest(&s, &s.ingest_key, rows).await;
+    ingest(&s, &s.bob_key, vec![row("c", "opencode", "glm-4.6")]).await;
+
+    let (_, sum) = filtered(
+        &s,
+        &s.alice,
+        "&machine=laptop&source=codex&model=gpt-5&project=%2Fp",
+    )
+    .await;
+    assert_eq!(sum["total"]["messages"], 1);
+    assert_eq!(
+        sum["options"]["sources"],
+        json!(["claude_code", "codex", "opencode"])
+    );
+    let (_, bob) = filtered(&s, &s.bob, "&source=codex").await;
+    assert_eq!(bob["total"]["messages"], 0);
+    assert_eq!(bob["options"]["models"], json!(["glm-4.6"]));
+    let (status, _) = filtered(&s, &s.alice, "&source=cursor").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]

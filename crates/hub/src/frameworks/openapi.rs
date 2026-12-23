@@ -219,6 +219,8 @@ pub struct CountTokensRequest {
             hub_api::IngestResponse,
             hub_api::CollectedUsageSummaryResponse,
             hub_api::CollectedTotalItem,
+            hub_api::CollectedMachineItem,
+            hub_api::CollectedFilterOptions,
             hub_api::DailyUsageRow,
             hub_api::ModelUsageRow,
             hub_api::QuotaStatusListDto,

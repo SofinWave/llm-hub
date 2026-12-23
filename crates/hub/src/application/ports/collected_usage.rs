@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 
 use crate::application::errors::ProxyError;
-use crate::domain::collected_usage::{CollectedRow, CollectedSummary};
+use crate::domain::collected_usage::{CollectedFilter, CollectedRow, CollectedSummary};
 
 #[async_trait]
 pub trait CollectedUsagePort: Send + Sync {
@@ -16,11 +16,12 @@ pub trait CollectedUsagePort: Send + Sync {
     ) -> Result<usize, ProxyError>;
 
     /// Totals for rows with `from_ms <= occurred_at <= to_ms`; `user_id`
-    /// `None` means every user's rows.
+    /// `None` means every user's rows. The options ignore `filter`.
     async fn summarize(
         &self,
         from_ms: i64,
         to_ms: i64,
         user_id: Option<i64>,
+        filter: &CollectedFilter,
     ) -> Result<CollectedSummary, ProxyError>;
 }
