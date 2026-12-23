@@ -81,7 +81,7 @@
         <ol class="steps">
           <li><div>
             <h3>Download the compose files</h3>
-            <div class="cmd"><pre>curl -fsSL https://dl.kingnnt.org/latest/llm-hub-server.tar.gz | tar -xz
+            <div class="cmd"><pre>curl -fsSL https://llm-hub.kingnnt.org/download/latest/llm-hub-server.tar.gz | tar -xz
 cd llm-hub-server
 cp .env.example .env &amp;&amp; chmod 600 .env</pre></div>
           </div></li>
@@ -117,10 +117,8 @@ cp .env.example .env &amp;&amp; chmod 600 .env</pre></div>
           </div></li>
           <li><div>
             <h3>Install it</h3>
-            <div class="cmd"><pre>platform=macos-arm64   # macos-x64, linux-x64, linux-arm64
-mkdir -p ~/.local/bin
-curl -fsSL "https://dl.kingnnt.org/latest/llm-hub-collector-$platform.tar.gz" \
-  | tar -xz -C ~/.local/bin --strip-components 1</pre></div>
+            <div class="cmd"><pre>curl -fsSL https://llm-hub.kingnnt.org/install.sh | sh</pre></div>
+            <p>Run the same command again to upgrade.</p>
           </div></li>
           <li><div>
             <h3>Run it once, then schedule it</h3>
@@ -137,12 +135,12 @@ curl -fsSL "https://dl.kingnnt.org/latest/llm-hub-collector-$platform.tar.gz" \
         <table class="files">
           <thead><tr><th scope="col">For</th><th scope="col">File</th></tr></thead>
           <tbody>
-            <tr><td>Server (Docker Compose)</td><td><a class="mono" href="https://dl.kingnnt.org/latest/llm-hub-server.tar.gz">llm-hub-server.tar.gz</a></td></tr>
-            <tr><td>Collector, macOS on Apple silicon</td><td><a class="mono" href="https://dl.kingnnt.org/latest/llm-hub-collector-macos-arm64.tar.gz">llm-hub-collector-macos-arm64.tar.gz</a></td></tr>
-            <tr><td>Collector, macOS on Intel</td><td><a class="mono" href="https://dl.kingnnt.org/latest/llm-hub-collector-macos-x64.tar.gz">llm-hub-collector-macos-x64.tar.gz</a></td></tr>
-            <tr><td>Collector, Linux x64</td><td><a class="mono" href="https://dl.kingnnt.org/latest/llm-hub-collector-linux-x64.tar.gz">llm-hub-collector-linux-x64.tar.gz</a></td></tr>
-            <tr><td>Collector, Linux arm64</td><td><a class="mono" href="https://dl.kingnnt.org/latest/llm-hub-collector-linux-arm64.tar.gz">llm-hub-collector-linux-arm64.tar.gz</a></td></tr>
-            <tr><td>Checksums</td><td><a class="mono" href="https://dl.kingnnt.org/latest/SHA256SUMS">SHA256SUMS</a></td></tr>
+            <tr><td>Server (Docker Compose)</td><td><a class="mono" href="https://llm-hub.kingnnt.org/download/latest/llm-hub-server.tar.gz">llm-hub-server.tar.gz</a></td></tr>
+            <tr><td>Collector, macOS on Apple silicon</td><td><a class="mono" href="https://llm-hub.kingnnt.org/download/latest/llm-hub-collector-macos-arm64.tar.gz">llm-hub-collector-macos-arm64.tar.gz</a></td></tr>
+            <tr><td>Collector, macOS on Intel</td><td><a class="mono" href="https://llm-hub.kingnnt.org/download/latest/llm-hub-collector-macos-x64.tar.gz">llm-hub-collector-macos-x64.tar.gz</a></td></tr>
+            <tr><td>Collector, Linux x64</td><td><a class="mono" href="https://llm-hub.kingnnt.org/download/latest/llm-hub-collector-linux-x64.tar.gz">llm-hub-collector-linux-x64.tar.gz</a></td></tr>
+            <tr><td>Collector, Linux arm64</td><td><a class="mono" href="https://llm-hub.kingnnt.org/download/latest/llm-hub-collector-linux-arm64.tar.gz">llm-hub-collector-linux-arm64.tar.gz</a></td></tr>
+            <tr><td>Checksums</td><td><a class="mono" href="https://llm-hub.kingnnt.org/download/latest/SHA256SUMS">SHA256SUMS</a></td></tr>
           </tbody>
         </table>
       </section>

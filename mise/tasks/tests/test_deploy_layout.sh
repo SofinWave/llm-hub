@@ -187,7 +187,7 @@ assert "R2 latest/ is not moved by pre-release tags" \
 # --- homepage (apps/site) --------------------------------------------
 released="$(sed -nE 's/^ *- name: ((macos|linux)-[a-z0-9]+)$/llm-hub-collector-\1.tar.gz/p' "$REL"; echo llm-hub-server.tar.gz; echo SHA256SUMS)"
 for page in index.html vi/index.html; do
-    linked="$(grep -oE 'href="https://dl[^"]*' "$ROOT/apps/site/$page" | sed 's|.*/latest/||')"
+    linked="$(grep -oE 'href="https://llm-hub.kingnnt.org/download/[^"]*' "$ROOT/apps/site/$page" | sed 's|.*/latest/||')"
     assert "$page links exactly the released files" "$(sort <<<"$linked")" "$(sort <<<"$released")"
 done
 commands() { awk '/<pre>/{p=1} p; /<\/pre>/{p=0}' "$ROOT/apps/site/$1"; }

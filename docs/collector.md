@@ -30,20 +30,16 @@ send all history again, which is safe but slower.
 
 1. In the web UI, **Keys → New key**, with only the `usage.ingest` permission. Copy the key
    (shown once). Use a separate key per machine if you want to revoke one machine alone.
-2. Install the binary. No Rust needed; each release has one archive per platform
-   (`macos-arm64`, `macos-x64`, `linux-x64`, `linux-arm64`):
+2. Install the binary (macOS or Linux, x64 or arm64; no Rust needed):
 
    ```bash
-   platform=macos-arm64
-   mkdir -p ~/.local/bin
-   curl -fsSL "https://github.com/SofinWave/llm-hub/releases/latest/download/llm-hub-collector-$platform.tar.gz" \
-     | tar -xz -C ~/.local/bin --strip-components 1
+   curl -fsSL https://llm-hub.kingnnt.org/install.sh | sh
    ```
 
-   This puts `llm-hub-collector` and `collector-schedule.sh` in `~/.local/bin`; add that
-   directory to your `PATH` if it is missing. The release's `SHA256SUMS` lists the checksums.
-   To upgrade, run the same command again. From a checkout of this repo, use
-   `mise run prod:apps:install-collector` instead.
+   This checks the download against the release's `SHA256SUMS` and puts `llm-hub-collector` and
+   `collector-schedule.sh` in `~/.local/bin`; add that directory to your `PATH` if it is missing.
+   Run it again to upgrade. `LLM_HUB_VERSION=v0.1.0` (set for `sh`, after the pipe) picks a
+   version. From a checkout of this repo, use `mise run prod:apps:install-collector` instead.
 3. Run `llm-hub-collector` once in a terminal. With no config it asks for the hub URL, the
    key and a machine name, writes `~/.config/llm-hub/collector.toml` (mode 0600), and syncs:
 
