@@ -29,7 +29,7 @@ if [ -f "$COMPOSE" ]; then
     else
         assert "base compose has no ports:" "yes" "yes"
     fi
-    assert "base compose sets project name" "$(grep -qF 'name: cli-router' "$COMPOSE" && echo yes || echo no)" "yes"
+    assert "base compose sets project name" "$(grep -qF 'name: llm-hub' "$COMPOSE" && echo yes || echo no)" "yes"
     assert "base compose binds 0.0.0.0" "$(grep -qF 'CLI_ROUTER_BIND: 0.0.0.0' "$COMPOSE" && echo yes || echo no)" "yes"
     assert "base compose pins port 8787" "$(grep -qF 'CLI_ROUTER_PORT: "8787"' "$COMPOSE" && echo yes || echo no)" "yes"
     assert "base compose sets container mode" "$(grep -qF 'CLI_ROUTER_CONTAINER: "1"' "$COMPOSE" && echo yes || echo no)" "yes"
@@ -106,7 +106,7 @@ if [ -f "$OVERRIDE" ]; then
     else
         assert "override has no ports:" "yes" "yes"
     fi
-    assert "override sets project name cli-router-dev" "$(grep -qF 'name: cli-router-dev' "$OVERRIDE" && echo yes || echo no)" "yes"
+    assert "override sets project name llm-hub-dev" "$(grep -qF 'name: llm-hub-dev' "$OVERRIDE" && echo yes || echo no)" "yes"
     assert "override sets UI_MODE vite" "$(grep -qF 'UI_MODE: vite' "$OVERRIDE" && echo yes || echo no)" "yes"
     target_dev_count=$(grep -cF 'target: dev' "$OVERRIDE")
     assert "override sets target dev for proxy and web" "$([ "$target_dev_count" -ge 2 ] && echo yes || echo no)" "yes"

@@ -12,13 +12,13 @@ cd "$PROJECT_ROOT"
 
 SEED_COUNT="${SEED_COUNT:-200}"
 
-if ! stack_running cli-router-dev; then
+if ! stack_running llm-hub-dev; then
     echo "error: the dev stack is not running. Run 'mise run local:docker:up' first." >&2
     exit 1
 fi
 
 psql_dev() {
-    docker compose -p cli-router-dev exec -T postgres \
+    docker compose -p llm-hub-dev exec -T postgres \
         psql -U llm_hub -d llm_hub -v ON_ERROR_STOP=1 -qtA "$@"
 }
 

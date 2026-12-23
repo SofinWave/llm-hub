@@ -20,8 +20,8 @@ fi
 COMPOSE_FILE="$(compose_files dev)"
 export COMPOSE_FILE
 
-if host_port_in_use "${HOST_MACHINE_CADDY_PORT:-}" && ! stack_running cli-router-dev; then
-    echo "error: host port ${HOST_MACHINE_CADDY_PORT:-} is already in use and not by the cli-router-dev stack." >&2
+if host_port_in_use "${HOST_MACHINE_CADDY_PORT:-}" && ! stack_running llm-hub-dev; then
+    echo "error: host port ${HOST_MACHINE_CADDY_PORT:-} is already in use and not by the llm-hub-dev stack." >&2
     exit 1
 fi
 

@@ -19,7 +19,7 @@ IMPORT_DIR="$DATA_DIR/dev/import"
 
 # A running dev hub holds its config in memory: its next admin save would
 # overwrite the imported config.
-if stack_running cli-router-dev; then
+if stack_running llm-hub-dev; then
     echo "error: the dev stack is running. Run 'mise run local:docker:down' first." >&2
     exit 1
 fi
@@ -54,7 +54,7 @@ export COMPOSE_FILE
 # The dev image has no llm-hub binary on PATH: build and run it with cargo.
 # The mount is writable: the backups keep WAL mode, so SQLite needs to create
 # a -shm file beside them even for a read-only open.
-docker compose -p cli-router-dev run --rm -v "$IMPORT_DIR:/import" proxy \
+docker compose -p llm-hub-dev run --rm -v "$IMPORT_DIR:/import" proxy \
     cargo run -q -p hub -- import-sqlite --proxy-db /import/proxy.db ${pricing_args[@]+"${pricing_args[@]}"}
 
 echo ""
