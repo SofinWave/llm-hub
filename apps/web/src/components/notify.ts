@@ -9,5 +9,9 @@ export const notifySaveFailed = (what: string, error: unknown) =>
   toast.error(t("{what} not saved", { what }), {
     description: errorText(error),
   });
+export const notifyKeyNotCreated = (name: string, error: unknown) =>
+  toast.error(t("Key {name} not created", { name }), {
+    description: errorText(error),
+  });
 export const notifySignOutFailed = (error: unknown) =>
   toast.error(t("Not signed out"), { description: errorText(error) });

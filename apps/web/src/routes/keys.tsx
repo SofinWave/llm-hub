@@ -1,11 +1,12 @@
 import { KeyRound, Plus } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useCreateKey, useKeys, useRevokeKey, useRoles } from "@/api/queries";
 import type { components } from "@/api/schema";
 import { useCan, useMe } from "@/auth/session";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ListEmpty } from "@/components/ListEmpty";
+import { notifyKeyNotCreated } from "@/components/notify";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { CheckList, PermissionPicker } from "@/components/PermissionPicker";
@@ -68,6 +69,14 @@ function CreateKeyDialog({
   const [expires, setExpires] = useState("");
   const [roleNames, setRoleNames] = useState<string[]>([]);
   const [permissions, setPermissions] = useState<string[]>([]);
+  /** The request this form is waiting for; null once the form is closed. */
+  const current = useRef<object | null>(null);
+  useEffect(
+    () => () => {
+      current.current = null;
+    },
+    [],
+  );
 
   const reset = () => {
     setName("");
@@ -75,22 +84,29 @@ function CreateKeyDialog({
     setRoleNames([]);
     setPermissions([]);
     create.reset();
+    current.current = null;
   };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    create.mutate(
-      {
-        name: name.trim(),
-        expires_at_ms: expiryMs(expires),
-        roles: roleNames,
-        permissions,
+    const attempt = {};
+    current.current = attempt;
+    const request = {
+      name: name.trim(),
+      expires_at_ms: expiryMs(expires),
+      roles: roleNames,
+      permissions,
+    };
+    create.mutateAsync(request).then(
+      () => {
+        if (current.current !== attempt) return;
+        reset();
+        onOpenChange(false);
       },
-      {
-        onSuccess: () => {
-          reset();
-          onOpenChange(false);
-        },
+      (error) => {
+        // While its form is open, the form shows the error.
+        if (current.current !== attempt)
+          notifyKeyNotCreated(request.name, error);
       },
     );
   };
