@@ -356,6 +356,28 @@ async fn an_error_inside_a_stream_reaches_the_client_as_an_error() {
         ] {
             assert!(!body.contains(ending), "{route} from {speaks:?}: {body}");
         }
+        let row = logged(&proxy).await;
+        assert_eq!(row.status, "errored", "{route} from {speaks:?}");
+        assert_eq!(
+            row.error_message.as_deref(),
+            Some("upstream stream failed: Overloaded"),
+            "{route} from {speaks:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_answer_that_talks_about_errors_is_still_a_success() {
+    let text = r#"{"error": {"message": "example"}} "error""#;
+    for &(route, speaks) in ROUTES {
+        let url = raw_sse(vec![stream_text(speaks, text).into_bytes()], false).await;
+        let proxy = proxy_to(speaks, &url).await;
+        post(&proxy, route, &streaming_body(route)).await;
+        assert_eq!(
+            logged(&proxy).await.status,
+            "completed",
+            "{route} from {speaks:?}"
+        );
     }
 }
 
@@ -427,8 +449,23 @@ async fn an_open_stream_keeps_holding_its_concurrency_slot() {
             .unwrap();
         open.chunk().await.unwrap().unwrap();
         assert_eq!(post(&proxy, MESSAGES, &hello(true)).await.0, 429);
+        let mut direct = hello(true);
+        direct["model"] = json!("up/m");
+        assert_eq!(post(&proxy, MESSAGES, &direct).await.0, 429);
         while open.chunk().await.unwrap().is_some() {}
         assert_eq!(post(&proxy, MESSAGES, &hello(true)).await.0, 200);
+
+        // And the other way round: a direct stream takes a slot too.
+        let mut open = reqwest::Client::new()
+            .post(format!("{proxy}{MESSAGES}"))
+            .json(&direct)
+            .send()
+            .await
+            .unwrap();
+        open.chunk().await.unwrap().unwrap();
+        assert_eq!(post(&proxy, MESSAGES, &hello(true)).await.0, 429);
+        while open.chunk().await.unwrap().is_some() {}
+        assert_eq!(post(&proxy, MESSAGES, &direct).await.0, 200);
     }
 }
 

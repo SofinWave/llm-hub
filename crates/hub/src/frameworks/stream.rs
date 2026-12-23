@@ -4,11 +4,14 @@
 //!   * stream EOF — `StreamEnd::Complete`
 //!   * the consumer drops the stream before EOF — `StreamEnd::ClientDisconnected`
 //!   * no chunk received within `idle_timeout` — `StreamEnd::Stalled`
-//!   * the upstream connection broke — `StreamEnd::UpstreamFailed`
+//!   * the upstream connection broke, or an error event was sent inside the
+//!     stream — `StreamEnd::UpstreamFailed`
 //!
 //! The Drop guard is what lets the proxy mark a row `errored` with
 //! `'client disconnected'` when axum drops the response body mid-flight.
 
+use crate::adapters::sse::{FrameBuffer, parse_frame};
+use crate::adapters::translation::error::error_object;
 use crate::application::ports::{BoxedError, StreamEnd, UsageParser};
 use crate::domain::UsageRecord;
 use bytes::Bytes;
@@ -26,11 +29,49 @@ const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(180);
 
 type FinishCb = Box<dyn FnOnce(UsageRecord, StreamEnd) + Send>;
 
+/// Watches SSE bytes for an error event, which ends a stream that had already
+/// answered 200. Both the Anthropic and the OpenAI format put it in `error`.
+#[derive(Default)]
+struct ErrorWatch {
+    frames: FrameBuffer,
+    message: Option<String>,
+}
+
+impl ErrorWatch {
+    fn feed(&mut self, chunk: &[u8]) {
+        self.frames.push(chunk);
+        while let Some(frame) = self.frames.next_frame() {
+            self.check(&frame);
+        }
+    }
+
+    fn check(&mut self, frame: &str) {
+        // Cheap test first: nearly every frame is a delta without the key.
+        if self.message.is_some() || !frame.contains("\"error\"") {
+            return;
+        }
+        let data = serde_json::from_str::<serde_json::Value>(&parse_frame(frame).1);
+        if let Ok(data) = data
+            && let Some(error) = data.get("error").filter(|e| !e.is_null())
+        {
+            self.message = error_object(error)["message"].as_str().map(str::to_string);
+        }
+    }
+
+    fn finish(mut self) -> Option<String> {
+        if let Some(rest) = self.frames.take_rest() {
+            self.check(&rest);
+        }
+        self.message
+    }
+}
+
 /// Wraps an upstream stream so each chunk is fed to a `UsageParser`. The
 /// finalising callback fires exactly once, with the [`StreamEnd`] that came first.
 pub struct TeedStream<S> {
     upstream: Pin<Box<S>>,
     parser: Option<Box<dyn UsageParser>>,
+    errors: ErrorWatch,
     on_finish: Option<FinishCb>,
     idle_timeout: Duration,
     deadline: Instant,
@@ -63,6 +104,7 @@ where
         Self {
             upstream: Box::pin(upstream),
             parser: Some(parser),
+            errors: ErrorWatch::default(),
             on_finish: Some(Box::new(on_finish)),
             idle_timeout,
             deadline: Instant::now() + idle_timeout,
@@ -73,6 +115,12 @@ where
 impl<S> TeedStream<S> {
     fn fire_finish(&mut self, end: StreamEnd) {
         if let (Some(parser), Some(cb)) = (self.parser.take(), self.on_finish.take()) {
+            // A sent error explains whatever came after it, such as the client
+            // hanging up.
+            let end = match std::mem::take(&mut self.errors).finish() {
+                Some(message) => StreamEnd::UpstreamFailed(message),
+                None => end,
+            };
             cb(parser.finish(), end);
         }
     }
@@ -110,6 +158,7 @@ where
                 if let Some(p) = self.parser.as_mut() {
                     p.feed(&chunk);
                 }
+                self.errors.feed(&chunk);
                 Poll::Ready(Some(Ok(chunk)))
             }
             Poll::Ready(Some(Err(e))) => {
