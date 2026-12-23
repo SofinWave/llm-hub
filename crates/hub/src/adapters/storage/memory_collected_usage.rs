@@ -1,7 +1,8 @@
 //! `InMemoryCollectedUsage` — collected usage rows held in memory, for tests
 //! and runs without Postgres. Days are UTC.
 
-use std::collections::{BTreeMap, HashMap};
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
@@ -9,7 +10,8 @@ use async_trait::async_trait;
 use crate::application::errors::ProxyError;
 use crate::application::ports::CollectedUsagePort;
 use crate::domain::collected_usage::{
-    CollectedRow, CollectedSummary, CollectedTotal, UsageSourceKind,
+    CollectedFilter, CollectedGroup, CollectedMachine, CollectedOptions, CollectedRow,
+    CollectedSummary, CollectedTotal, UsageSourceKind,
 };
 
 type Identity = (String, UsageSourceKind, String);
@@ -19,46 +21,83 @@ pub struct InMemoryCollectedUsage {
     rows: Mutex<HashMap<Identity, (Option<i64>, CollectedRow)>>,
 }
 
-/// One pre-aggregated group: its day, model and `machine/source` keys, and
-/// its sums (`key` unused).
-pub type SummaryGroup = (String, String, String, CollectedTotal);
+type Totals = BTreeMap<String, CollectedTotal>;
 
-/// Folds groups into the three summary views: days ascending, models and
-/// machines by cost descending (then key).
+fn add(map: &mut Totals, key: &str, sums: &CollectedTotal) {
+    map.entry(key.to_string())
+        .or_insert_with(|| CollectedTotal::new(key.to_string()))
+        .merge(sums);
+}
+
+fn cost_order(a: &CollectedTotal, b: &CollectedTotal) -> Ordering {
+    b.cost_usd
+        .total_cmp(&a.cost_usd)
+        .then_with(|| a.key.cmp(&b.key))
+}
+
+fn by_cost(m: Totals) -> Vec<CollectedTotal> {
+    let mut v: Vec<_> = m.into_values().collect();
+    v.sort_by(cost_order);
+    v
+}
+
+/// Folds the groups `filter` keeps into the summary views: days ascending,
+/// the rest by cost descending (then key).
 pub fn summarize_groups(
     from_ms: i64,
     to_ms: i64,
-    groups: impl Iterator<Item = SummaryGroup>,
+    filter: &CollectedFilter,
+    groups: impl Iterator<Item = CollectedGroup>,
 ) -> CollectedSummary {
-    let mut daily: BTreeMap<String, CollectedTotal> = BTreeMap::new();
-    let mut models: BTreeMap<String, CollectedTotal> = BTreeMap::new();
-    let mut machines: BTreeMap<String, CollectedTotal> = BTreeMap::new();
-    for (day, model, machine, sums) in groups {
-        for (map, key) in [
-            (&mut daily, day),
-            (&mut models, model),
-            (&mut machines, machine),
-        ] {
-            map.entry(key.clone())
-                .or_insert_with(|| CollectedTotal::new(key))
-                .merge(&sums);
+    let mut total = CollectedTotal::default();
+    let (mut daily, mut models, mut projects) = (Totals::new(), Totals::new(), Totals::new());
+    let mut machines: BTreeMap<String, (CollectedTotal, Totals)> = BTreeMap::new();
+    let mut options: [BTreeSet<String>; 4] = Default::default();
+    for g in groups {
+        for (set, value) in options
+            .iter_mut()
+            .zip([&g.machine, &g.source, &g.model, &g.project])
+        {
+            if !set.contains(value) {
+                set.insert(value.clone());
+            }
         }
+        if !filter.matches(&g) {
+            continue;
+        }
+        total.merge(&g.sums);
+        add(&mut daily, &g.day, &g.sums);
+        add(&mut models, &g.model, &g.sums);
+        add(&mut projects, &g.project, &g.sums);
+        let (machine, sources) = machines
+            .entry(g.machine.clone())
+            .or_insert_with(|| (CollectedTotal::new(g.machine.clone()), Totals::new()));
+        machine.merge(&g.sums);
+        add(sources, &g.source, &g.sums);
     }
-    let by_cost = |m: BTreeMap<String, CollectedTotal>| {
-        let mut v: Vec<_> = m.into_values().collect();
-        v.sort_by(|a, b| {
-            b.cost_usd
-                .total_cmp(&a.cost_usd)
-                .then_with(|| a.key.cmp(&b.key))
-        });
-        v
-    };
+    let mut machines: Vec<_> = machines
+        .into_values()
+        .map(|(total, sources)| CollectedMachine {
+            total,
+            sources: by_cost(sources),
+        })
+        .collect();
+    machines.sort_by(|a, b| cost_order(&a.total, &b.total));
+    let [m, s, mo, p] = options.map(|set| set.into_iter().collect());
     CollectedSummary {
         from_ms,
         to_ms,
+        total,
         daily: daily.into_values().collect(),
+        machines,
         models: by_cost(models),
-        machines: by_cost(machines),
+        projects: by_cost(projects),
+        options: CollectedOptions {
+            machines: m,
+            sources: s,
+            models: mo,
+            projects: p,
+        },
     }
 }
 
@@ -91,6 +130,7 @@ impl CollectedUsagePort for InMemoryCollectedUsage {
         from_ms: i64,
         to_ms: i64,
         user_id: Option<i64>,
+        filter: &CollectedFilter,
     ) -> Result<CollectedSummary, ProxyError> {
         let map = self.rows.lock().expect("collected usage poisoned");
         let rows = map
@@ -106,14 +146,16 @@ impl CollectedUsagePort for InMemoryCollectedUsage {
                 .unwrap_or_default();
             let mut one = CollectedTotal::default();
             one.add(r);
-            (
+            CollectedGroup {
                 day,
-                r.model.clone(),
-                format!("{}/{}", r.machine_name, r.source.as_str()),
-                one,
-            )
+                machine: r.machine_name.clone(),
+                source: r.source.as_str().to_string(),
+                model: r.model.clone(),
+                project: r.project.clone(),
+                sums: one,
+            }
         });
-        Ok(summarize_groups(from_ms, to_ms, groups))
+        Ok(summarize_groups(from_ms, to_ms, filter, groups))
     }
 }
 
@@ -122,7 +164,7 @@ pub mod contract {
     //! Behaviour every `CollectedUsagePort` adapter must show; the Pg tests
     //! run the same checks.
     use crate::application::ports::CollectedUsagePort;
-    use crate::domain::collected_usage::{CollectedRow, UsageSourceKind};
+    use crate::domain::collected_usage::{CollectedFilter, CollectedRow, UsageSourceKind};
 
     /// 2025-12-01T10:00:00Z
     pub const DAY1: i64 = 1_764_583_200_000;
@@ -155,7 +197,10 @@ pub mod contract {
         let mut again = row("m1", DAY1, "opus", Some(2.0));
         again.output_tokens = 30;
         s.upsert(Some(1), &[again]).await.unwrap();
-        let sum = s.summarize(0, i64::MAX, None).await.unwrap();
+        let sum = s
+            .summarize(0, i64::MAX, None, &Default::default())
+            .await
+            .unwrap();
         assert_eq!(sum.daily.len(), 1);
         assert_eq!(sum.daily[0].messages, 1);
         assert_eq!(sum.daily[0].output_tokens, 30);
@@ -176,7 +221,10 @@ pub mod contract {
         )
         .await
         .unwrap();
-        let sum = s.summarize(0, i64::MAX, None).await.unwrap();
+        let sum = s
+            .summarize(0, i64::MAX, None, &Default::default())
+            .await
+            .unwrap();
         let days: Vec<_> = sum
             .daily
             .iter()
@@ -189,10 +237,89 @@ pub mod contract {
             .map(|m| (m.key.as_str(), m.messages))
             .collect();
         assert_eq!(models, [("gpt-5", 1), ("opus", 2)]);
-        let machines: Vec<_> = sum.machines.iter().map(|m| m.key.as_str()).collect();
-        assert_eq!(machines, ["desktop/codex", "laptop/claude_code"]);
+        let machines: Vec<_> = sum
+            .machines
+            .iter()
+            .map(|m| (m.total.key.as_str(), m.total.messages))
+            .collect();
+        assert_eq!(machines, [("desktop", 1), ("laptop", 2)]);
+        assert_eq!(sum.machines[1].sources[0].key, "claude_code");
+        assert_eq!(sum.total.messages, 3);
+        assert!((sum.total.cost_usd - 6.0).abs() < 1e-9);
         assert_eq!(sum.daily[0].input_tokens, 20);
         assert_eq!(sum.daily[0].cache_write_tokens, 4);
+    }
+
+    /// Each filter narrows every view; the options still list everything.
+    pub async fn summary_filters_but_keeps_the_options(s: &dyn CollectedUsagePort) {
+        let mut codex = row("c1", DAY1, "gpt-5", Some(4.0));
+        codex.source = UsageSourceKind::Codex;
+        codex.project = "/other".into();
+        let mut desktop = row("m1", DAY1, "opus", Some(2.0));
+        desktop.machine_name = "desktop".into();
+        s.upsert(
+            Some(1),
+            &[row("m1", DAY1, "opus", Some(1.0)), codex, desktop],
+        )
+        .await
+        .unwrap();
+        let some = |v: &str| Some(v.to_string());
+        let none = CollectedFilter::default;
+        for (filter, cost) in [
+            (none(), 7.0),
+            (
+                CollectedFilter {
+                    machine: some("laptop"),
+                    ..none()
+                },
+                5.0,
+            ),
+            (
+                CollectedFilter {
+                    source: Some(UsageSourceKind::ClaudeCode),
+                    ..none()
+                },
+                3.0,
+            ),
+            (
+                CollectedFilter {
+                    model: some("gpt-5"),
+                    ..none()
+                },
+                4.0,
+            ),
+            (
+                CollectedFilter {
+                    machine: some("laptop"),
+                    project: some("/p"),
+                    ..none()
+                },
+                1.0,
+            ),
+            (
+                CollectedFilter {
+                    machine: some("nope"),
+                    ..none()
+                },
+                0.0,
+            ),
+        ] {
+            let sum = s.summarize(0, i64::MAX, None, &filter).await.unwrap();
+            let sums = [
+                sum.total.cost_usd,
+                sum.daily.iter().map(|t| t.cost_usd).sum(),
+                sum.models.iter().map(|t| t.cost_usd).sum(),
+                sum.projects.iter().map(|t| t.cost_usd).sum(),
+                sum.machines.iter().map(|m| m.total.cost_usd).sum(),
+            ];
+            for got in sums {
+                assert!((got - cost).abs() < 1e-9, "{filter:?}: {sums:?}");
+            }
+            assert_eq!(sum.options.machines, ["desktop", "laptop"]);
+            assert_eq!(sum.options.sources, ["claude_code", "codex"]);
+            assert_eq!(sum.options.models, ["gpt-5", "opus"]);
+            assert_eq!(sum.options.projects, ["/other", "/p"]);
+        }
     }
 
     pub async fn summary_falls_back_to_the_source_cost(s: &dyn CollectedUsagePort) {
@@ -200,7 +327,10 @@ pub mod contract {
         a.source_cost_usd = Some(0.5);
         let b = row("b", DAY1, "unpriced", None);
         s.upsert(None, &[a, b]).await.unwrap();
-        let sum = s.summarize(0, i64::MAX, None).await.unwrap();
+        let sum = s
+            .summarize(0, i64::MAX, None, &Default::default())
+            .await
+            .unwrap();
         assert!((sum.daily[0].cost_usd - 0.5).abs() < 1e-9);
         assert!(sum.models[0].cost_usd.is_finite());
     }
@@ -212,11 +342,20 @@ pub mod contract {
         s.upsert(Some(2), &[row("theirs", DAY1, "opus", Some(1.0))])
             .await
             .unwrap();
-        let mine = s.summarize(0, i64::MAX, Some(1)).await.unwrap();
+        let mine = s
+            .summarize(0, i64::MAX, Some(1), &Default::default())
+            .await
+            .unwrap();
         assert_eq!(mine.daily[0].messages, 1);
-        let all = s.summarize(0, i64::MAX, None).await.unwrap();
+        let all = s
+            .summarize(0, i64::MAX, None, &Default::default())
+            .await
+            .unwrap();
         assert_eq!(all.daily[0].messages, 2);
-        let range = s.summarize(DAY1 + 1, i64::MAX, None).await.unwrap();
+        let range = s
+            .summarize(DAY1 + 1, i64::MAX, None, &Default::default())
+            .await
+            .unwrap();
         assert!(range.daily.is_empty());
     }
 
@@ -228,10 +367,16 @@ pub mod contract {
         s.upsert(Some(2), &[row("m1", DAY1, "opus", Some(9.0))])
             .await
             .unwrap();
-        let mine = s.summarize(0, i64::MAX, Some(1)).await.unwrap();
+        let mine = s
+            .summarize(0, i64::MAX, Some(1), &Default::default())
+            .await
+            .unwrap();
         assert_eq!(mine.daily[0].messages, 1);
         assert_eq!(mine.daily[0].cost_usd, 1.0);
-        let theirs = s.summarize(0, i64::MAX, Some(2)).await.unwrap();
+        let theirs = s
+            .summarize(0, i64::MAX, Some(2), &Default::default())
+            .await
+            .unwrap();
         assert!(theirs.daily.is_empty());
     }
 }
@@ -249,6 +394,11 @@ mod tests {
     #[tokio::test]
     async fn summary_groups_by_day_model_and_machine() {
         contract::summary_groups_by_day_model_and_machine(&InMemoryCollectedUsage::default()).await;
+    }
+
+    #[tokio::test]
+    async fn summary_filters_but_keeps_the_options() {
+        contract::summary_filters_but_keeps_the_options(&InMemoryCollectedUsage::default()).await;
     }
 
     #[tokio::test]

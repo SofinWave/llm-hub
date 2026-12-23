@@ -13,6 +13,7 @@ use serde::Deserialize;
 use crate::application::auth::{Authenticator, Principal};
 use crate::application::errors::ProxyError;
 use crate::application::use_cases::CollectedUsage;
+use crate::domain::collected_usage::{CollectedFilter, UsageSourceKind};
 use crate::frameworks::auth::{require_api_key, require_session, with_permissions};
 
 const DAY_MS: i64 = 86_400_000;
@@ -64,6 +65,10 @@ pub async fn ingest_handler(
 pub struct SummaryQuery {
     from_ms: Option<i64>,
     to_ms: Option<i64>,
+    machine: Option<String>,
+    source: Option<String>,
+    model: Option<String>,
+    project: Option<String>,
 }
 
 #[utoipa::path(
@@ -72,9 +77,14 @@ pub struct SummaryQuery {
     params(
         ("from_ms" = Option<i64>, Query, description = "Start (epoch ms); default 30 days before to_ms"),
         ("to_ms" = Option<i64>, Query, description = "End (epoch ms); default now"),
+        ("machine" = Option<String>, Query, description = "Only this machine"),
+        ("source" = Option<String>, Query, description = "Only this tool: opencode, claude_code or codex"),
+        ("model" = Option<String>, Query, description = "Only this model"),
+        ("project" = Option<String>, Query, description = "Only this project directory"),
     ),
     responses(
-        (status = 200, description = "Collected usage by day, model and machine", body = CollectedUsageSummaryResponse),
+        (status = 200, description = "Collected usage in total and by day, machine, model and project", body = CollectedUsageSummaryResponse),
+        (status = 400, description = "Unknown source"),
         (status = 401, description = "Not signed in"),
         (status = 403, description = "Lacks usage.read"),
     ),
@@ -90,5 +100,18 @@ pub async fn summary_handler(
         .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
     let from = q.from_ms.unwrap_or(to.saturating_sub(30 * DAY_MS));
     let user = (!caller.permissions.has("usage.read_all")).then_some(caller.user_id);
-    Ok(Json(svc.summary(from, to, user).await?))
+    let source = q
+        .source
+        .map(|s| {
+            UsageSourceKind::parse(&s)
+                .ok_or_else(|| ProxyError::BadRequest(format!("unknown source '{s}'")))
+        })
+        .transpose()?;
+    let filter = CollectedFilter {
+        machine: q.machine,
+        source,
+        model: q.model,
+        project: q.project,
+    };
+    Ok(Json(svc.summary(from, to, user, &filter).await?))
 }

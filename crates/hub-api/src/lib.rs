@@ -489,18 +489,43 @@ pub struct IngestResponse {
     pub accepted: usize,
 }
 
-/// `GET /api/admin/collected-usage/summary?from_ms=<ms>&to_ms=<ms>` — collected
-/// usage grouped three ways. Cost is the server price, else the source's.
+/// `GET /api/admin/collected-usage/summary` — collected usage in a range, in
+/// total and grouped. `machine`, `source`, `model` and `project` narrow every
+/// figure. Cost is the server price, else the source's.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CollectedUsageSummaryResponse {
     pub from_ms: i64,
     pub to_ms: i64,
+    /// Key empty.
+    pub total: CollectedTotalItem,
     /// Key `YYYY-MM-DD` (server time zone), ascending.
     pub daily: Vec<CollectedTotalItem>,
+    /// By cost descending.
+    pub machines: Vec<CollectedMachineItem>,
     /// Key model, by cost descending.
     pub models: Vec<CollectedTotalItem>,
-    /// Key `machine/source`, by cost descending.
-    pub machines: Vec<CollectedTotalItem>,
+    /// Key project directory (empty when unknown), by cost descending.
+    pub projects: Vec<CollectedTotalItem>,
+    pub options: CollectedFilterOptions,
+}
+
+/// One machine's usage, and the same usage split by source tool.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct CollectedMachineItem {
+    /// Key machine name.
+    pub total: CollectedTotalItem,
+    /// Key `opencode`, `claude_code` or `codex`, by cost descending.
+    pub sources: Vec<CollectedTotalItem>,
+}
+
+/// Values the filters can take: all those in the range, whatever the current
+/// filters are.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct CollectedFilterOptions {
+    pub machines: Vec<String>,
+    pub sources: Vec<String>,
+    pub models: Vec<String>,
+    pub projects: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]

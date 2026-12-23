@@ -10,7 +10,9 @@ use super::pg_text;
 use crate::adapters::storage::memory_collected_usage::summarize_groups;
 use crate::application::errors::ProxyError;
 use crate::application::ports::CollectedUsagePort;
-use crate::domain::collected_usage::{CollectedRow, CollectedSummary, CollectedTotal};
+use crate::domain::collected_usage::{
+    CollectedFilter, CollectedGroup, CollectedRow, CollectedSummary, CollectedTotal,
+};
 
 const CHUNK: usize = 500;
 
@@ -138,12 +140,12 @@ impl CollectedUsagePort for PgCollectedUsage {
         from_ms: i64,
         to_ms: i64,
         user_id: Option<i64>,
+        filter: &CollectedFilter,
     ) -> Result<CollectedSummary, ProxyError> {
         let groups = sqlx::query!(
             r#"SELECT
                    to_char((occurred_at AT TIME ZONE $3)::date, 'YYYY-MM-DD') AS "day!",
-                   model,
-                   machine_name || '/' || source                       AS "machine!",
+                   machine_name, source, model, project,
                    COUNT(*)                                             AS "messages!",
                    COALESCE(SUM(input_tokens), 0)::bigint               AS "input!",
                    COALESCE(SUM(output_tokens), 0)::bigint              AS "output!",
@@ -155,7 +157,7 @@ impl CollectedUsagePort for PgCollectedUsage {
                WHERE occurred_at BETWEEN to_timestamp($1::float8 / 1000)
                                      AND to_timestamp($2::float8 / 1000)
                  AND ($4::int8 IS NULL OR user_id = $4)
-               GROUP BY 1, 2, 3"#,
+               GROUP BY 1, 2, 3, 4, 5"#,
             ms(from_ms),
             ms(to_ms),
             self.time_zone,
@@ -175,8 +177,15 @@ impl CollectedUsagePort for PgCollectedUsage {
                 cache_write_tokens: count(g.cache_write),
                 cost_usd: g.cost,
             };
-            (g.day, g.model, g.machine, sums)
+            CollectedGroup {
+                day: g.day,
+                machine: g.machine_name,
+                source: g.source,
+                model: g.model,
+                project: g.project,
+                sums,
+            }
         });
-        Ok(summarize_groups(from_ms, to_ms, groups))
+        Ok(summarize_groups(from_ms, to_ms, filter, groups))
     }
 }

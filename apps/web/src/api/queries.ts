@@ -11,6 +11,14 @@ import type { components } from "./schema";
 
 type Schemas = components["schemas"];
 
+/** Narrows the Local usage summary; a missing field keeps everything. */
+export type CollectedUsageFilter = {
+  machine?: string;
+  source?: string;
+  model?: string;
+  project?: string;
+};
+
 export const queryKeys = {
   status: ["status"],
   config: ["config"],
@@ -18,8 +26,8 @@ export const queryKeys = {
   requests: (limit: number, offset: number, key?: number) =>
     ["requests", limit, offset, key ?? null] as const,
   usage: (from: number, to: number) => ["usage", from, to] as const,
-  collectedUsage: (from: number, to: number) =>
-    ["collected-usage", from, to] as const,
+  collectedUsage: (from: number, to: number, filter: CollectedUsageFilter) =>
+    ["collected-usage", from, to, filter] as const,
   accountUsage: ["account-usage"],
   quotaStatus: ["quota-status"],
   museBridge: ["muse-bridge"],
@@ -262,13 +270,17 @@ export function useUsageSummary(
   });
 }
 
-export function useCollectedUsageSummary(from: number, to: number) {
+export function useCollectedUsageSummary(
+  from: number,
+  to: number,
+  filter: CollectedUsageFilter,
+) {
   return useQuery({
-    queryKey: queryKeys.collectedUsage(from, to),
+    queryKey: queryKeys.collectedUsage(from, to, filter),
     queryFn: async () =>
       unwrap(
         await api.GET("/api/admin/collected-usage/summary", {
-          params: { query: { from_ms: from, to_ms: to } },
+          params: { query: { from_ms: from, to_ms: to, ...filter } },
         }),
       ),
     placeholderData: keepPreviousData,

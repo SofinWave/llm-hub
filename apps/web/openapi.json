@@ -135,11 +135,47 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "machine",
+            "in": "query",
+            "description": "Only this machine",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "description": "Only this tool: opencode, claude_code or codex",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "description": "Only this model",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "description": "Only this project directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Collected usage by day, model and machine",
+            "description": "Collected usage in total and by day, machine, model and project",
             "content": {
               "application/json": {
                 "schema": {
@@ -147,6 +183,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Unknown source"
           },
           "401": {
             "description": "Not signed in"
@@ -1873,6 +1912,63 @@
           }
         }
       },
+      "CollectedFilterOptions": {
+        "type": "object",
+        "description": "Values the filters can take: all those in the range, whatever the current\nfilters are.",
+        "required": [
+          "machines",
+          "sources",
+          "models",
+          "projects"
+        ],
+        "properties": {
+          "machines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CollectedMachineItem": {
+        "type": "object",
+        "description": "One machine's usage, and the same usage split by source tool.",
+        "required": [
+          "total",
+          "sources"
+        ],
+        "properties": {
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectedTotalItem"
+            },
+            "description": "Key `opencode`, `claude_code` or `codex`, by cost descending."
+          },
+          "total": {
+            "$ref": "#/components/schemas/CollectedTotalItem",
+            "description": "Key machine name."
+          }
+        }
+      },
       "CollectedTotalItem": {
         "type": "object",
         "required": [
@@ -1927,13 +2023,16 @@
       },
       "CollectedUsageSummaryResponse": {
         "type": "object",
-        "description": "`GET /api/admin/collected-usage/summary?from_ms=<ms>&to_ms=<ms>` — collected\nusage grouped three ways. Cost is the server price, else the source's.",
+        "description": "`GET /api/admin/collected-usage/summary` — collected usage in a range, in\ntotal and grouped. `machine`, `source`, `model` and `project` narrow every\nfigure. Cost is the server price, else the source's.",
         "required": [
           "from_ms",
           "to_ms",
+          "total",
           "daily",
+          "machines",
           "models",
-          "machines"
+          "projects",
+          "options"
         ],
         "properties": {
           "daily": {
@@ -1950,9 +2049,9 @@
           "machines": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/CollectedTotalItem"
+              "$ref": "#/components/schemas/CollectedMachineItem"
             },
-            "description": "Key `machine/source`, by cost descending."
+            "description": "By cost descending."
           },
           "models": {
             "type": "array",
@@ -1961,9 +2060,23 @@
             },
             "description": "Key model, by cost descending."
           },
+          "options": {
+            "$ref": "#/components/schemas/CollectedFilterOptions"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectedTotalItem"
+            },
+            "description": "Key project directory (empty when unknown), by cost descending."
+          },
           "to_ms": {
             "type": "integer",
             "format": "int64"
+          },
+          "total": {
+            "$ref": "#/components/schemas/CollectedTotalItem",
+            "description": "Key empty."
           }
         }
       },
