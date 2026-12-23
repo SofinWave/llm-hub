@@ -39,7 +39,7 @@ send all history again, which is safe but slower.
    This checks the download against the release's `SHA256SUMS` and puts `llm-hub-collector` and
    `collector-schedule.sh` in `~/.local/bin`; add that directory to your `PATH` if it is missing.
    Run it again to upgrade. `LLM_HUB_VERSION=v0.1.0` (set for `sh`, after the pipe) picks a
-   version. From a checkout of this repo, use `mise run prod:apps:install-collector` instead.
+   version. From a checkout of this repo, use `mise run apps:install-collector` instead.
 3. Run `llm-hub-collector` once in a terminal. With no config it asks for the hub URL, the
    key and a machine name, writes `~/.config/llm-hub/collector.toml` (mode 0600), and syncs:
 
@@ -74,8 +74,8 @@ collector-schedule.sh status       # last result and log lines
 collector-schedule.sh uninstall    # keeps the binary, config and watermarks
 ```
 
-From a checkout: `mise run prod:collector:schedule`, `prod:collector:status` and
-`prod:collector:unschedule`.
+From a checkout: `mise run collector:schedule`, `collector:status` and
+`collector:unschedule`.
 
 | | job | log |
 |---|---|---|

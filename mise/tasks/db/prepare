@@ -16,7 +16,7 @@ if ! command -v cargo-sqlx >/dev/null 2>&1; then
     exit 1
 fi
 
-COMPOSE_FILE="$(compose_files dev)"
+COMPOSE_FILE="$(compose_files)"
 export COMPOSE_FILE
 docker compose up -d --wait postgres
 

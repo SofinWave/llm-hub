@@ -92,14 +92,11 @@ mise run local:docker:down   # Stop the dev stack
 mise run dev:hub-tui         # Run hub-tui against the dev proxy
 mise run dev:import          # Import the prod SQLite DBs into the dev Postgres
 mise run dev:reset           # Delete the dev Postgres volume and re-import
-mise run prod:docker:up      # Start the prod stack (Caddy + proxy) — http://127.0.0.1:8787/admin/
-mise run prod:docker:status  # Show prod stack status
-mise run prod:docker:logs    # Tail prod stack logs
-mise run prod:apps:install   # Install hub-tui and collector into ~/.cargo/bin
-mise run prod:deploy         # Install the TUIs, then start the prod stack
+mise run apps:install-hub-tui    # Install hub-tui into ~/.cargo/bin
+mise run apps:install-collector  # Install the collector into ~/.cargo/bin
 ```
 
-Migrating from the old LaunchAgent/systemd service: run `mise run prod:service:uninstall`, then `mise run prod:docker:up`.
+Production runs on the VPS and is driven there with the `vps:*` tasks (see above).
 
 Run `mise tasks` for the full list.
 

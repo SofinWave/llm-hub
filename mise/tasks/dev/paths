@@ -7,4 +7,3 @@ set -euo pipefail
 echo "dev database: ${DEV_DATABASE_URL:-postgres://llm_hub:llm_hub@127.0.0.1:5433/llm_hub} (Docker volume llm-hub-dev_pg-data-dev)"
 echo "dev port:     ${HOST_MACHINE_CADDY_PORT:-8788}"
 echo "prod DB:      $HOME/.local/share/cli-router/proxy.db (SQLite, read by dev:import)"
-echo "prod port:    ${HOST_MACHINE_PROD_CADDY_PORT:-8787} (managed by the prod Docker stack)"
