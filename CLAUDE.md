@@ -12,8 +12,10 @@ A Rust workspace named **`llm-hub`** with **3 binary apps** and **2 library crat
   per-source watermark to the hub's `POST /v1/usage/ingest` (virtual key with `usage.ingest`).
   Config `~/.config/llm-hub/collector.toml` (asked for on the first run in a terminal), watermarks in
   `~/.local/state/llm-hub/collector-state.json`. No TUI, no flags. Guide: `docs/collector.md`.
-- **`hub`** (binary `llm-hub`) — localhost HTTP proxy in front of LLM providers (Anthropic, Z.ai, DeepSeek, OpenAI, Codex, MiniMax, Kimi, OpenCode Go, Meta Muse Code, plus the OpenAI-compatible providers listed in `crates/hub/src/provider_catalog.json` and `custom`). Config is two lists: `credentials[]` (one account/key each) and `models[]` (a model name — exact, virtual like `smart`, or a glob like `minimax-*` — served by ordered `(credential, upstream model)` targets with per-target thinking level and wire format). Resolution: exact model name → `credential/model` namespace override → wildcard (list order); failover or round-robin per model with 429 cooldown; retries + request timeout, affinity-based session stickiness, admin API for live config editing, OAuth flows for Anthropic (PKCE) and OpenAI with automatic token refresh, cross-format translation (Anthropic↔OpenAI), token counting endpoint with local estimation fallback, Swagger/OpenAPI docs via utoipa, and hot reload. Accepts Anthropic (`POST /v1/messages`), OpenAI (`POST /v1/chat/completions`) and OpenAI Responses (`POST /v1/responses`, translated to chat) formats, lists models at `GET /v1/models`, exposes Prometheus metrics at `GET /metrics`, captures token usage from streaming and non-streaming responses, and writes one row per request to Postgres. **Config is stored in Postgres** (single source of truth via `PgConfigRepository`; credential secrets encrypted with AES-256-GCM under `LLM_HUB_MASTER_KEY`), edited only through the admin API / TUI / web UI. Startup needs `DATABASE_URL` and `LLM_HUB_MASTER_KEY` (base64 of 32 bytes), plus `LLM_HUB_ADMIN_USERNAME`/`LLM_HUB_ADMIN_PASSWORD` while the database has no users (creates the first admin). **Auth:** `/v1/*` needs a virtual key (`sk-hub-…`, `x-api-key` or Bearer) whose `llm.invoke:<glob>` permissions cover the model (403 otherwise); `/admin/*`, `/metrics` and `/auth/*` need a session (`POST /auth/login` → `llm_hub_session` cookie or Bearer; `PUT /auth/password` changes the caller's own password) with per-route permissions (Spatie-style roles/permissions in Postgres; `admin` role holds all); `GET /healthz` is open; `llm-hub import-sqlite --proxy-db <p> [--pricing-db <p>]` moves a cli-router `proxy.db` (schema 18) into an empty database. The web UI is served by Caddy (see `docs/superpowers/specs/2026-12-12-proxy-docker-design.md`).
+- **`hub`** (binary `llm-hub`) — localhost HTTP proxy in front of LLM providers (Anthropic, Z.ai, DeepSeek, OpenAI, Codex, MiniMax, Kimi, OpenCode Go, Meta Muse Code, plus the OpenAI-compatible providers listed in `crates/hub/src/provider_catalog.json` and `custom`). Config is two lists: `credentials[]` (one account/key each) and `models[]` (a model name — exact, virtual like `smart`, or a glob like `minimax-*` — served by ordered `(credential, upstream model)` targets with per-target thinking level and wire format). Resolution: exact model name → `credential/model` namespace override → wildcard (list order); failover or round-robin per model with 429 cooldown; retries + request timeout, affinity-based session stickiness, admin API for live config editing, OAuth flows for Anthropic (PKCE) and OpenAI with automatic token refresh, cross-format translation (Anthropic↔OpenAI), token counting endpoint with local estimation fallback, Swagger/OpenAPI docs via utoipa, and hot reload. Accepts Anthropic (`POST /v1/messages`), OpenAI (`POST /v1/chat/completions`) and OpenAI Responses (`POST /v1/responses`, translated to chat) formats, lists models at `GET /v1/models`, exposes Prometheus metrics at `GET /metrics`, captures token usage from streaming and non-streaming responses, and writes one row per request to Postgres. **Config is stored in Postgres** (single source of truth via `PgConfigRepository`; credential secrets encrypted with AES-256-GCM under `LLM_HUB_MASTER_KEY`), edited only through the admin API / TUI / web UI. Startup needs `DATABASE_URL` and `LLM_HUB_MASTER_KEY` (base64 of 32 bytes), plus `LLM_HUB_ADMIN_USERNAME`/`LLM_HUB_ADMIN_PASSWORD` while the database has no users (creates the first admin). **Auth:** `/v1/*` needs a virtual key (`sk-hub-…`, `x-api-key` or Bearer) whose `llm.invoke:<glob>` permissions cover the model (403 otherwise); `/api/admin/*`, `/metrics` and `/auth/*` need a session (`POST /auth/login` → `llm_hub_session` cookie or Bearer; `PUT /auth/password` changes the caller's own password) with per-route permissions (Spatie-style roles/permissions in Postgres; `admin` role holds all); `GET /healthz` is open; `llm-hub import-sqlite --proxy-db <p> [--pricing-db <p>]` moves a cli-router `proxy.db` (schema 18) into an empty database. The web UI is served by Caddy (see `docs/superpowers/specs/2026-12-12-proxy-docker-design.md`).
 - **`hub-tui`** — Ratatui admin client for the proxy daemon. Connects to the proxy's admin API to view status, edit config (Credentials tab; Models tab is read-only — edit models in the web UI), manage credentials, test connectivity, and initiate OAuth flows (Anthropic and OpenAI) and the Muse Code device login.
+- **`apps/site`** — the homepage: static HTML, no build. English `index.html`, Vietnamese `vi/index.html` (same commands in both; a test checks), served at `/` from the web image.
+- **`infra/`** — Terragrunt/OpenTofu for Cloudflare: DNS and the R2 bucket behind the homepage's download links (`mise run infra:check` validates). Guide: `docs/deploy-vps.md`.
 - **`apps/web`** — Vite + React + TypeScript SPA (bun, TanStack Query/Router, shadcn/ui + Tailwind) for the proxy admin API. Not a Cargo crate: built to `apps/web/dist` and served by Caddy. UI text goes through `t("English text")` from `@/i18n` (English is the key); add its Vietnamese to `apps/web/src/i18n/vi.json` or `tsc` fails.
 
 Shared libraries:
@@ -62,7 +64,7 @@ mise run dev:paths         # print resolved dev paths and ports
 mise run dev:seed-requests # insert mock requests into the dev Postgres
 
 # Local (dev) Docker stack — proxy + Caddy + Vite, dev DB, hot reload
-mise run local:docker:up      # start the dev stack (http://127.0.0.1:8788/ui/)
+mise run local:docker:up      # start the dev stack (http://127.0.0.1:8788/admin/)
 mise run local:docker:down    # stop the dev stack
 mise run local:docker:logs    # tail dev stack logs
 mise run local:docker:clean   # tear down the dev stack + its images/anon volumes
@@ -71,7 +73,7 @@ mise run local:docker:clean   # tear down the dev stack + its images/anon volume
 mise run prod:docker:up       # start the prod stack (replaces the old LaunchAgent)
 mise run prod:docker:down     # stop the prod stack
 mise run prod:docker:logs     # tail prod stack logs
-mise run prod:docker:status   # stack status + a curl of /admin/status
+mise run prod:docker:status   # stack status + a curl of /api/admin/status
 mise run prod:docker:restart  # restart the prod proxy container
 
 # Host binaries (the TUI apps stay on the host; they are not containerized)
@@ -107,14 +109,15 @@ external `edge` network as `llm-hub-gateway`; the shared edge proxy there termin
 `deploy/edge-install.sh` publishes `LLM_HUB_DOMAIN` on it. The
 hub (service `proxy`) is non-root with a read-only root FS; Postgres and `backup` sit on an
 internal network. Guide and cutover: `docs/deploy-vps.md`. A `v*` tag also attaches collector binaries
-(macOS, static Linux) to a GitHub release, packed with `scripts/collector-schedule.sh`.
+(macOS, static Linux; packed with `scripts/collector-schedule.sh`) and `llm-hub-server.tar.gz` (the compose files, set to run
+standalone by `deploy/compose.standalone.yml`) to a GitHub release, and copies them to R2.
 `.github/workflows/ci.yml` runs the gates. Caddy routes are shared by both sites in `.docker/caddy/routes.caddy` + `snippets.caddy`.
 
 **Stack layout:**
 - `docker-compose.yml` — base (prod): `proxy` + `postgres` + `caddy`, project `cli-router`, no host ports; the hub waits for a healthy Postgres.
 - `docker-compose.override.yml` — dev overrides: project `cli-router-dev`, `dev` build targets, `web` (Vite), bind mounts, dev Postgres credentials and a dev-only master key (`LLM_HUB_DEV_MASTER_KEY` overrides it).
 - `.docker/compose/ports/*.yml` — published host ports, added only when their `HOST_MACHINE_<SERVICE>_PORT` variable is set. Defaults live in `mise.toml` `[env]` (`HOST_MACHINE_CADDY_PORT=8788`, `HOST_MACHINE_PROD_CADDY_PORT=8787`); `mise.local.toml.example` documents `false` to unpublish.
-- `.docker/caddy/Caddyfile` — single entrypoint: serves `/ui` (static in prod, Vite in dev) and reverse-proxies everything else to the proxy.
+- `.docker/caddy/Caddyfile` — single entrypoint: serves the homepage at `/` and the web UI at `/admin` (static in prod, Vite in dev), and reverse-proxies everything else to the proxy.
 - `crates/hub/Dockerfile` and `apps/web/Dockerfile` — `dev` / `builder` / `runner` stages.
 
 **Live-DB rule (old SQLite prod stack only).** The running cli-router prod stack still
@@ -161,7 +164,7 @@ crates/
 │       ├── lib.rs          library root
 │       └── main.rs         composition root (first-run prompt, per-source report)
 │
-├── apps/web/            # Vite + React SPA served by Caddy at /ui
+├── apps/web/            # Vite + React SPA served by Caddy at /admin
 │   ├── src/                routes (Credentials, Models, Quota, Proxy, Settings, Status, Usage,
 │   │                       Requests, Account), shadcn/ui components
 │   ├── openapi.json        snapshot of the proxy OpenAPI spec (types are generated from it)
@@ -239,19 +242,19 @@ crates/
     │                   through the admin API / TUI / web UI (hot reload).
         ├── frameworks/     framework ring — axum router (`/v1/messages`,
         │                   `/v1/messages/count_tokens`, `/v1/chat/completions`,
-        │                   `/v1/responses`, `/v1/models`, `/metrics`, `/admin/*`), admin handler glue, openapi (utoipa spec,
+        │                   `/v1/responses`, `/v1/models`, `/metrics`, `/api/admin/*`), admin handler glue, openapi (utoipa spec,
         │                   Swagger UI, ReDoc), TeedStream, ProxyError IntoResponse,
         │                   auth (virtual-key / session / permission middleware),
         │                   access (/auth login, keys, users, roles handlers)
         │                   Config-editing admin routes (serialized under one write lock):
-        │                   `POST /admin/credentials`, `PUT|DELETE /admin/credentials/{name}`
+        │                   `POST /api/admin/credentials`, `PUT|DELETE /api/admin/credentials/{name}`
         │                   (409 when a model target or quota rule still names it, or on
-        │                   duplicate/rename-onto-existing), `POST /admin/credentials/{name}/test`,
-        │                   `PUT /admin/models` (the whole model list), `PUT /admin/quota`,
-        │                   `PUT /admin/settings` (port, affinity, retries/timeout),
-        │                   `GET /admin/credential-kinds` (incl. `suggested_models`).
+        │                   duplicate/rename-onto-existing), `POST /api/admin/credentials/{name}/test`,
+        │                   `PUT /api/admin/models` (the whole model list), `PUT /api/admin/quota`,
+        │                   `PUT /api/admin/settings` (port, affinity, retries/timeout),
+        │                   `GET /api/admin/credential-kinds` (incl. `suggested_models`).
         │                   OAuth start/complete bodies name the target with `credential_name`.
-        │                   A whole-config `PUT /admin/config` that omits `models`/`router`
+        │                   A whole-config `PUT /api/admin/config` that omits `models`/`router`
         │                   resets them — use the section endpoints.
         └── main.rs         composition root
 ```
@@ -292,9 +295,9 @@ Client → axum handler (`/v1/messages`, `/v1/messages/count_tokens`,
 
 **OAuth token lifecycle (Anthropic):**
 ```
-TUI → POST /admin/oauth/anthropic/start → PKCE codes generated
+TUI → POST /api/admin/oauth/anthropic/start → PKCE codes generated
 TUI → browser opens authorize URL → user pastes code back
-TUI → POST /admin/oauth/anthropic/complete → exchange code for tokens
+TUI → POST /api/admin/oauth/anthropic/complete → exchange code for tokens
   → AuthConfig::AnthropicOAuth stored in DB
   → Background task (token_refresh.rs) refreshes every 60s, persists to DB
   → 401-retry safety net in messages_protocol::forward
@@ -302,9 +305,9 @@ TUI → POST /admin/oauth/anthropic/complete → exchange code for tokens
 
 **OAuth token lifecycle (OpenAI):**
 ```
-TUI → POST /admin/oauth/openai/start → OAuth URL + state generated
+TUI → POST /api/admin/oauth/openai/start → OAuth URL + state generated
 TUI → browser opens authorize URL → user pastes code back
-TUI → POST /admin/oauth/openai/complete → exchange code for tokens
+TUI → POST /api/admin/oauth/openai/complete → exchange code for tokens
   → AuthConfig::OpenAiOAuth stored in DB
   → Background task refreshes, persists to DB
 ```

@@ -71,3 +71,5 @@ jobs:
       - uses: jdx/mise-action@v2
       - name: Shell tests (mise tasks, Docker and deploy layout)
         run: mise run test
+      - name: Infra (format and validate)
+        run: mise run infra:check
