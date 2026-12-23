@@ -29,7 +29,12 @@ import {
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { t } from "@/i18n";
-import { formatCompact, formatCost, formatNumber } from "@/lib/format";
+import {
+  formatCompact,
+  formatCost,
+  formatNumber,
+  startOfToday,
+} from "@/lib/format";
 
 type Summary = components["schemas"]["CollectedUsageSummaryResponse"];
 type Total = Summary["total"];
@@ -62,9 +67,11 @@ const projectTail = (project: string, parts: number) => {
 const TOP = 10;
 
 /** `[from, to]` in epoch ms: the last `days` local days, today included. */
-function rangeWindow(range: Range): { from: number; to: number } {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
+function rangeWindow(
+  range: Range,
+  today: number,
+): { from: number; to: number } {
+  const start = new Date(today);
   const end = new Date(start);
   end.setDate(end.getDate() + 1);
   const to = end.getTime() - 1;
@@ -289,7 +296,8 @@ function Filters({
 export function LocalUsageScreen() {
   const [range, setRange] = useState<Range>("30 days");
   const [filter, setFilter] = useState<CollectedUsageFilter>({});
-  const { from, to } = useMemo(() => rangeWindow(range), [range]);
+  const today = startOfToday();
+  const { from, to } = useMemo(() => rangeWindow(range, today), [range, today]);
   const { data, error, isPending, isFetching, refetch } =
     useCollectedUsageSummary(from, to, filter);
   const newestFirst = useMemo(() => [...(data?.daily ?? [])].reverse(), [data]);

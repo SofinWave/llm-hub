@@ -181,4 +181,94 @@ describe("Muse video screen", () => {
       await screen.findByRole("link", { name: "Muse video" }),
     ).toBeInTheDocument();
   });
+
+  it.each([
+    [{ queue_len: 2 }, "Rendering, 2 waiting"],
+    [{ queue_len: 0 }, "Rendering"],
+  ])("shows the work in progress for %o", async (patch, text) => {
+    setup(
+      info({
+        recent: [],
+        status: {
+          ...info().status,
+          busy: true,
+          tab: "future-tab-state",
+          last_error: "tab crashed",
+          ...patch,
+        },
+      }),
+    );
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.getByText("future-tab-state")).toBeInTheDocument();
+    expect(screen.getByText("Last error: tab crashed")).toBeInTheDocument();
+    expect(
+      screen.getByText("No videos since the proxy started."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows progress only for unfinished jobs", async () => {
+    const [done] = info().recent;
+    setup(
+      info({
+        recent: [
+          { ...done, job_id: "r", state: "running", progress: "40% rendered" },
+          { ...done, job_id: "q", state: "queued", progress: "2nd in line" },
+          { ...done, job_id: "d", state: "done", progress: "stale progress" },
+          { ...done, job_id: "x", state: "paused" },
+        ],
+      }),
+    );
+    const list = within(
+      await screen.findByRole("list", { name: "Recent videos" }),
+    );
+    expect(list.getByText("40% rendered")).toBeInTheDocument();
+    expect(list.getByText("2nd in line")).toBeInTheDocument();
+    expect(list.queryByText("stale progress")).not.toBeInTheDocument();
+    expect(list.getByText("Queued")).toBeInTheDocument();
+    expect(list.getByText("paused")).toBeInTheDocument();
+  });
+
+  it("keeps the typed timeout and shows why it was not saved", async () => {
+    const user = userEvent.setup();
+    renderApp("/admin/muse", {
+      "GET /api/admin/bridge/muse-web": () => json<Info>(info()),
+      "PUT /api/admin/bridge/muse-web/settings": () =>
+        json({ error: "database is locked" }, { status: 500 }),
+    });
+    const input = await screen.findByLabelText("Timeout (seconds)");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await user.clear(input);
+    await user.type(input, "600");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Not saved");
+    expect(alert).toHaveTextContent("database is locked");
+    expect(input).toHaveValue("600");
+  });
+
+  it("shows a refusal and loads on retry", async () => {
+    const user = userEvent.setup();
+    let allowed = false;
+    renderApp("/admin/muse", {
+      "GET /api/admin/bridge/muse-web": () =>
+        allowed
+          ? json<Info>(info())
+          : json(
+              {
+                error: {
+                  type: "permission_error",
+                  message: "needs settings.write",
+                },
+              },
+              { status: 403 },
+            ),
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "needs settings.write",
+    );
+    expect(screen.queryByText("Bridge")).not.toBeInTheDocument();
+    allowed = true;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Connected")).toBeInTheDocument();
+  });
 });

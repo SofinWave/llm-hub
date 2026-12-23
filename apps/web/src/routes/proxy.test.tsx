@@ -302,4 +302,52 @@ describe("Proxy screen", () => {
     expect(screen.getByLabelText("Affinity headers")).toHaveValue("x-ab");
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
   });
+
+  it("offers no editor until the config loads, and retries", async () => {
+    const user = userEvent.setup();
+    let allowed = false;
+    renderApp("/admin/proxy", {
+      "GET /api/admin/status": () => json({}),
+      "GET /api/admin/config": () =>
+        allowed
+          ? json<ConfigPayload>(config)
+          : json(
+              {
+                error: {
+                  type: "permission_error",
+                  message: "needs credentials.read",
+                },
+              },
+              { status: 403 },
+            ),
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "needs credentials.read",
+    );
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
+    allowed = true;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByLabelText("Port")).toBeInTheDocument();
+  });
+
+  it("fills in defaults for a config without affinity or router", async () => {
+    const { user, bodies } = setup(undefined, false, {
+      port: 8787,
+      credentials: [],
+    } as ConfigPayload);
+    const port = await screen.findByLabelText("Port");
+    await user.clear(port);
+    await user.type(port, "9000");
+    await user.click(save());
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        {
+          port: 9000,
+          affinity: { enabled: false, headers: [] },
+          router: { num_retries: 0, request_timeout_secs: null },
+        },
+      ]),
+    );
+  });
 });

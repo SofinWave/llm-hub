@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { components } from "@/api/schema";
 import { json } from "@/test/fakeFetch";
 import { renderApp } from "@/test/renderApp";
@@ -174,5 +174,103 @@ describe("Local usage screen", () => {
     await user.click(screen.getByRole("radio", { name: "90 days" }));
     await screen.findByRole("table", { name: "By model" });
     expect(Number(queries.at(-1)?.get("from_ms"))).toBeLessThan(first);
+  });
+
+  it("asks for whole local days, or everything", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 23, 15, 30) });
+    try {
+      const { queries, user } = setup(summary);
+      await screen.findByRole("table", { name: "By model" });
+      const window = () =>
+        ["from_ms", "to_ms"].map((k) => Number(queries.at(-1)?.get(k)));
+      const to = new Date(2026, 11, 24).getTime() - 1;
+      expect(window()).toEqual([new Date(2026, 10, 24).getTime(), to]);
+      await user.click(screen.getByRole("radio", { name: "Today" }));
+      await waitFor(() =>
+        expect(window()).toEqual([new Date(2026, 11, 23).getTime(), to]),
+      );
+      await user.click(screen.getByRole("radio", { name: "All time" }));
+      await waitFor(() => expect(window()).toEqual([0, to]));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows no share of a zero cost, and an unknown tool by its id", async () => {
+    setup({
+      ...summary,
+      total: total("", 1, 0),
+      machines: [
+        { total: total("laptop", 1, 0), sources: [total("new_tool", 1, 0)] },
+      ],
+    });
+    const table = await screen.findByRole("table", { name: "By machine" });
+    expect(within(table).getAllByRole("row").slice(1).map(cells)).toEqual([
+      ["laptop", "$0.00", "–"],
+      ["new_tool", "$0.00", "–"],
+      ["Total", "$0.00", "–"],
+    ]);
+  });
+
+  it("keeps a chosen filter listed when the range no longer has it", async () => {
+    const user = userEvent.setup();
+    renderApp("/admin/local-usage", {
+      "GET /api/admin/collected-usage/summary": (req) =>
+        json<Summary>(
+          new URL(req.url).searchParams.has("machine")
+            ? { ...empty, options: { ...summary.options, machines: [] } }
+            : summary,
+        ),
+    });
+    await user.click(
+      await screen.findByRole("combobox", { name: "Machine: All machines" }),
+    );
+    await user.click(screen.getByRole("option", { name: "laptop" }));
+    await screen.findByText("No usage matches these filters.");
+    await user.click(screen.getByRole("combobox", { name: "Machine: laptop" }));
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "All machines",
+      "laptop",
+    ]);
+  });
+
+  it("recovers from a failure and refreshes on demand", async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    renderApp("/admin/local-usage", {
+      "GET /api/admin/collected-usage/summary": () => {
+        calls += 1;
+        return calls === 1
+          ? json({ error: "database is locked" }, { status: 500 })
+          : json<Summary>({ ...summary, total: total("", 5, calls * 100) });
+      },
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "database is locked",
+    );
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect((await screen.findAllByText("$200.00"))[0]).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    expect((await screen.findAllByText("$300.00"))[0]).toBeInTheDocument();
+  });
+
+  it("asks for the new day when refreshed after midnight", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 23, 23, 59) });
+    try {
+      const { queries, user } = setup(summary);
+      await screen.findByRole("table", { name: "By model" });
+      vi.setSystemTime(new Date(2026, 11, 24, 0, 1));
+      await user.click(screen.getByRole("button", { name: "Refresh" }));
+      await waitFor(() =>
+        expect(
+          ["from_ms", "to_ms"].map((k) => Number(queries.at(-1)?.get(k))),
+        ).toEqual([
+          new Date(2026, 10, 25).getTime(),
+          new Date(2026, 11, 25).getTime() - 1,
+        ]),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

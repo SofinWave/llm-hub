@@ -1,6 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { components } from "@/api/schema";
 import { json } from "@/test/fakeFetch";
 import { adminMe, renderApp } from "@/test/renderApp";
@@ -68,5 +68,30 @@ describe("Login screen", () => {
     expect(
       await screen.findByText("Too many attempts, try again later"),
     ).toBeInTheDocument();
+  });
+
+  it("shows any other failure as the server words it", async () => {
+    const { user } = setup(() =>
+      json({ error: "database is down" }, { status: 503 }),
+    );
+    await signIn(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "database is down",
+    );
+    expect(screen.getByLabelText("Username")).toHaveValue("admin");
+  });
+
+  it("switches the language from the login page", async () => {
+    const { user } = setup(unauthorized);
+    const button = await screen.findByRole("button", { name: "Tiếng Việt" });
+    const reload = vi.fn();
+    vi.stubGlobal("location", { reload });
+    try {
+      await user.click(button);
+      expect(localStorage.getItem("llm-hub-language")).toBe("vi");
+      expect(reload).toHaveBeenCalledOnce();
+    } finally {
+      localStorage.clear();
+    }
   });
 });

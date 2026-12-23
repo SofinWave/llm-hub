@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   type CredentialPayload,
+  credentialMode,
   emptyFormValues,
   formValuesFromCredential,
+  switchKind,
   toCredentialPayload,
   validateAccountForm,
 } from "./accountModel";
@@ -149,5 +151,77 @@ describe("toCredentialPayload", () => {
       refresh_token: "",
       expires_at_ms: 0,
     });
+  });
+
+  it("sends each endpoint setting only to kinds that support it", () => {
+    const all = {
+      ...minimax,
+      supports_format_mode: true,
+      supports_sanitize_empty_tools: true,
+    };
+    const values = {
+      ...emptyFormValues(all),
+      name: "mm",
+      formatMode: "anthropic",
+      sanitizeEmptyTools: true,
+    };
+    expect(toCredentialPayload(values, all).credential).toMatchObject({
+      format_mode: "anthropic",
+      sanitize_empty_tools: true,
+    });
+    const none = {
+      ...all,
+      supports_format_mode: false,
+      supports_sanitize_empty_tools: false,
+    };
+    expect(toCredentialPayload(values, none).credential).toMatchObject({
+      format_mode: null,
+      sanitize_empty_tools: null,
+    });
+  });
+});
+
+describe("credentialMode", () => {
+  const legacy = (over: Partial<CredentialPayload>) =>
+    credentialMode({ ...anthropicCredential, mode: undefined, ...over });
+
+  it("uses the enabled flag only when there is no mode", () => {
+    expect(legacy({ enabled: false })).toBe("disabled");
+    expect(legacy({ enabled: undefined })).toBe("enabled");
+    expect(legacy({ mode: "monitor", enabled: false })).toBe("monitor");
+  });
+});
+
+describe("switchKind", () => {
+  const zai = kinds.kinds[1];
+  const groq = kinds.kinds[5];
+
+  it("replaces untouched default URLs with the new kind's", () => {
+    const next = switchKind(emptyFormValues(zai), zai, groq);
+    expect(next.kind).toBe("groq");
+    expect(next.anthropicBaseUrl).toBe("");
+    expect(next.openaiBaseUrl).toBe("https://api.groq.com/openai/v1");
+  });
+
+  it("keeps URLs the user typed", () => {
+    const typed = {
+      ...emptyFormValues(zai),
+      anthropicBaseUrl: "https://a.example",
+      openaiBaseUrl: "https://o.example",
+    };
+    expect(switchKind(typed, zai, groq)).toMatchObject({
+      anthropicBaseUrl: "https://a.example",
+      openaiBaseUrl: "https://o.example",
+    });
+  });
+
+  it("falls back to the new kind's first auth type when it lacks the current one", () => {
+    const oauth = {
+      ...emptyFormValues(anthropic),
+      authType: "anthropic_oauth",
+    };
+    expect(switchKind(oauth, anthropic, groq).authType).toBe("api_key");
+    const bearer = { ...oauth, authType: "bearer" };
+    expect(switchKind(bearer, anthropic, groq).authType).toBe("bearer");
   });
 });

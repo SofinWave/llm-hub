@@ -16,6 +16,7 @@ export function RemovableBadge({
     <Badge variant="secondary" className="gap-1 pr-0.5">
       {label}
       <Button
+        type="button"
         variant="ghost"
         size="icon"
         className="size-4 rounded-full"

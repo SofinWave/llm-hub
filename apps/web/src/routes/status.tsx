@@ -66,6 +66,7 @@ import {
   formatDateTime,
   formatNumber,
   formatUptime,
+  startOfToday,
 } from "@/lib/format";
 
 type StatusResponse = components["schemas"]["StatusResponse"];
@@ -150,13 +151,15 @@ function shortDayLabel(dateKey: string): string {
   return d.toLocaleDateString(dateLocale, { month: "short", day: "numeric" });
 }
 
-function lastNDaysWindow(days: number): {
+function lastNDaysWindow(
+  days: number,
+  today: number,
+): {
   from: number;
   to: number;
   keys: string[];
 } {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
+  const start = new Date(today);
   const end = new Date(start);
   end.setDate(end.getDate() + 1);
   const to = end.getTime() - 1;
@@ -1081,7 +1084,11 @@ function RecentActivityCard({
 export function StatusScreen() {
   const [live, setLive] = useState(true);
   const canReadUsage = useCan("usage.read");
-  const { from, to, keys } = useMemo(() => lastNDaysWindow(TRAFFIC_DAYS), []);
+  const today = startOfToday();
+  const { from, to, keys } = useMemo(
+    () => lastNDaysWindow(TRAFFIC_DAYS, today),
+    [today],
+  );
 
   const { data, error, isPending, isFetching, dataUpdatedAt, refetch } =
     useStatus(live);

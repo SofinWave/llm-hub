@@ -18,6 +18,7 @@
   "Main": "Chính",
   "Signed in as {username}": "Đăng nhập với tên {username}",
   "Sign out": "Đăng xuất",
+  "Not signed out": "Chưa đăng xuất được",
   "Collapse sidebar": "Thu gọn thanh bên",
   "Expand sidebar": "Mở rộng thanh bên",
   "Toggle sidebar": "Bật/tắt thanh bên",

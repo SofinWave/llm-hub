@@ -1,4 +1,10 @@
-import { screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { components } from "@/api/schema";
@@ -254,5 +260,196 @@ describe("Status screen", () => {
 
     expect(await screen.findByText("1h 2m")).toBeInTheDocument();
     expect(router.history.location.pathname).toBe("/admin/status");
+  });
+
+  it("explains a mostly failing translation layer and unknown labels", async () => {
+    renderApp(
+      "/admin/status",
+      baseRoutes({
+        "GET /api/admin/status": () =>
+          json<StatusResponse>({
+            ...status,
+            managed_by_container: false,
+            requests_by_status: { completed: 10, started: 3, archived: 0 },
+            translations_completed: 1,
+            translations_failed: 3,
+            translation_directions: { passthrough: 4 },
+          }),
+      }),
+    );
+    expect(await screen.findByText("Degraded")).toBeInTheDocument();
+    expect(screen.getByText("3 of 4 translations failed")).toBeInTheDocument();
+    expect(screen.getByText("3 in progress")).toBeInTheDocument();
+    expect(screen.getByText("passthrough")).toBeInTheDocument();
+    expect(screen.getByText("Local process")).toBeInTheDocument();
+    const archived = screen.getByText("archived").closest("div");
+    expect(archived).toHaveTextContent("archived0%0");
+  });
+
+  it("keeps the last snapshot, marked stale, when a refresh fails", async () => {
+    const user = userEvent.setup();
+    let up = true;
+    renderApp(
+      "/admin/status",
+      baseRoutes({
+        "GET /api/admin/status": () =>
+          up
+            ? json<StatusResponse>(status)
+            : json({ error: "database is locked" }, { status: 500 }),
+      }),
+    );
+    expect(await screen.findByText("Operational")).toBeInTheDocument();
+    up = false;
+    await user.click(screen.getByRole("button", { name: "Refresh status" }));
+    expect(await screen.findByText("Stale data")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Refresh failed");
+    expect(screen.getByText("1h 2m")).toBeInTheDocument();
+
+    up = true;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Operational")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("does not ask for usage without usage.read", async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    // No usage or request routes: asking for them would fail the test.
+    renderApp("/admin/status", {
+      "GET /auth/me": () =>
+        json({ id: 2, username: "ops", permissions: ["credentials.read"] }),
+      "GET /api/admin/status": () => {
+        reads += 1;
+        return json<StatusResponse>(status);
+      },
+    });
+    expect(await screen.findByText("1h 2m")).toBeInTheDocument();
+    expect(screen.queryByText("Recent activity")).not.toBeInTheDocument();
+    const before = reads;
+    await user.click(screen.getByRole("button", { name: "Refresh status" }));
+    await waitFor(() => expect(reads).toBe(before + 1));
+  });
+
+  it("retries the traffic and activity cards on their own", async () => {
+    const user = userEvent.setup();
+    let up = false;
+    renderApp("/admin/status", {
+      "GET /api/admin/status": () => json<StatusResponse>(status),
+      "GET /api/admin/usage/summary": () =>
+        up
+          ? json<UsageSummaryResponse>(populatedUsage)
+          : json({ error: "usage is down" }, { status: 500 }),
+      "GET /api/admin/requests/recent": () =>
+        up
+          ? json<RecentRequestsResponse>({
+              total_count: 1,
+              items: [
+                {
+                  id: "r",
+                  started_at_ms: 1,
+                  provider: "zai",
+                  model: "glm-4",
+                  status: "archived",
+                  cache_read_tokens: 40,
+                },
+              ],
+            })
+          : json({ error: "requests are down" }, { status: 500 }),
+    });
+    expect(await screen.findByText("usage is down")).toBeInTheDocument();
+    expect(await screen.findByText("requests are down")).toBeInTheDocument();
+    up = true;
+    const [usageRetry, recentRetry] = screen.getAllByRole("button", {
+      name: "Retry",
+    });
+    await user.click(usageRetry);
+    expect(
+      await screen.findByText("42 requests · 4.5K tokens · $3.75"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("requests are down")).toBeInTheDocument();
+    await user.click(recentRetry);
+    const row = (await screen.findByText("glm-4")).closest("tr");
+    expect(row).toHaveTextContent("archived");
+    expect(within(row as HTMLElement).getByText("40")).toBeInTheDocument();
+  });
+
+  it("keeps the chart metric when it is pressed again", async () => {
+    const user = userEvent.setup();
+    renderApp("/admin/status", baseRoutes());
+    const requests = await screen.findByRole("radio", { name: "Requests" });
+    await user.click(requests);
+    expect(requests).toBeChecked();
+  });
+
+  it("shows a day's requests or cost on hover, by the chosen metric", async () => {
+    // Without it the chart draws at its initial size instead of jsdom's 0x0.
+    vi.stubGlobal("ResizeObserver", undefined);
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 21, 15) });
+    try {
+      const user = userEvent.setup();
+      renderApp(
+        "/admin/status",
+        baseRoutes({
+          "GET /api/admin/usage/summary": () =>
+            json<UsageSummaryResponse>(populatedUsage),
+        }),
+      );
+      const chart = await screen.findByTestId("status-traffic-chart");
+      const hoverToday = () =>
+        fireEvent.mouseMove(
+          chart.querySelector(".recharts-wrapper") as HTMLElement,
+          { clientX: 600, clientY: 100 },
+        );
+      const value = { selector: ".recharts-tooltip-item-value" };
+      hoverToday();
+      const tip = await within(chart).findByText("27", value);
+      expect(tip.closest(".recharts-default-tooltip")).toHaveTextContent(
+        "Dec 21",
+      );
+      await user.click(screen.getByRole("radio", { name: "Cost" }));
+      hoverToday();
+      expect(await within(chart).findByText("$2.50", value)).toBeVisible();
+      expect(within(chart).getByText("$2.60")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("moves the traffic window to the new day while polling", async () => {
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      now: new Date(2026, 11, 21, 23, 59, 50),
+    });
+    try {
+      const windows: number[][] = [];
+      renderApp("/admin/status", {
+        ...baseRoutes(),
+        "GET /api/admin/usage/summary": (req: Request) => {
+          const query = new URL(req.url).searchParams;
+          windows.push(["from", "to"].map((k) => Number(query.get(k))));
+          return json<UsageSummaryResponse>(emptyUsage);
+        },
+      });
+      expect(await screen.findByText("1h 2m")).toBeInTheDocument();
+      await waitFor(() =>
+        expect(windows).toEqual([
+          [
+            new Date(2026, 11, 15).getTime(),
+            new Date(2026, 11, 22).getTime() - 1,
+          ],
+        ]),
+      );
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      await waitFor(() =>
+        expect(windows.slice(1)).toEqual([
+          [
+            new Date(2026, 11, 16).getTime(),
+            new Date(2026, 11, 23).getTime() - 1,
+          ],
+        ]),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

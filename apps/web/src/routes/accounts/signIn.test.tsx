@@ -118,6 +118,21 @@ describe("Sign in row action", () => {
   });
 });
 
+describe("An unknown login flow", () => {
+  it("offers no sign-in", async () => {
+    renderSignIn({
+      "GET /api/admin/credential-kinds": () =>
+        json<Schemas["CredentialKindsResponse"]>({
+          kinds: [{ ...museKind, login_flow: "from_the_future" }],
+        }),
+    });
+    expect(await screen.findByText("Meta Muse Code")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Sign in/ }),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe("Sign in replacing other credentials", () => {
   const replaces = /Signing in replaces this credential's stored/;
 
@@ -597,6 +612,110 @@ describe("Muse device sign in", () => {
     const dialog = await clickSignIn(user, "muse-main");
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "Meta device login failed: connection refused",
+    );
+  });
+
+  it("starts a new login after a failed one", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const startRoute = museStart();
+    const { user } = renderSignIn(
+      {
+        "POST /api/admin/oauth/muse/start": startRoute.handler,
+        "POST /api/admin/oauth/muse/complete": () =>
+          json({ error: "device login expired" }, { status: 502 }),
+      },
+      { fakeTimers: true },
+    );
+    const dialog = await clickSignIn(user, "muse-main");
+    await within(dialog).findByText("ABCD-EFGH");
+    await act(() => vi.advanceTimersByTimeAsync(MUSE_POLL_MS));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "device login expired",
+    );
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Start over" }),
+    );
+    expect(
+      await within(dialog).findByText("Waiting for approval…"),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(startRoute.bodies).toEqual([
+      { credential_name: "muse-main" },
+      { credential_name: "muse-main" },
+    ]);
+  });
+});
+
+describe.each([
+  ["anthropic", "main-anthropic", "Authorization code"],
+  ["openai", "codex-main", "I've run codex login — import token"],
+])("Opening the %s sign-in", (flow, credential, ready) => {
+  it("shows why it could not start, retries, and closes on Escape", async () => {
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => null),
+    );
+    let up = false;
+    const { user } = renderSignIn({
+      [`POST /api/admin/oauth/${flow}/start`]: () =>
+        up
+          ? json<StartResponse>({
+              authorization_url: "https://x",
+              state_id: "s",
+            })
+          : json({ error: "no login right now" }, { status: 502 }),
+    });
+    const dialog = within(await clickSignIn(user, credential));
+    const alert = await dialog.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not start sign-in");
+    expect(alert).toHaveTextContent("no login right now");
+
+    up = true;
+    await user.click(dialog.getByRole("button", { name: "Retry" }));
+    expect(
+      await dialog.findByText(ready, { selector: "label, button" }),
+    ).toBeInTheDocument();
+    expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("cannot be submitted twice", async () => {
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => null),
+    );
+    let finish: (r: Response) => void = () => {};
+    let calls = 0;
+    const { user } = renderSignIn({
+      [`POST /api/admin/oauth/${flow}/start`]: () =>
+        json<StartResponse>({ authorization_url: "https://x", state_id: "s" }),
+      [`POST /api/admin/oauth/${flow}/complete`]: () => {
+        calls += 1;
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      },
+    });
+    const dialog = within(await clickSignIn(user, credential));
+    if (flow === "anthropic") {
+      const code = await dialog.findByLabelText("Authorization code");
+      expect(dialog.getByRole("button", { name: "Sign in" })).toBeDisabled();
+      await user.type(code, "abc");
+    }
+    await user.click(
+      await dialog.findByRole("button", { name: /^Sign in$|import token/ }),
+    );
+    const busy = await dialog.findByRole("button", {
+      name: /Signing in…|Importing…/,
+    });
+    expect(busy).toBeDisabled();
+    await user.click(busy);
+    expect(calls).toBe(1);
+    finish(json<CompleteResponse>({ ...success, config: null }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
   });
 });

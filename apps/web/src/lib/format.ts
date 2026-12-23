@@ -48,3 +48,12 @@ export function formatCost(usd: number): string {
 export function formatDuration(ms: number): string {
   return formatUptime(Math.max(0, ms) / 1000);
 }
+
+/**
+ * Local midnight that began today, in epoch ms. Read it on every render: the
+ * value (and any query key built from it) changes only when the day does, so a
+ * page left open past midnight moves on with its next refetch.
+ */
+export function startOfToday(): number {
+  return new Date().setHours(0, 0, 0, 0);
+}

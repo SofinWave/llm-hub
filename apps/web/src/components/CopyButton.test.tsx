@@ -43,4 +43,14 @@ describe("CopyButton", () => {
 
     expect(await screen.findByText("Copy failed")).toBeInTheDocument();
   });
+
+  it("goes back to Copy after a moment", async () => {
+    setClipboard({ writeText: () => Promise.resolve() });
+    render(<CopyButton value="ABCD" label="Copy code" />);
+    fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
+    expect(await screen.findByText("Copied")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Copy", undefined, { timeout: 3000 }),
+    ).toBeInTheDocument();
+  });
 });

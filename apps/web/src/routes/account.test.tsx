@@ -1,4 +1,5 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { components } from "@/api/schema";
 import { json } from "@/test/fakeFetch";
@@ -128,5 +129,116 @@ describe("Account screen", () => {
       await screen.findByText(/No providers with account usage/),
     ).toBeInTheDocument();
     expect(screen.getByText(/No quota rules configured/)).toBeInTheDocument();
+  });
+
+  it("shows sparse data without inventing numbers", async () => {
+    setup(
+      {
+        providers: [
+          {
+            provider: "sparse",
+            status: "available",
+            windows: [
+              {
+                label: "Weekly",
+                used_pct: 130,
+                sub_items: [{ label: "Opus", used: 12_300 }],
+              },
+            ],
+            model_usage: {
+              period_start_ms: 0,
+              period_end_ms: 1,
+              total_calls: 2,
+              total_tokens: 50,
+              model_breakdown: [{ model: "m-1", calls: 2, tokens: 50 }],
+            },
+          },
+          {
+            provider: "idle",
+            status: "available",
+            windows: [],
+            model_usage: {
+              period_start_ms: 0,
+              period_end_ms: 1,
+              total_calls: 0,
+              total_tokens: 0,
+            },
+          },
+          { provider: "mute", status: "error", windows: [] },
+        ],
+      },
+      {
+        quotas: [
+          {
+            ...quotas.quotas[0],
+            requests: metric(),
+            input_tokens: metric({ used: 7, state: "ok" }),
+          },
+        ],
+      },
+    );
+    const sparse = within(
+      await screen.findByRole("article", { name: "sparse" }),
+    );
+    expect(sparse.getByText("130.0%")).toBeInTheDocument();
+    expect(
+      sparse.getByRole("progressbar", { name: "Weekly usage" }),
+    ).toHaveAttribute("aria-valuenow", "100");
+    expect(sparse.queryByText(/resets in/)).not.toBeInTheDocument();
+    expect(sparse.getByText("Opus: 12.3K")).toBeInTheDocument();
+    expect(sparse.getByText("$0.00")).toBeInTheDocument();
+
+    const idle = within(screen.getByRole("article", { name: "idle" }));
+    expect(idle.queryByText("Proxy log (estimated)")).not.toBeInTheDocument();
+    expect(screen.getByRole("article", { name: "mute" })).toHaveTextContent(
+      "Failed to fetch usage data: no details",
+    );
+    const quota = within(
+      await screen.findByRole("group", { name: "claude-main rolling:5h" }),
+    );
+    expect(quota.getByText("No limit")).toBeInTheDocument();
+    expect(quota.getByText("7 / -")).toBeInTheDocument();
+  });
+
+  it("retries each part on its own and refreshes both", async () => {
+    const user = userEvent.setup();
+    let up = false;
+    const calls = { usage: 0, quota: 0 };
+    const forbidden = (message: string) =>
+      json({ error: { type: "permission_error", message } }, { status: 403 });
+    renderApp("/admin/account", {
+      "GET /api/admin/account/usage": () => {
+        calls.usage += 1;
+        return up ? json(account) : forbidden("needs usage.read_all");
+      },
+      "GET /api/admin/quota/status": () => {
+        calls.quota += 1;
+        return up ? json(quotas) : forbidden("no quota for you");
+      },
+    });
+    expect(await screen.findByText("needs usage.read_all")).toBeVisible();
+    expect(await screen.findByText("no quota for you")).toBeVisible();
+    up = true;
+    const [usageRetry, quotaRetry] = screen.getAllByRole("button", {
+      name: "Retry",
+    });
+    await user.click(usageRetry);
+    expect(
+      await screen.findByRole("article", { name: "claude-main" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("no quota for you")).toBeInTheDocument();
+    await user.click(quotaRetry);
+    expect(
+      await screen.findByRole("group", { name: "claude-main rolling:5h" }),
+    ).toBeInTheDocument();
+
+    const before = { ...calls };
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(calls).toEqual({
+        usage: before.usage + 1,
+        quota: before.quota + 1,
+      }),
+    );
   });
 });

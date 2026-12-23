@@ -1,6 +1,6 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { components } from "@/api/schema";
 import { config } from "@/routes/accounts/fixtures";
 import { json } from "@/test/fakeFetch";
@@ -97,5 +97,40 @@ describe("App shell", () => {
       screen.getByRole("region", { name: "Unsaved changes" }),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("moves the navigation into a drawer on a narrow window", async () => {
+    const wide = window.innerWidth;
+    const listeners = new Set<(e: { matches: boolean }) => void>();
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      matches: false,
+      media,
+      addEventListener: (_: string, fn: (e: { matches: boolean }) => void) =>
+        listeners.add(fn),
+      removeEventListener: (_: string, fn: (e: { matches: boolean }) => void) =>
+        listeners.delete(fn),
+    }));
+    const user = userEvent.setup();
+    renderApp("/admin/settings", {});
+    try {
+      expect(
+        await screen.findByRole("navigation", { name: "Main" }),
+      ).toBeInTheDocument();
+      act(() => {
+        window.innerWidth = 500;
+        for (const notify of listeners) notify({ matches: false });
+      });
+      expect(
+        screen.queryByRole("navigation", { name: "Main" }),
+      ).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+      expect(
+        within(await screen.findByRole("dialog")).getByRole("link", {
+          name: "Usage",
+        }),
+      ).toBeInTheDocument();
+    } finally {
+      window.innerWidth = wide;
+    }
   });
 });

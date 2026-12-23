@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { components } from "@/api/schema";
@@ -268,5 +268,121 @@ describe("Quota screen", () => {
     await user.click(save());
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0].quota[0].window).toBe("rolling:90m-ish");
+  });
+
+  it.each([
+    ["Max requests, rule 1", "1.5", "Limits must be whole numbers"],
+    ["Warn %, rule 1", "101", "Warn % must be between 0 and 100"],
+  ])("rejects %s = %s until it is fixed", async (field, bad, message) => {
+    const { user, bodies } = setup(config);
+    await user.click(
+      await screen.findByRole("button", { name: "Add quota rule" }),
+    );
+    await user.clear(screen.getByLabelText(field));
+    await user.type(screen.getByLabelText(field), bad);
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    await user.click(save());
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(bodies).toHaveLength(0);
+
+    // An empty limit means unlimited; an empty warn % means the default.
+    await user.clear(screen.getByLabelText(field));
+    await user.click(save());
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0].quota[0]).toMatchObject({
+      max_requests: null,
+      warn_pct: 80,
+    });
+  });
+
+  it("asks for a credential when none exists", async () => {
+    const { user, bodies } = setup({ ...config, credentials: [] });
+    await user.click(
+      await screen.findByRole("button", { name: "Add quota rule" }),
+    );
+    expect(screen.getByLabelText("Credential, rule 1")).toHaveTextContent(
+      "Select credential…",
+    );
+    await user.click(save());
+    expect(await screen.findByText("Choose a credential")).toBeInTheDocument();
+    expect(bodies).toHaveLength(0);
+  });
+
+  it("puts the saved rules back on Discard", async () => {
+    const { user, bodies } = setup({
+      ...config,
+      quota: [{ provider: "zai-coder", window: "rolling:5h", max_requests: 9 }],
+    });
+    const limit = await screen.findByLabelText("Max requests, rule 1");
+    expect(screen.getByLabelText("Warn %, rule 1")).toHaveValue("80");
+    await user.type(limit, "x");
+    await user.click(save());
+    expect(
+      await screen.findByText("Limits must be whole numbers"),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.getByLabelText("Max requests, rule 1")).toHaveValue("9");
+    expect(
+      screen.queryByText("Limits must be whole numbers"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
+
+    // Validation starts over: a new mistake is reported only on Save.
+    await user.type(screen.getByLabelText("Max requests, rule 1"), "x");
+    expect(
+      screen.queryByText("Limits must be whole numbers"),
+    ).not.toBeInTheDocument();
+    expect(bodies).toHaveLength(0);
+  });
+
+  it("stays on the page on Cancel and leaves on Discard changes", async () => {
+    const { user, router } = setup(config);
+    await user.click(
+      await screen.findByRole("button", { name: "Add quota rule" }),
+    );
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    const guard = within(await screen.findByRole("alertdialog"));
+    await user.click(guard.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+    );
+    expect(router.state.location.pathname).toBe("/quota");
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Discard changes" }),
+    );
+    expect(await screen.findByText("My account")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/settings");
+  });
+
+  it("offers no editor until the config loads, and retries", async () => {
+    const user = userEvent.setup();
+    let allowed = false;
+    renderApp("/admin/quota", {
+      "GET /api/admin/config": () =>
+        allowed
+          ? json<ConfigPayload>(config)
+          : json(
+              {
+                error: {
+                  type: "permission_error",
+                  message: "needs credentials.read",
+                },
+              },
+              { status: 403 },
+            ),
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "needs credentials.read",
+    );
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
+    allowed = true;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(
+      await screen.findByRole("button", { name: "Add quota rule" }),
+    ).toBeInTheDocument();
   });
 });

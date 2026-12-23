@@ -101,4 +101,37 @@ describe("Settings screen", () => {
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/settings");
   });
+
+  it.each([
+    [
+      429,
+      { error: { type: "rate_limited" } },
+      "Too many attempts, try again later",
+    ],
+    [500, { error: "database is locked" }, "database is locked"],
+  ])(
+    "explains a %i answer and keeps what was typed",
+    async (status, body, text) => {
+      const { user } = setup({
+        "PUT /auth/password": () => json(body, { status }),
+      });
+      await fillPasswords(user, "old password", "new password");
+      expect(await screen.findByRole("alert")).toHaveTextContent(text);
+      expect(screen.getByLabelText("New password")).toHaveValue("new password");
+    },
+  );
+
+  it("says None for a user without permissions", async () => {
+    setup({ "GET /auth/me": () => json({ ...viewer, permissions: [] }) });
+    expect(await screen.findByText("None")).toBeInTheDocument();
+  });
+
+  it("keeps the theme when the chosen one is pressed again", async () => {
+    const { user } = setup();
+    const dark = await screen.findByRole("radio", { name: "Dark" });
+    await user.click(dark);
+    await user.click(dark);
+    expect(dark).toBeChecked();
+    expect(localStorage.getItem("llm-hub-theme")).toBe("dark");
+  });
 });

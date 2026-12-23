@@ -3,6 +3,7 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppSidebar } from "./AppSidebar";
+import { NewKeyDialog } from "./NewKeyDialog";
 import { MobileHeader } from "./PageHeader";
 
 export function RootLayout() {
@@ -16,6 +17,7 @@ export function RootLayout() {
             <Outlet />
           </div>
         </SidebarInset>
+        <NewKeyDialog />
         <Toaster position="bottom-right" />
       </SidebarProvider>
     </TooltipProvider>

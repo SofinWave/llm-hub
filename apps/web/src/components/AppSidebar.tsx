@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useLogout, useMe } from "@/auth/session";
 import { SidebarEdgeToggle } from "@/components/common/SidebarEdgeToggle";
+import { notifySignOutFailed } from "@/components/notify";
 import {
   Sidebar,
   SidebarContent,
@@ -245,7 +246,8 @@ function UserMenu({
           disabled={logout.isPending}
           onClick={() =>
             logout.mutate(undefined, {
-              onSettled: () => void navigate({ to: "/login", replace: true }),
+              onSuccess: () => void navigate({ to: "/login", replace: true }),
+              onError: notifySignOutFailed,
             })
           }
         >

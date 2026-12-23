@@ -216,4 +216,121 @@ describe("Requests screen", () => {
     await waitFor(() => expect(seen.at(-1)?.key).toBe("9"));
     expect(router.state.location.search).toEqual({ key: 9 });
   });
+
+  it("shows dashes for a request that has not finished, and closes its details", async () => {
+    const { user } = setup(1, [
+      item(1, {
+        status: "started",
+        input_tokens: null,
+        output_tokens: null,
+        cost_usd: null,
+      }),
+    ]);
+    await user.click(
+      await screen.findByRole("button", { name: "Details for req-1" }),
+    );
+    const sheet = within(await screen.findByRole("dialog"));
+    const value = (term: string) =>
+      sheet.getByText(term).nextElementSibling?.textContent;
+    expect(value("Status")).toBe("started");
+    expect(value("Finished")).toBe("-");
+    expect(value("Upstream model")).toBe("-");
+    expect(value("Translation")).toBe("none");
+    expect(value("Input tokens")).toBe("-");
+    expect(value("Cost")).toBe("-");
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("adds cache reads and writes in the table and dates the end", async () => {
+    const { user } = setup(1, [
+      item(1, {
+        status: "archived",
+        cache_read_tokens: null,
+        cache_creation_tokens: 2500,
+        finished_at_ms: new Date(2026, 0, 2, 3, 4, 5).getTime(),
+      }),
+    ]);
+    // A status this build has no label for is shown as sent.
+    const row = (await screen.findByText("archived")).closest("tr");
+    expect(
+      within(row as HTMLElement).getByRole("cell", { name: "2,500" }),
+    ).toBeInTheDocument();
+    await user.click(row as HTMLElement);
+    expect(
+      within(await screen.findByRole("dialog")).getByText(
+        "1/2/2026, 3:04:05 AM",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("goes back a page", async () => {
+    const first = Array.from({ length: 50 }, (_, i) => item(i));
+    const { seen, user } = setup(120, first);
+    await screen.findByText("Showing 1-50 of 120");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByText("Showing 51-100 of 120");
+    await user.click(screen.getByRole("button", { name: "Previous" }));
+    expect(await screen.findByText("Showing 1-50 of 120")).toBeInTheDocument();
+    expect(seen.map((s) => s.offset).slice(0, 3)).toEqual(["0", "50", "0"]);
+  });
+
+  it("does not offer the key filter without keys.manage", async () => {
+    renderApp("/admin/requests", {
+      "GET /auth/me": () =>
+        json<Schemas["MeResponse"]>({
+          id: 2,
+          username: "viewer",
+          permissions: ["usage.read"],
+        }),
+      "GET /api/admin/requests/recent": () =>
+        json<Page>({ items: [item(1)], total_count: 1 }),
+    });
+    expect(await screen.findByText("claude-sonnet")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Key")).not.toBeInTheDocument();
+  });
+
+  it("clears the key filter from an empty result", async () => {
+    const user = userEvent.setup();
+    const seen: (string | null)[] = [];
+    const { router } = renderApp("/admin/requests?key=9", {
+      "GET /api/admin/keys": () => json(keys),
+      "GET /api/admin/requests/recent": (req) => {
+        const key = new URL(req.url).searchParams.get("key");
+        seen.push(key);
+        return json<Page>(
+          key
+            ? { items: [], total_count: 0 }
+            : { items: [item(1)], total_count: 1 },
+        );
+      },
+    });
+    expect(
+      await screen.findByText("No requests with this key"),
+    ).toBeInTheDocument();
+    await chooseOption(user, screen.getByLabelText("Key"), "All keys");
+    expect(await screen.findByText("claude-sonnet")).toBeInTheDocument();
+    expect(seen).toEqual(["9", null]);
+    expect(router.state.location.search).toEqual({});
+  });
+
+  it("shows a failure and loads on retry", async () => {
+    const user = userEvent.setup();
+    let up = false;
+    renderApp("/admin/requests", {
+      "GET /api/admin/keys": () => json(keys),
+      "GET /api/admin/requests/recent": () =>
+        up
+          ? json<Page>({ items: [item(1)], total_count: 1 })
+          : json({ error: "database is locked" }, { status: 500 }),
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "database is locked",
+    );
+    up = true;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("claude-sonnet")).toBeInTheDocument();
+  });
 });

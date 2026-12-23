@@ -1,3 +1,4 @@
+import type { DefaultOptions } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { render } from "@testing-library/react";
 import { vi } from "vitest";
@@ -31,8 +32,16 @@ export const adminMe: MeResponse = {
 /**
  * Renders the full app at `path` (e.g. "/admin/status") against faked routes.
  * `GET /auth/me` answers with `adminMe` unless `routes` overrides it.
+ * Failures are not retried; pass `defaultOptions` to test the app's own policy.
  */
-export function renderApp(path: string, routes: FakeRoutes) {
+export function renderApp(
+  path: string,
+  routes: FakeRoutes,
+  defaultOptions: DefaultOptions = {
+    queries: { retry: false },
+    mutations: { retry: false },
+  },
+) {
   vi.stubGlobal(
     "fetch",
     fakeFetch({ "GET /auth/me": () => json<MeResponse>(adminMe), ...routes }),
@@ -40,10 +49,7 @@ export function renderApp(path: string, routes: FakeRoutes) {
   const router = createAppRouter(
     createMemoryHistory({ initialEntries: [path] }),
   );
-  const queryClient = createQueryClient(router, {
-    queries: { retry: false },
-    mutations: { retry: false },
-  });
+  const queryClient = createQueryClient(router, defaultOptions);
   const result = render(<App router={router} queryClient={queryClient} />);
   return { ...result, router, queryClient };
 }
