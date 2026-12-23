@@ -37,7 +37,8 @@ describe("Auth gate", () => {
       "GET /api/admin/status": () => json({}),
       "GET /api/admin/usage/summary": () =>
         json({ from_ms: 0, to_ms: 0, daily: [], models: [] }),
-      "GET /api/admin/requests/recent": () => json({ items: [], total_count: 0 }),
+      "GET /api/admin/requests/recent": () =>
+        json({ items: [], total_count: 0 }),
       "POST /auth/logout": () => {
         calls += 1;
         return new Response(null, { status: 204 });

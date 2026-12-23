@@ -399,7 +399,8 @@ describe("Muse device sign in", () => {
   it("shows the code with a working copy button and the verification link", async () => {
     const { user } = renderSignIn({
       "POST /api/admin/oauth/muse/start": museStart().handler,
-      "POST /api/admin/oauth/muse/complete": () => json<CompleteResponse>(pending),
+      "POST /api/admin/oauth/muse/complete": () =>
+        json<CompleteResponse>(pending),
     });
 
     const dialog = await clickSignIn(user, "muse-main");

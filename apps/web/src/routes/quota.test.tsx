@@ -209,7 +209,8 @@ describe("Quota screen", () => {
       "GET /api/admin/status": () => json({}),
       "GET /api/admin/usage/summary": () =>
         json({ from_ms: 0, to_ms: 0, daily: [], models: [] }),
-      "GET /api/admin/requests/recent": () => json({ items: [], total_count: 0 }),
+      "GET /api/admin/requests/recent": () =>
+        json({ items: [], total_count: 0 }),
     });
     await screen.findByRole("button", { name: "Add quota rule" });
     await user.click(screen.getByRole("button", { name: "Add quota rule" }));

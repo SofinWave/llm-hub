@@ -138,7 +138,9 @@ async function startLogin(flow: LoginFlow, credentialName: string) {
   const body = { credential_name: credentialName };
   switch (flow) {
     case "anthropic":
-      return unwrap(await api.POST("/api/admin/oauth/anthropic/start", { body }));
+      return unwrap(
+        await api.POST("/api/admin/oauth/anthropic/start", { body }),
+      );
     case "openai":
       return unwrap(await api.POST("/api/admin/oauth/openai/start", { body }));
     case "muse":
@@ -156,7 +158,9 @@ async function completeLogin(
         await api.POST("/api/admin/oauth/anthropic/complete", { body }),
       );
     case "openai":
-      return unwrap(await api.POST("/api/admin/oauth/openai/complete", { body }));
+      return unwrap(
+        await api.POST("/api/admin/oauth/openai/complete", { body }),
+      );
     case "muse":
       return unwrap(await api.POST("/api/admin/oauth/muse/complete", { body }));
   }
@@ -345,7 +349,9 @@ export const useCreateKey = () =>
 
 export const useRevokeKey = () =>
   useRefetchingMutation(queryKeys.keys, async (id: number) =>
-    unwrap(await api.DELETE("/api/admin/keys/{id}", { params: { path: { id } } })),
+    unwrap(
+      await api.DELETE("/api/admin/keys/{id}", { params: { path: { id } } }),
+    ),
   );
 
 export function useUsers() {
@@ -367,7 +373,10 @@ export const useUpdateUser = () =>
     queryKeys.users,
     async ({ id, body }: { id: number; body: Schemas["UpdateUserRequest"] }) =>
       unwrap(
-        await api.PUT("/api/admin/users/{id}", { params: { path: { id } }, body }),
+        await api.PUT("/api/admin/users/{id}", {
+          params: { path: { id } },
+          body,
+        }),
       ),
   );
 
@@ -390,13 +399,18 @@ export const useUpdateRole = () =>
     queryKeys.roles,
     async ({ id, body }: { id: number; body: Schemas["RoleRequest"] }) =>
       unwrap(
-        await api.PUT("/api/admin/roles/{id}", { params: { path: { id } }, body }),
+        await api.PUT("/api/admin/roles/{id}", {
+          params: { path: { id } },
+          body,
+        }),
       ),
   );
 
 export const useDeleteRole = () =>
   useRefetchingMutation(queryKeys.roles, async (id: number) =>
-    unwrap(await api.DELETE("/api/admin/roles/{id}", { params: { path: { id } } })),
+    unwrap(
+      await api.DELETE("/api/admin/roles/{id}", { params: { path: { id } } }),
+    ),
   );
 
 /** The permission catalogue (`GET /api/admin/permissions`). */

@@ -259,7 +259,8 @@ describe("Proxy screen", () => {
       "GET /api/admin/status": () => json({}),
       "GET /api/admin/usage/summary": () =>
         json({ from_ms: 0, to_ms: 0, daily: [], models: [] }),
-      "GET /api/admin/requests/recent": () => json({ items: [], total_count: 0 }),
+      "GET /api/admin/requests/recent": () =>
+        json({ items: [], total_count: 0 }),
     });
     const port = await screen.findByLabelText("Port");
     await user.clear(port);

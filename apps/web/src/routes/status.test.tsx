@@ -87,7 +87,8 @@ const populatedRecent: RecentRequestsResponse = {
 function baseRoutes(overrides: Partial<Record<string, () => Response>> = {}) {
   return {
     "GET /api/admin/status": () => json<StatusResponse>(status),
-    "GET /api/admin/usage/summary": () => json<UsageSummaryResponse>(emptyUsage),
+    "GET /api/admin/usage/summary": () =>
+      json<UsageSummaryResponse>(emptyUsage),
     "GET /api/admin/requests/recent": () =>
       json<RecentRequestsResponse>(emptyRecent),
     ...overrides,
