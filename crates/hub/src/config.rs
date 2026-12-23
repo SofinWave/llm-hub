@@ -693,6 +693,21 @@ impl Config {
                 "request_timeout_secs must be 1..={MAX_REQUEST_TIMEOUT_SECS}"
             )));
         }
+        for (i, rule) in self.quota.iter().enumerate() {
+            for (field, limit) in [
+                ("max_requests", rule.max_requests),
+                ("max_input_tokens", rule.max_input_tokens),
+                ("max_output_tokens", rule.max_output_tokens),
+            ] {
+                // Stored as a signed 64-bit column.
+                if limit.is_some_and(|v| i64::try_from(v).is_err()) {
+                    return Err(ConfigError::Validation(format!(
+                        "quota rule {i}: {field} must be at most {}",
+                        i64::MAX
+                    )));
+                }
+            }
+        }
         Ok(())
     }
 }

@@ -259,6 +259,33 @@ async fn update_credential_with_keep_stored_auth_preserves_secret() {
     }
 }
 
+/// Postgres stores limits as signed 64-bit numbers; a larger one used to wrap
+/// to a negative number and come back as 0.
+#[tokio::test]
+async fn a_quota_limit_too_large_to_store_is_refused() {
+    let base = start().await;
+    let http = reqwest::Client::new();
+    let put = async |limit: u64, field: &str| {
+        let r = http
+            .put(format!("{base}/api/admin/quota"))
+            .json(&json!({"quota": [{"provider": "base", "window": "1h", field: limit}]}))
+            .send()
+            .await
+            .unwrap();
+        (r.status().as_u16(), r.text().await.unwrap())
+    };
+    for field in ["max_requests", "max_input_tokens", "max_output_tokens"] {
+        let (status, text) = put(9_223_372_036_854_775_808, field).await;
+        assert_eq!(status, 400, "{field}: {text}");
+        assert!(text.contains(field), "{text}");
+        assert_eq!(
+            put(9_223_372_036_854_775_807, field).await.0,
+            200,
+            "{field}"
+        );
+    }
+}
+
 /// Deleting a credential that a model target or a quota rule still names
 /// is refused with 409, and the message lists every offender.
 #[tokio::test]

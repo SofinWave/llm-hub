@@ -3,8 +3,9 @@
 
 use crate::app::{
     ALL_VIEWS, AppMode, AppState, AuthInputKind, ConfigSection, DeleteConfirmModal, FormField,
-    FormMode, FormState, Modal, PROVIDER_TOOLBAR, PROVIDER_TOOLBAR_GAP, ProviderFormModal,
-    ProviderModeInput, QuotaField, QuotaFormModal, TestProviderModal, TestState, View,
+    FormMode, FormState, Modal, PROVIDER_TOOLBAR, PROVIDER_TOOLBAR_GAP, ProviderAction,
+    ProviderFormModal, ProviderModeInput, QUOTA_TOOLBAR, QuotaField, QuotaFormModal,
+    TestProviderModal, TestState, View,
 };
 use chrono::{Local, TimeZone};
 use hub_api::{AuthPayload, QuotaMetricDto, QuotaMetricState, QuotaStatusListDto, StatusResponse};
@@ -287,25 +288,76 @@ pub fn config_content_area(area: Rect) -> Rect {
     Rect::new(inner.x, inner.y + 1, inner.width, height)
 }
 
-/// The Credentials toolbar inside `content`; no height when it is not drawn.
-pub fn credentials_toolbar_area(content: Rect) -> Rect {
-    let height = content.height.saturating_sub(1).min(1);
+/// Rows above a section's table: summary, toolbar if it has one, blank line.
+fn rows_above_table(section: ConfigSection) -> u16 {
+    if section == ConfigSection::Models {
+        2
+    } else {
+        3
+    }
+}
+
+/// A section's toolbar inside `content`; no height when it has or draws none.
+pub fn config_toolbar_area(section: ConfigSection, content: Rect) -> Rect {
+    let height = match section {
+        ConfigSection::Credentials | ConfigSection::Quotas => {
+            content.height.saturating_sub(1).min(1)
+        }
+        ConfigSection::Models | ConfigSection::Settings => 0,
+    };
     Rect::new(content.x, content.y + 1, content.width, height)
 }
 
-fn credentials_footer_height(content: Rect, rows: usize) -> u16 {
-    if content.height >= 6 && rows > 0 {
+fn config_footer_height(section: ConfigSection, content: Rect, rows: usize) -> u16 {
+    if content.height >= rows_above_table(section) + 3 && rows > 0 {
         1
     } else {
         0
     }
 }
 
-/// The Credentials table (header row first) inside `content`.
-pub fn credentials_table_area(content: Rect, rows: usize) -> Rect {
-    let used = 3 + credentials_footer_height(content, rows);
+/// A section's table (header row first) inside `content`.
+pub fn config_table_area(section: ConfigSection, content: Rect, rows: usize) -> Rect {
+    let above = rows_above_table(section);
+    let used = above + config_footer_height(section, content, rows);
     let height = content.height.saturating_sub(used);
-    Rect::new(content.x, content.y + 3, content.width, height)
+    Rect::new(content.x, content.y + above, content.width, height)
+}
+
+/// Index of the first row drawn in the open section's table: where it was last
+/// scrolled to, moved just enough to show the selection and a full page.
+pub fn config_first_row(state: &AppState, table: Rect) -> usize {
+    let (selected, rows) = state.config_rows();
+    let visible = table.height.saturating_sub(1).max(1) as usize; // minus header row
+    state
+        .config_scroll
+        .clamp((selected + 1).saturating_sub(visible), selected)
+        .min(rows.saturating_sub(visible))
+}
+
+const AFFINITY_LABEL: &str = "  Status:     ";
+const AFFINITY_GAP: &str = "    ";
+const AFFINITY_TOGGLE: &str = "[e] Toggle";
+/// Line of the Settings section holding the affinity status and its toggle.
+const AFFINITY_LINE: u16 = 4;
+
+fn affinity_status(cfg: &hub_api::ConfigPayload) -> &'static str {
+    if cfg.affinity.enabled {
+        "enabled"
+    } else {
+        "disabled"
+    }
+}
+
+/// The affinity toggle of the Settings section inside `content`; empty when it
+/// does not fit, because the line then wraps.
+pub fn settings_toggle_area(content: Rect, cfg: &hub_api::ConfigPayload) -> Rect {
+    let before = (AFFINITY_LABEL.len() + affinity_status(cfg).len() + AFFINITY_GAP.len()) as u16;
+    let width = AFFINITY_TOGGLE.len() as u16;
+    if content.width < before + width || content.height <= AFFINITY_LINE {
+        return Rect::default();
+    }
+    Rect::new(content.x + before, content.y + AFFINITY_LINE, width, 1)
 }
 
 fn draw_config(f: &mut Frame, area: Rect, state: &AppState) {
@@ -361,14 +413,14 @@ fn draw_config_section_tabs(f: &mut Frame, area: Rect, active: ConfigSection) {
     f.render_widget(tabs, area);
 }
 
-fn draw_config_toolbar(f: &mut Frame, area: Rect, actions: &[&str]) {
+fn draw_config_toolbar(f: &mut Frame, area: Rect, actions: &[ProviderAction]) {
     let mut spans: Vec<Span> = Vec::new();
-    for (i, label) in actions.iter().enumerate() {
+    for (i, action) in actions.iter().enumerate() {
         if i > 0 {
             spans.push(Span::raw(PROVIDER_TOOLBAR_GAP));
         }
         spans.push(Span::styled(
-            *label,
+            action.label(),
             Style::default()
                 .fg(Color::Black)
                 .bg(Color::Cyan)
@@ -544,13 +596,18 @@ fn draw_credentials_content(f: &mut Frame, area: Rect, state: &AppState) {
     if area.height < 2 {
         return;
     }
-    draw_credential_toolbar(f, credentials_toolbar_area(area));
+    draw_config_toolbar(
+        f,
+        config_toolbar_area(ConfigSection::Credentials, area),
+        PROVIDER_TOOLBAR,
+    );
 
     if area.height < 4 {
         return;
     }
-    let footer_height = credentials_footer_height(area, cfg.credentials.len());
-    let table_area = credentials_table_area(area, cfg.credentials.len());
+    let (section, count) = (ConfigSection::Credentials, cfg.credentials.len());
+    let footer_height = config_footer_height(section, area, count);
+    let table_area = config_table_area(section, area, count);
 
     if cfg.credentials.is_empty() {
         return draw_message(
@@ -573,6 +630,7 @@ fn draw_credentials_content(f: &mut Frame, area: Rect, state: &AppState) {
         .credentials
         .iter()
         .enumerate()
+        .skip(config_first_row(state, table_area))
         .map(|(i, p)| {
             let mode = ProviderModeInput::from_payload(p.mode.as_deref(), p.enabled);
             let style = if i == state.credentials_selected {
@@ -640,13 +698,9 @@ fn draw_models_content(f: &mut Frame, area: Rect, state: &AppState) {
     if area.height < 3 {
         return;
     }
-    let footer_height = if area.height >= 5 && !cfg.models.is_empty() {
-        1
-    } else {
-        0
-    };
-    let table_height = area.height.saturating_sub(2 + footer_height);
-    let table_area = Rect::new(area.x, area.y + 2, area.width, table_height);
+    let (section, count) = (ConfigSection::Models, cfg.models.len());
+    let footer_height = config_footer_height(section, area, count);
+    let table_area = config_table_area(section, area, count);
 
     if cfg.models.is_empty() {
         return draw_message(
@@ -668,6 +722,7 @@ fn draw_models_content(f: &mut Frame, area: Rect, state: &AppState) {
         .models
         .iter()
         .enumerate()
+        .skip(config_first_row(state, table_area))
         .map(|(i, m)| {
             let style = if i == state.models_selected {
                 Style::default().fg(Color::Black).bg(Color::Yellow)
@@ -721,19 +776,18 @@ fn draw_quotas_content(f: &mut Frame, area: Rect, state: &AppState) {
     if area.height < 2 {
         return;
     }
-    let toolbar_area = Rect::new(area.x, area.y + 1, area.width, 1);
-    draw_quotas_toolbar(f, toolbar_area);
+    draw_config_toolbar(
+        f,
+        config_toolbar_area(ConfigSection::Quotas, area),
+        QUOTA_TOOLBAR,
+    );
 
     if area.height < 4 {
         return;
     }
-    let footer_height = if area.height >= 6 && !cfg.quota.is_empty() {
-        1
-    } else {
-        0
-    };
-    let table_height = area.height.saturating_sub(3 + footer_height);
-    let table_area = Rect::new(area.x, area.y + 3, area.width, table_height);
+    let (section, count) = (ConfigSection::Quotas, cfg.quota.len());
+    let footer_height = config_footer_height(section, area, count);
+    let table_area = config_table_area(section, area, count);
 
     if cfg.quota.is_empty() {
         return draw_message(
@@ -758,6 +812,7 @@ fn draw_quotas_content(f: &mut Frame, area: Rect, state: &AppState) {
         .quota
         .iter()
         .enumerate()
+        .skip(config_first_row(state, table_area))
         .map(|(i, q)| {
             let style = if i == state.quota_selected {
                 Style::default().fg(Color::Black).bg(Color::Yellow)
@@ -797,10 +852,6 @@ fn draw_quotas_content(f: &mut Frame, area: Rect, state: &AppState) {
     }
 }
 
-fn draw_quotas_toolbar(f: &mut Frame, area: Rect) {
-    draw_config_toolbar(f, area, &["[a] Add", "[e/Enter] Edit", "[d] Delete"]);
-}
-
 // ---- Settings section ----
 
 fn draw_settings_content(f: &mut Frame, area: Rect, state: &AppState) {
@@ -810,11 +861,6 @@ fn draw_settings_content(f: &mut Frame, area: Rect, state: &AppState) {
         Some(Ok(c)) => c,
     };
 
-    let affinity_str = if cfg.affinity.enabled {
-        "enabled"
-    } else {
-        "disabled"
-    };
     let headers_str = if cfg.affinity.headers.is_empty() {
         "—".to_string()
     } else {
@@ -840,13 +886,13 @@ fn draw_settings_content(f: &mut Frame, area: Rect, state: &AppState) {
         )),
         Line::from(vec![
             Span::styled(
-                "  Status:     ",
+                AFFINITY_LABEL,
                 Style::default().add_modifier(Modifier::BOLD),
             ),
-            Span::raw(affinity_str),
-            Span::raw("    "),
+            Span::raw(affinity_status(cfg)),
+            Span::raw(AFFINITY_GAP),
             Span::styled(
-                "[e] Toggle",
+                AFFINITY_TOGGLE,
                 Style::default()
                     .fg(Color::Black)
                     .bg(Color::Cyan)
@@ -862,11 +908,6 @@ fn draw_settings_content(f: &mut Frame, area: Rect, state: &AppState) {
         ]),
     ];
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
-}
-
-fn draw_credential_toolbar(f: &mut Frame, area: Rect) {
-    let labels: Vec<&str> = PROVIDER_TOOLBAR.iter().map(|a| a.label()).collect();
-    draw_config_toolbar(f, area, &labels);
 }
 
 // ---- Requests view ----
@@ -1102,17 +1143,19 @@ fn draw_status_line(f: &mut Frame, area: Rect, state: &AppState) {
     // The message goes first: it is the news, and a long line is cut off.
     if let Some(msg) = &state.flash {
         spans.push(Span::raw("  "));
-        spans.push(Span::styled(
-            msg.clone(),
-            Style::default().fg(Color::LightGreen),
-        ));
+        let colour = if state.flash_failed {
+            Color::LightRed
+        } else {
+            Color::LightGreen
+        };
+        spans.push(Span::styled(msg.clone(), Style::default().fg(colour)));
     }
     match state.mode {
         AppMode::Connected | AppMode::Login => {}
         AppMode::ProxyRequired => {
             spans.push(Span::raw("  "));
             spans.push(Span::styled(
-                "⚠ Proxy required — config lives in SQLite DB",
+                "⚠ Proxy required — config lives in the hub",
                 Style::default()
                     .fg(Color::Yellow)
                     .add_modifier(Modifier::BOLD),
@@ -1544,8 +1587,7 @@ fn draw_help_modal(f: &mut Frame) {
 
     let lines = vec![
         Line::from(Span::styled("Global", bold)),
-        Line::from("  1 / 2 / 3 / 4         switch tab"),
-        Line::from("  5                     usage tab"),
+        Line::from("  1 / 2 / 3 / 4 / 5     switch tab"),
         Line::from("  Esc                   back to status (dashboard)"),
         Line::from("  r                     refresh current view"),
         Line::from("  L (Status tab)        sign out"),
@@ -1590,7 +1632,7 @@ fn draw_help_modal(f: &mut Frame) {
         Line::from(Span::styled("Mouse", bold)),
         Line::from("  click tab             switch view"),
         Line::from("  click section tab      switch config section"),
-        Line::from("  click row             select credential / request"),
+        Line::from("  click row             select the row"),
         Line::from("  click button          run action"),
         Line::from("  scroll wheel          scroll / move selection"),
         Line::from("  click OAuth modal     re-open authorization URL"),

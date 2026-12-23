@@ -311,6 +311,33 @@ describe("Keys screen", () => {
     expect(await screen.findByText(`${SECRET}-0`)).toBeInTheDocument();
   });
 
+  it.each([
+    ["the form was closed", false],
+    ["another form is open", true],
+  ])("reports a refusal that arrives after %s", async (_, reopen) => {
+    const user = userEvent.setup();
+    let refuse = () => {};
+    renderApp("/admin/keys", {
+      "GET /api/admin/keys": () => json<Key[]>([existing]),
+      "GET /api/admin/roles": () => json([]),
+      "POST /api/admin/keys": () =>
+        new Promise<Response>((resolve) => {
+          refuse = () =>
+            resolve(json({ error: "database is locked" }, { status: 500 }));
+        }),
+    });
+    const open = await screen.findByRole("button", { name: "Create key" });
+    await user.click(open);
+    await user.type(await screen.findByLabelText("Name"), "ci");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    await user.keyboard("{Escape}");
+    if (reopen) await user.click(open);
+    refuse();
+    expect(await screen.findByText("Key ci not created")).toBeInTheDocument();
+    expect(screen.getByText("database is locked")).toBeInTheDocument();
+    expect(screen.queryAllByRole("dialog")).toHaveLength(reopen ? 1 : 0);
+  });
+
   it("shows the secret after leaving the page", async () => {
     const { user, answers, submit } = setupSlow();
     await submit("ci");

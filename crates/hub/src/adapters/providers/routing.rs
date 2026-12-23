@@ -270,6 +270,8 @@ pub struct RoutingProvider {
     rr_counter: AtomicUsize,
     /// Name → provider map for namespace routing (e.g. "zai" → its `UpstreamProvider`).
     leaves: std::collections::HashMap<String, Arc<dyn Provider>>,
+    /// Name → semaphore, shared with the pool entries of the same provider.
+    semaphores: std::collections::HashMap<String, Arc<Semaphore>>,
     /// Settings a namespace request inherits, in model-list order.
     inherited: Vec<InheritedSettings>,
     /// Conversation-affinity config. Controls sticky rendezvous hashing.
@@ -461,8 +463,13 @@ impl RoutingProviderBuilder {
             .clone()
     }
 
-    pub fn build(self) -> RoutingProvider {
+    pub fn build(mut self) -> RoutingProvider {
+        let names: Vec<String> = self.leaves.keys().cloned().collect();
+        for name in names {
+            self.semaphore_for(&name);
+        }
         RoutingProvider {
+            semaphores: self.semaphores,
             wildcards: self.wildcards,
             exact: self.exact,
             rr_counter: AtomicUsize::new(0),
@@ -619,6 +626,10 @@ impl RoutingProvider {
             let rewritten = Bytes::from(
                 rewrite_model_in_body(&body, bare_model).map_err(ProxyError::BadRequest)?,
             );
+            let permit = self.semaphores[namespace]
+                .clone()
+                .try_acquire_owned()
+                .map_err(|_| concurrency_limited(namespace))?;
             let settings = self.inherited_settings(namespace, bare_model);
             let plan = Self::prepare(
                 provider.as_ref(),
@@ -641,7 +652,7 @@ impl RoutingProvider {
                 .send(namespace, provider.as_ref(), plan, headers, streaming)
                 .await?;
             let resp = Self::translate_upstream_response(raw, direction);
-            return Ok(annotate(resp, namespace, bare_model));
+            return Ok(hold_permit(annotate(resp, namespace, bare_model), permit));
         }
 
         let route = self.select(&model).ok_or_else(|| {
@@ -989,10 +1000,7 @@ impl RoutingProvider {
                         "concurrency limit reached; trying next fallback"
                     );
                     if i + 1 == total {
-                        return Err(ProxyError::UpstreamRateLimited {
-                            retry_after_secs: 5,
-                            message: format!("provider '{attempt_name}' concurrency limit reached"),
-                        });
+                        return Err(concurrency_limited(attempt_name));
                     }
                     continue;
                 }
@@ -1203,6 +1211,13 @@ impl RoutingProvider {
                 pool_size
             ),
         })
+    }
+}
+
+fn concurrency_limited(provider: &str) -> ProxyError {
+    ProxyError::UpstreamRateLimited {
+        retry_after_secs: 5,
+        message: format!("provider '{provider}' concurrency limit reached"),
     }
 }
 

@@ -19,6 +19,7 @@
   "Signed in as {username}": "Đăng nhập với tên {username}",
   "Sign out": "Đăng xuất",
   "Not signed out": "Chưa đăng xuất được",
+  "Key {name} not created": "Chưa tạo được key {name}",
   "Collapse sidebar": "Thu gọn thanh bên",
   "Expand sidebar": "Mở rộng thanh bên",
   "Toggle sidebar": "Bật/tắt thanh bên",
