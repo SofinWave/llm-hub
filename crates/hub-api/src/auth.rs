@@ -1,5 +1,5 @@
-//! Wire types for `/auth/*` and the access API (`/admin/keys`,
-//! `/admin/users`, `/admin/roles`, `/admin/permissions`).
+//! Wire types for `/auth/*` and the access API (`/api/admin/keys`,
+//! `/api/admin/users`, `/api/admin/roles`, `/api/admin/permissions`).
 
 use serde::{Deserialize, Serialize};
 
@@ -50,7 +50,7 @@ pub struct ApiKeyPayload {
     pub permissions: Vec<String>,
 }
 
-/// `POST /admin/keys`
+/// `POST /api/admin/keys`
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CreateApiKeyRequest {
     pub name: String,
@@ -63,7 +63,7 @@ pub struct CreateApiKeyRequest {
     pub permissions: Vec<String>,
 }
 
-/// `POST /admin/keys` response: `key` is shown only this once.
+/// `POST /api/admin/keys` response: `key` is shown only this once.
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CreateApiKeyResponse {
     pub key: String,
@@ -81,7 +81,7 @@ pub struct UserPayload {
     pub permissions: Vec<String>,
 }
 
-/// `POST /admin/users`
+/// `POST /api/admin/users`
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CreateUserRequest {
     pub username: String,
@@ -92,7 +92,7 @@ pub struct CreateUserRequest {
     pub permissions: Vec<String>,
 }
 
-/// `PUT /admin/users/{id}` — omitted fields stay unchanged.
+/// `PUT /api/admin/users/{id}` — omitted fields stay unchanged.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct UpdateUserRequest {
     #[serde(default)]
@@ -112,7 +112,7 @@ pub struct RolePayload {
     pub permissions: Vec<String>,
 }
 
-/// `POST /admin/roles` and `PUT /admin/roles/{id}` (the name is ignored on
+/// `POST /api/admin/roles` and `PUT /api/admin/roles/{id}` (the name is ignored on
 /// update).
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RoleRequest {
@@ -121,7 +121,7 @@ pub struct RoleRequest {
     pub permissions: Vec<String>,
 }
 
-/// `GET /admin/permissions`: the seeded catalogue. `llm.invoke:<glob>`
+/// `GET /api/admin/permissions`: the seeded catalogue. `llm.invoke:<glob>`
 /// names beyond `llm.invoke:*` are free-form.
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct PermissionCatalogue {

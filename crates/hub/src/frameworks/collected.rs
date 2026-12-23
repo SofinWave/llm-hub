@@ -1,5 +1,5 @@
 //! Collected usage routes: `POST /v1/usage/ingest` for collectors (virtual
-//! key with `usage.ingest`) and `GET /admin/collected-usage/summary` for the
+//! key with `usage.ingest`) and `GET /api/admin/collected-usage/summary` for the
 //! web view (session with `usage.read`; all users' rows need `usage.read_all`).
 
 use std::sync::Arc;
@@ -30,7 +30,7 @@ pub fn build_collected_router(
         require_api_key,
     ));
     let summary = with_permissions(
-        Router::new().route("/admin/collected-usage/summary", get(summary_handler)),
+        Router::new().route("/api/admin/collected-usage/summary", get(summary_handler)),
         &["usage.read"],
     )
     .route_layer(axum::middleware::from_fn_with_state(
@@ -68,7 +68,7 @@ pub struct SummaryQuery {
 
 #[utoipa::path(
     get,
-    path = "/admin/collected-usage/summary",
+    path = "/api/admin/collected-usage/summary",
     params(
         ("from_ms" = Option<i64>, Query, description = "Start (epoch ms); default 30 days before to_ms"),
         ("to_ms" = Option<i64>, Query, description = "End (epoch ms); default now"),

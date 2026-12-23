@@ -55,10 +55,10 @@ function setup(stored: Info = info()) {
   const user = userEvent.setup();
   let current = stored;
   const calls: string[] = [];
-  const view = renderApp("/ui/muse", {
-    "GET /admin/status": () => json({}),
-    "GET /admin/bridge/muse-web": () => json<Info>(current),
-    "POST /admin/bridge/muse-web/tokens/rotate": () => {
+  const view = renderApp("/admin/muse", {
+    "GET /api/admin/status": () => json({}),
+    "GET /api/admin/bridge/muse-web": () => json<Info>(current),
+    "POST /api/admin/bridge/muse-web/tokens/rotate": () => {
       calls.push("rotate");
       current = {
         ...current,
@@ -67,7 +67,7 @@ function setup(stored: Info = info()) {
       };
       return json<Info>(current);
     },
-    "PUT /admin/bridge/muse-web/settings": async (req) => {
+    "PUT /api/admin/bridge/muse-web/settings": async (req) => {
       const body = (await req.clone().json()) as { job_timeout_secs: number };
       calls.push(`timeout ${body.job_timeout_secs}`);
       current = { ...current, job_timeout_secs: body.job_timeout_secs };

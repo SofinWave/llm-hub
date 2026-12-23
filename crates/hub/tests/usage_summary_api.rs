@@ -1,4 +1,4 @@
-//! Integration test: GET /admin/usage/summary against an in-memory request
+//! Integration test: GET /api/admin/usage/summary against an in-memory request
 //! log seeded with a handful of completed requests.
 //!
 //! We mount only the new route directly on its own `Router` with
@@ -70,11 +70,11 @@ async fn usage_summary_endpoint_returns_aggregated_rows() {
     let usage_summary = Arc::new(GetUsageSummary::new(read));
 
     let app = Router::new()
-        .route("/admin/usage/summary", get(handler))
+        .route("/api/admin/usage/summary", get(handler))
         .with_state(usage_summary);
 
     let req = Request::builder()
-        .uri("/admin/usage/summary?from=0&to=9999999999999")
+        .uri("/api/admin/usage/summary?from=0&to=9999999999999")
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -97,11 +97,11 @@ async fn usage_summary_endpoint_rejects_inverted_range() {
     let usage_summary = Arc::new(GetUsageSummary::new(read));
 
     let app = Router::new()
-        .route("/admin/usage/summary", get(handler))
+        .route("/api/admin/usage/summary", get(handler))
         .with_state(usage_summary);
 
     let req = Request::builder()
-        .uri("/admin/usage/summary?from=200&to=100")
+        .uri("/api/admin/usage/summary?from=200&to=100")
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();

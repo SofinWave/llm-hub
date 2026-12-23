@@ -35,7 +35,7 @@ export const ACCOUNT_REFRESH_MS = 60_000;
 export function useStatus(live = true) {
   return useQuery({
     queryKey: queryKeys.status,
-    queryFn: async () => unwrap(await api.GET("/admin/status")),
+    queryFn: async () => unwrap(await api.GET("/api/admin/status")),
     refetchInterval: live ? STATUS_REFRESH_MS : false,
   });
 }
@@ -43,14 +43,14 @@ export function useStatus(live = true) {
 export function useConfig() {
   return useQuery({
     queryKey: queryKeys.config,
-    queryFn: async () => unwrap(await api.GET("/admin/config")),
+    queryFn: async () => unwrap(await api.GET("/api/admin/config")),
   });
 }
 
 export function useCredentialKinds() {
   return useQuery({
     queryKey: queryKeys.credentialKinds,
-    queryFn: async () => unwrap(await api.GET("/admin/credential-kinds")),
+    queryFn: async () => unwrap(await api.GET("/api/admin/credential-kinds")),
     staleTime: Number.POSITIVE_INFINITY,
   });
 }
@@ -58,7 +58,7 @@ export function useCredentialKinds() {
 /**
  * Base for every config-writing mutation hook: refetches `["config"]` after
  * a successful save. Screen hooks wrap it, e.g.
- * `useConfigMutation(async (body: X) => unwrap(await api.PUT("/admin/quota", { body })))`.
+ * `useConfigMutation(async (body: X) => unwrap(await api.PUT("/api/admin/quota", { body })))`.
  */
 export function useConfigMutation<TVariables, TData>(
   mutationFn: (variables: TVariables) => Promise<TData>,
@@ -90,7 +90,7 @@ function useConfigPayloadMutation<TVariables>(
 
 export const useCreateCredential = () =>
   useConfigPayloadMutation(async (body: Schemas["CredentialPayload"]) =>
-    unwrap(await api.POST("/admin/credentials", { body })),
+    unwrap(await api.POST("/api/admin/credentials", { body })),
   );
 
 export const useUpdateCredential = () =>
@@ -103,7 +103,7 @@ export const useUpdateCredential = () =>
       body: Schemas["CredentialUpdateRequest"];
     }) =>
       unwrap(
-        await api.PUT("/admin/credentials/{name}", {
+        await api.PUT("/api/admin/credentials/{name}", {
           params: { path: { name } },
           body,
         }),
@@ -113,7 +113,7 @@ export const useUpdateCredential = () =>
 export const useDeleteCredential = () =>
   useConfigPayloadMutation(async (name: string) =>
     unwrap(
-      await api.DELETE("/admin/credentials/{name}", {
+      await api.DELETE("/api/admin/credentials/{name}", {
         params: { path: { name } },
       }),
     ),
@@ -123,7 +123,7 @@ export function useTestCredential() {
   return useMutation({
     mutationFn: async ({ name, model }: { name: string; model: string }) =>
       unwrap(
-        await api.POST("/admin/credentials/{name}/test", {
+        await api.POST("/api/admin/credentials/{name}/test", {
           params: { path: { name } },
           body: { model },
         }),
@@ -131,18 +131,18 @@ export function useTestCredential() {
   });
 }
 
-/** Server login endpoints: `/admin/oauth/{flow}/{start,complete}`. */
+/** Server login endpoints: `/api/admin/oauth/{flow}/{start,complete}`. */
 export type LoginFlow = "anthropic" | "openai" | "muse";
 
 async function startLogin(flow: LoginFlow, credentialName: string) {
   const body = { credential_name: credentialName };
   switch (flow) {
     case "anthropic":
-      return unwrap(await api.POST("/admin/oauth/anthropic/start", { body }));
+      return unwrap(await api.POST("/api/admin/oauth/anthropic/start", { body }));
     case "openai":
-      return unwrap(await api.POST("/admin/oauth/openai/start", { body }));
+      return unwrap(await api.POST("/api/admin/oauth/openai/start", { body }));
     case "muse":
-      return unwrap(await api.POST("/admin/oauth/muse/start", { body }));
+      return unwrap(await api.POST("/api/admin/oauth/muse/start", { body }));
   }
 }
 
@@ -153,12 +153,12 @@ async function completeLogin(
   switch (flow) {
     case "anthropic":
       return unwrap(
-        await api.POST("/admin/oauth/anthropic/complete", { body }),
+        await api.POST("/api/admin/oauth/anthropic/complete", { body }),
       );
     case "openai":
-      return unwrap(await api.POST("/admin/oauth/openai/complete", { body }));
+      return unwrap(await api.POST("/api/admin/oauth/openai/complete", { body }));
     case "muse":
-      return unwrap(await api.POST("/admin/oauth/muse/complete", { body }));
+      return unwrap(await api.POST("/api/admin/oauth/muse/complete", { body }));
   }
 }
 
@@ -203,17 +203,17 @@ export function loginFailure(complete: {
 
 export const useUpdateModels = () =>
   useConfigPayloadMutation(async (body: Schemas["ModelsSectionPayload"]) =>
-    unwrap(await api.PUT("/admin/models", { body })),
+    unwrap(await api.PUT("/api/admin/models", { body })),
   );
 
 export const useUpdateQuota = () =>
   useConfigPayloadMutation(async (body: Schemas["QuotaSectionPayload"]) =>
-    unwrap(await api.PUT("/admin/quota", { body })),
+    unwrap(await api.PUT("/api/admin/quota", { body })),
   );
 
 export const useUpdateSettings = () =>
   useConfigPayloadMutation(async (body: Schemas["SettingsPayload"]) =>
-    unwrap(await api.PUT("/admin/settings", { body })),
+    unwrap(await api.PUT("/api/admin/settings", { body })),
   );
 
 export function useRecentRequests(
@@ -226,7 +226,7 @@ export function useRecentRequests(
     queryKey: queryKeys.requests(limit, offset, key),
     queryFn: async () =>
       unwrap(
-        await api.GET("/admin/requests/recent", {
+        await api.GET("/api/admin/requests/recent", {
           params: {
             query:
               key === undefined ? { limit, offset } : { limit, offset, key },
@@ -248,7 +248,7 @@ export function useUsageSummary(
     queryKey: queryKeys.usage(from, to),
     queryFn: async () =>
       unwrap(
-        await api.GET("/admin/usage/summary", {
+        await api.GET("/api/admin/usage/summary", {
           params: { query: { from, to } },
         }),
       ),
@@ -263,7 +263,7 @@ export function useCollectedUsageSummary(from: number, to: number) {
     queryKey: queryKeys.collectedUsage(from, to),
     queryFn: async () =>
       unwrap(
-        await api.GET("/admin/collected-usage/summary", {
+        await api.GET("/api/admin/collected-usage/summary", {
           params: { query: { from_ms: from, to_ms: to } },
         }),
       ),
@@ -274,7 +274,7 @@ export function useCollectedUsageSummary(from: number, to: number) {
 export function useAccountUsage() {
   return useQuery({
     queryKey: queryKeys.accountUsage,
-    queryFn: async () => unwrap(await api.GET("/admin/account/usage")),
+    queryFn: async () => unwrap(await api.GET("/api/admin/account/usage")),
     refetchInterval: ACCOUNT_REFRESH_MS,
   });
 }
@@ -282,7 +282,7 @@ export function useAccountUsage() {
 export function useQuotaStatus() {
   return useQuery({
     queryKey: queryKeys.quotaStatus,
-    queryFn: async () => unwrap(await api.GET("/admin/quota/status")),
+    queryFn: async () => unwrap(await api.GET("/api/admin/quota/status")),
     refetchInterval: ACCOUNT_REFRESH_MS,
   });
 }
@@ -290,7 +290,7 @@ export function useQuotaStatus() {
 export function useMuseBridge() {
   return useQuery({
     queryKey: queryKeys.museBridge,
-    queryFn: async () => unwrap(await api.GET("/admin/bridge/muse-web")),
+    queryFn: async () => unwrap(await api.GET("/api/admin/bridge/muse-web")),
     refetchInterval: STATUS_REFRESH_MS,
   });
 }
@@ -307,19 +307,19 @@ function useMuseBridgeMutation<TVariables>(
 
 export const useRotateMuseTokens = () =>
   useMuseBridgeMutation(async () =>
-    unwrap(await api.POST("/admin/bridge/muse-web/tokens/rotate")),
+    unwrap(await api.POST("/api/admin/bridge/muse-web/tokens/rotate")),
   );
 
 export const useUpdateMuseSettings = () =>
   useMuseBridgeMutation(async (body: Schemas["MuseBridgeSettingsRequest"]) =>
-    unwrap(await api.PUT("/admin/bridge/muse-web/settings", { body })),
+    unwrap(await api.PUT("/api/admin/bridge/muse-web/settings", { body })),
   );
 
 /** Virtual API keys (`keys.manage`). Pass `enabled: false` to skip the fetch. */
 export function useKeys(enabled = true) {
   return useQuery({
     queryKey: queryKeys.keys,
-    queryFn: async () => unwrap(await api.GET("/admin/keys")),
+    queryFn: async () => unwrap(await api.GET("/api/admin/keys")),
     enabled,
   });
 }
@@ -340,18 +340,18 @@ export const useCreateKey = () =>
   useRefetchingMutation(
     queryKeys.keys,
     async (body: Schemas["CreateApiKeyRequest"]) =>
-      unwrap(await api.POST("/admin/keys", { body })),
+      unwrap(await api.POST("/api/admin/keys", { body })),
   );
 
 export const useRevokeKey = () =>
   useRefetchingMutation(queryKeys.keys, async (id: number) =>
-    unwrap(await api.DELETE("/admin/keys/{id}", { params: { path: { id } } })),
+    unwrap(await api.DELETE("/api/admin/keys/{id}", { params: { path: { id } } })),
   );
 
 export function useUsers() {
   return useQuery({
     queryKey: queryKeys.users,
-    queryFn: async () => unwrap(await api.GET("/admin/users")),
+    queryFn: async () => unwrap(await api.GET("/api/admin/users")),
   });
 }
 
@@ -359,7 +359,7 @@ export const useCreateUser = () =>
   useRefetchingMutation(
     queryKeys.users,
     async (body: Schemas["CreateUserRequest"]) =>
-      unwrap(await api.POST("/admin/users", { body })),
+      unwrap(await api.POST("/api/admin/users", { body })),
   );
 
 export const useUpdateUser = () =>
@@ -367,7 +367,7 @@ export const useUpdateUser = () =>
     queryKeys.users,
     async ({ id, body }: { id: number; body: Schemas["UpdateUserRequest"] }) =>
       unwrap(
-        await api.PUT("/admin/users/{id}", { params: { path: { id } }, body }),
+        await api.PUT("/api/admin/users/{id}", { params: { path: { id } }, body }),
       ),
   );
 
@@ -375,14 +375,14 @@ export const useUpdateUser = () =>
 export function useRoles(enabled = true) {
   return useQuery({
     queryKey: queryKeys.roles,
-    queryFn: async () => unwrap(await api.GET("/admin/roles")),
+    queryFn: async () => unwrap(await api.GET("/api/admin/roles")),
     enabled,
   });
 }
 
 export const useCreateRole = () =>
   useRefetchingMutation(queryKeys.roles, async (body: Schemas["RoleRequest"]) =>
-    unwrap(await api.POST("/admin/roles", { body })),
+    unwrap(await api.POST("/api/admin/roles", { body })),
   );
 
 export const useUpdateRole = () =>
@@ -390,20 +390,20 @@ export const useUpdateRole = () =>
     queryKeys.roles,
     async ({ id, body }: { id: number; body: Schemas["RoleRequest"] }) =>
       unwrap(
-        await api.PUT("/admin/roles/{id}", { params: { path: { id } }, body }),
+        await api.PUT("/api/admin/roles/{id}", { params: { path: { id } }, body }),
       ),
   );
 
 export const useDeleteRole = () =>
   useRefetchingMutation(queryKeys.roles, async (id: number) =>
-    unwrap(await api.DELETE("/admin/roles/{id}", { params: { path: { id } } })),
+    unwrap(await api.DELETE("/api/admin/roles/{id}", { params: { path: { id } } })),
   );
 
-/** The permission catalogue (`GET /admin/permissions`). */
+/** The permission catalogue (`GET /api/admin/permissions`). */
 export function usePermissionCatalogue() {
   return useQuery({
     queryKey: queryKeys.permissions,
-    queryFn: async () => unwrap(await api.GET("/admin/permissions")).names,
+    queryFn: async () => unwrap(await api.GET("/api/admin/permissions")).names,
     staleTime: Number.POSITIVE_INFINITY,
   });
 }

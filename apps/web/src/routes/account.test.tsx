@@ -80,9 +80,9 @@ const quotas: Quotas = {
 };
 
 function setup(a: Account, q: Quotas) {
-  return renderApp("/ui/account", {
-    "GET /admin/account/usage": () => json<Account>(a),
-    "GET /admin/quota/status": () => json<Quotas>(q),
+  return renderApp("/admin/account", {
+    "GET /api/admin/account/usage": () => json<Account>(a),
+    "GET /api/admin/quota/status": () => json<Quotas>(q),
   });
 }
 

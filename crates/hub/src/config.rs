@@ -382,7 +382,7 @@ impl ProviderKind {
     }
 
     /// Interactive sign-in flow the admin API offers for this kind. Codex
-    /// shares `openai_oauth`: `/admin/oauth/openai/*` imports the ChatGPT
+    /// shares `openai_oauth`: `/api/admin/oauth/openai/*` imports the ChatGPT
     /// token cached by `codex login`, which is the token Codex itself uses.
     pub fn login_flow(self) -> Option<&'static str> {
         match self {

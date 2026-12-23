@@ -197,7 +197,7 @@ async fn admin_status_returns_zero_counts_on_fresh_db() {
     let upstream = MockServer::start().await;
     let (proxy_addr, _conn) = start_proxy(upstream.uri()).await;
     let resp = reqwest::Client::new()
-        .get(format!("http://{proxy_addr}/admin/status"))
+        .get(format!("http://{proxy_addr}/api/admin/status"))
         .send()
         .await
         .unwrap();
@@ -234,7 +234,7 @@ async fn admin_status_reflects_recorded_requests() {
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
 
     let body: serde_json::Value = reqwest::Client::new()
-        .get(format!("http://{proxy_addr}/admin/status"))
+        .get(format!("http://{proxy_addr}/api/admin/status"))
         .send()
         .await
         .unwrap()
@@ -271,7 +271,7 @@ async fn admin_recent_returns_request_rows() {
 
     let body: serde_json::Value = reqwest::Client::new()
         .get(format!(
-            "http://{proxy_addr}/admin/requests/recent?limit=10"
+            "http://{proxy_addr}/api/admin/requests/recent?limit=10"
         ))
         .send()
         .await
@@ -292,7 +292,7 @@ async fn admin_config_get_returns_empty_dummy_config() {
     let upstream = MockServer::start().await;
     let (proxy_addr, _conn) = start_proxy(upstream.uri()).await;
     let body: serde_json::Value = reqwest::Client::new()
-        .get(format!("http://{proxy_addr}/admin/config"))
+        .get(format!("http://{proxy_addr}/api/admin/config"))
         .send()
         .await
         .unwrap()
@@ -350,7 +350,7 @@ async fn admin_config_put_saves_to_db_and_replaces_in_memory() {
         }],
     });
     let resp = reqwest::Client::new()
-        .put(format!("http://{addr}/admin/config"))
+        .put(format!("http://{addr}/api/admin/config"))
         .header("content-type", "application/json")
         .body(payload.to_string())
         .send()
@@ -360,7 +360,7 @@ async fn admin_config_put_saves_to_db_and_replaces_in_memory() {
 
     // GET reflects the in-memory update.
     let body: serde_json::Value = reqwest::Client::new()
-        .get(format!("http://{addr}/admin/config"))
+        .get(format!("http://{addr}/api/admin/config"))
         .send()
         .await
         .unwrap()
@@ -378,7 +378,7 @@ async fn admin_test_credential_returns_failure_for_unknown_credential() {
     let (proxy_addr, _conn) = start_proxy(upstream.uri()).await;
     let resp = reqwest::Client::new()
         .post(format!(
-            "http://{proxy_addr}/admin/credentials/nonexistent/test"
+            "http://{proxy_addr}/api/admin/credentials/nonexistent/test"
         ))
         .header("content-type", "application/json")
         .body(r#"{"model":"claude-3-5-haiku-latest"}"#)
@@ -603,7 +603,7 @@ async fn admin_config_put_hot_reloads_routing_to_new_upstream() {
         }],
     });
     let resp = reqwest::Client::new()
-        .put(format!("http://{addr}/admin/config"))
+        .put(format!("http://{addr}/api/admin/config"))
         .header("content-type", "application/json")
         .body(new_payload.to_string())
         .send()

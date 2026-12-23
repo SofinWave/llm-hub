@@ -1,4 +1,4 @@
-//! Admin control-plane HTTP handlers under `/admin/*`. Wraps the admin use
+//! Admin control-plane HTTP handlers under `/api/admin/*`. Wraps the admin use
 //! cases with axum extractors and returns JSON shaped per `hub_api`.
 //!
 //! Every route needs a session holding the permission named in
@@ -69,67 +69,73 @@ pub fn build_admin_router(state: AdminState) -> Router {
     use crate::frameworks::auth::{require_session, with_permissions};
     let usage = with_permissions(
         Router::new()
-            .route("/admin/status", get(status_handler))
+            .route("/api/admin/status", get(status_handler))
             .route("/metrics", get(metrics_handler))
-            .route("/admin/requests/recent", get(recent_handler))
-            .route("/admin/usage/summary", get(usage_summary_handler)),
+            .route("/api/admin/requests/recent", get(recent_handler))
+            .route("/api/admin/usage/summary", get(usage_summary_handler)),
         &["usage.read"],
     );
     let usage_all = with_permissions(
         Router::new()
-            .route("/admin/account/usage", get(account_usage_handler))
-            .route("/admin/quota/status", get(quota_status_handler)),
+            .route("/api/admin/account/usage", get(account_usage_handler))
+            .route("/api/admin/quota/status", get(quota_status_handler)),
         &["usage.read_all"],
     );
     let credentials_read = with_permissions(
         Router::new()
-            .route("/admin/config", get(get_config_handler))
-            .route("/admin/credential-kinds", get(credential_kinds_handler)),
+            .route("/api/admin/config", get(get_config_handler))
+            .route("/api/admin/credential-kinds", get(credential_kinds_handler)),
         &["credentials.read"],
     );
     let credentials_write = with_permissions(
         Router::new()
-            .route("/admin/credentials", post(create_credential_handler))
+            .route("/api/admin/credentials", post(create_credential_handler))
             .route(
-                "/admin/credentials/:name",
+                "/api/admin/credentials/:name",
                 put(update_credential_handler).delete(delete_credential_handler),
             )
             .route(
-                "/admin/credentials/:name/test",
+                "/api/admin/credentials/:name/test",
                 post(test_credential_handler),
             )
-            .route("/admin/oauth/anthropic/start", post(oauth_start_handler))
             .route(
-                "/admin/oauth/anthropic/complete",
+                "/api/admin/oauth/anthropic/start",
+                post(oauth_start_handler),
+            )
+            .route(
+                "/api/admin/oauth/anthropic/complete",
                 post(oauth_complete_handler),
             )
             .route(
-                "/admin/oauth/openai/start",
+                "/api/admin/oauth/openai/start",
                 post(openai_oauth_start_handler),
             )
             .route(
-                "/admin/oauth/openai/complete",
+                "/api/admin/oauth/openai/complete",
                 post(openai_oauth_complete_handler),
             )
-            .route("/admin/oauth/muse/start", post(muse_login_start_handler))
             .route(
-                "/admin/oauth/muse/complete",
+                "/api/admin/oauth/muse/start",
+                post(muse_login_start_handler),
+            )
+            .route(
+                "/api/admin/oauth/muse/complete",
                 post(muse_login_complete_handler),
             ),
         &["credentials.write"],
     );
     let models_write = with_permissions(
-        Router::new().route("/admin/models", put(update_models_handler)),
+        Router::new().route("/api/admin/models", put(update_models_handler)),
         &["models.write"],
     );
     let settings_write = with_permissions(
         Router::new()
-            .route("/admin/settings", put(update_settings_handler))
-            .route("/admin/quota", put(update_quota_handler)),
+            .route("/api/admin/settings", put(update_settings_handler))
+            .route("/api/admin/quota", put(update_quota_handler)),
         &["settings.write"],
     );
     let whole_config = with_permissions(
-        Router::new().route("/admin/config", put(update_config_handler)),
+        Router::new().route("/api/admin/config", put(update_config_handler)),
         &["credentials.write", "models.write", "settings.write"],
     );
     let access = crate::frameworks::access::build_access_router(
@@ -154,7 +160,7 @@ pub fn build_admin_router(state: AdminState) -> Router {
 
 #[utoipa::path(
     get,
-    path = "/admin/status",
+    path = "/api/admin/status",
     responses(
         (status = 200, description = "Proxy uptime and request counts", body = StatusResponse),
         (status = 500, description = "Internal error"),
@@ -167,7 +173,7 @@ async fn status_handler(State(s): State<AdminState>) -> Result<Json<StatusRespon
 
 #[utoipa::path(
     get,
-    path = "/admin/credential-kinds",
+    path = "/api/admin/credential-kinds",
     responses(
         (status = 200, description = "Per-kind metadata for building credential forms", body = CredentialKindsResponse),
     ),
@@ -179,7 +185,7 @@ async fn credential_kinds_handler(State(s): State<AdminState>) -> Json<Credentia
 
 #[utoipa::path(
     get,
-    path = "/admin/config",
+    path = "/api/admin/config",
     responses(
         (status = 200, description = "Current proxy configuration", body = ConfigPayload),
         (status = 500, description = "Internal error"),
@@ -202,7 +208,7 @@ async fn get_config_handler(
 
 #[utoipa::path(
     put,
-    path = "/admin/config",
+    path = "/api/admin/config",
     request_body = ConfigPayload,
     responses(
         (status = 200, description = "Config updated, returns new config", body = ConfigPayload),
@@ -221,7 +227,7 @@ async fn update_config_handler(
 
 #[utoipa::path(
     post,
-    path = "/admin/credentials",
+    path = "/api/admin/credentials",
     request_body = CredentialPayload,
     responses(
         (status = 200, description = "Credential created, returns new config", body = ConfigPayload),
@@ -243,7 +249,7 @@ async fn create_credential_handler(
 
 #[utoipa::path(
     put,
-    path = "/admin/credentials/{name}",
+    path = "/api/admin/credentials/{name}",
     params(("name" = String, Path, description = "Credential name")),
     request_body = CredentialUpdateRequest,
     responses(
@@ -267,7 +273,7 @@ async fn update_credential_handler(
 
 #[utoipa::path(
     delete,
-    path = "/admin/credentials/{name}",
+    path = "/api/admin/credentials/{name}",
     params(("name" = String, Path, description = "Credential name")),
     responses(
         (status = 200, description = "Credential deleted, returns new config", body = ConfigPayload),
@@ -289,7 +295,7 @@ async fn delete_credential_handler(
 
 #[utoipa::path(
     put,
-    path = "/admin/quota",
+    path = "/api/admin/quota",
     request_body = QuotaSectionPayload,
     responses(
         (status = 200, description = "Quota updated, returns new config", body = ConfigPayload),
@@ -328,7 +334,7 @@ async fn metrics_handler(State(s): State<AdminState>) -> axum::response::Respons
 
 #[utoipa::path(
     put,
-    path = "/admin/models",
+    path = "/api/admin/models",
     request_body = ModelsSectionPayload,
     responses(
         (status = 200, description = "Model list replaced, returns new config", body = ConfigPayload),
@@ -347,7 +353,7 @@ async fn update_models_handler(
 
 #[utoipa::path(
     put,
-    path = "/admin/settings",
+    path = "/api/admin/settings",
     request_body = SettingsPayload,
     responses(
         (status = 200, description = "Settings updated, returns new config", body = ConfigPayload),
@@ -382,7 +388,7 @@ fn scope_for(caller: &crate::application::auth::Principal, key: Option<i64>) -> 
 
 #[utoipa::path(
     get,
-    path = "/admin/requests/recent",
+    path = "/api/admin/requests/recent",
     params(
         ("limit" = Option<u32>, Query, description = "Max rows to return"),
         ("offset" = Option<u32>, Query, description = "Row offset for pagination"),
@@ -416,7 +422,7 @@ pub struct UsageSummaryQuery {
 
 #[utoipa::path(
     get,
-    path = "/admin/usage/summary",
+    path = "/api/admin/usage/summary",
     params(
         ("from" = i64, Query, description = "Start timestamp (epoch ms)"),
         ("to" = i64, Query, description = "End timestamp (epoch ms)"),
@@ -439,7 +445,7 @@ async fn usage_summary_handler(
 
 #[utoipa::path(
     post,
-    path = "/admin/credentials/{name}/test",
+    path = "/api/admin/credentials/{name}/test",
     params(
         ("name" = String, Path, description = "Credential name"),
     ),
@@ -459,7 +465,7 @@ async fn test_credential_handler(
 
 #[utoipa::path(
     post,
-    path = "/admin/oauth/anthropic/start",
+    path = "/api/admin/oauth/anthropic/start",
     request_body = StartOAuthRequest,
     responses(
         (status = 200, description = "OAuth authorization URL", body = StartOAuthResponse),
@@ -475,7 +481,7 @@ async fn oauth_start_handler(
 
 #[utoipa::path(
     post,
-    path = "/admin/oauth/anthropic/complete",
+    path = "/api/admin/oauth/anthropic/complete",
     request_body = CompleteOAuthRequest,
     responses(
         (status = 200, description = "OAuth completion result", body = CompleteOAuthResponse),
@@ -491,7 +497,7 @@ async fn oauth_complete_handler(
 
 #[utoipa::path(
     post,
-    path = "/admin/oauth/openai/start",
+    path = "/api/admin/oauth/openai/start",
     request_body = StartOAuthRequest,
     responses(
         (status = 200, description = "OAuth authorization URL", body = StartOAuthResponse),
@@ -507,7 +513,7 @@ async fn openai_oauth_start_handler(
 
 #[utoipa::path(
     post,
-    path = "/admin/oauth/openai/complete",
+    path = "/api/admin/oauth/openai/complete",
     request_body = CompleteOAuthRequest,
     responses(
         (status = 200, description = "OAuth completion result", body = CompleteOAuthResponse),
@@ -523,7 +529,7 @@ async fn openai_oauth_complete_handler(
 
 #[utoipa::path(
     post,
-    path = "/admin/oauth/muse/start",
+    path = "/api/admin/oauth/muse/start",
     request_body = StartOAuthRequest,
     responses(
         (status = 200, description = "Device login started: open `authorization_url` and enter `user_code`", body = StartOAuthResponse),
@@ -549,7 +555,7 @@ async fn muse_login_start_handler(
 
 #[utoipa::path(
     post,
-    path = "/admin/oauth/muse/complete",
+    path = "/api/admin/oauth/muse/complete",
     request_body = CompleteOAuthRequest,
     responses(
         (status = 200, description = "Device login result; `pending` means not approved yet", body = CompleteOAuthResponse),
@@ -565,7 +571,7 @@ async fn muse_login_complete_handler(
 
 #[utoipa::path(
     get,
-    path = "/admin/quota/status",
+    path = "/api/admin/quota/status",
     responses(
         (status = 200, description = "Per-provider quota health", body = QuotaStatusListDto),
     ),
@@ -577,7 +583,7 @@ async fn quota_status_handler(State(s): State<AdminState>) -> Json<QuotaStatusLi
 
 #[utoipa::path(
     get,
-    path = "/admin/account/usage",
+    path = "/api/admin/account/usage",
     responses(
         (status = 200, description = "Provider account balances and quota", body = AccountUsageResponse),
     ),

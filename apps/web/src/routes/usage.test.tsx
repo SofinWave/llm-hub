@@ -56,8 +56,8 @@ const summary: Summary = {
 
 function setup(body: Summary) {
   const queries: URLSearchParams[] = [];
-  const view = renderApp("/ui/usage", {
-    "GET /admin/usage/summary": (req) => {
+  const view = renderApp("/admin/usage", {
+    "GET /api/admin/usage/summary": (req) => {
       queries.push(new URL(req.url).searchParams);
       return json<Summary>(body);
     },

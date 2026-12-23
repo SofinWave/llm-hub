@@ -28,7 +28,7 @@ import { KindPicker } from "./KindPicker";
 export type AccountFormResult = ReturnType<typeof toCredentialPayload>;
 
 type AccountFormProps = {
-  /** Non-empty list from `GET /admin/credential-kinds`. */
+  /** Non-empty list from `GET /api/admin/credential-kinds`. */
   kinds: CredentialKindInfo[];
   /** Names of every configured credential. */
   credentialNames: string[];

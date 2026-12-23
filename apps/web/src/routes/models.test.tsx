@@ -59,10 +59,10 @@ function setup(
 ) {
   const user = userEvent.setup();
   const bodies: Section[] = [];
-  const view = renderApp("/ui/models", {
-    "GET /admin/config": () => json<ConfigPayload>(current),
-    "GET /admin/credential-kinds": kindsResponse,
-    "PUT /admin/models": async (req) => {
+  const view = renderApp("/admin/models", {
+    "GET /api/admin/config": () => json<ConfigPayload>(current),
+    "GET /api/admin/credential-kinds": kindsResponse,
+    "PUT /api/admin/models": async (req) => {
       bodies.push((await req.clone().json()) as Section);
       return put(req);
     },
@@ -159,7 +159,7 @@ describe("Models screen", () => {
     ).toBeInTheDocument();
   });
 
-  it("adds a model with two targets and saves thinking and format to PUT /admin/models", async () => {
+  it("adds a model with two targets and saves thinking and format to PUT /api/admin/models", async () => {
     const { user, bodies } = setup({ ...withModel, models: [] });
     await screen.findByText(/No models yet/);
 

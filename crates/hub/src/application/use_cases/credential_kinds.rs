@@ -1,4 +1,4 @@
-//! `GET /admin/credential-kinds`: per-kind metadata built from the proxy's own
+//! `GET /api/admin/credential-kinds`: per-kind metadata built from the proxy's own
 //! tables, so admin clients don't keep a copy of the per-kind rules.
 
 use super::admin::{kind_to_str, wire_format_to_str};

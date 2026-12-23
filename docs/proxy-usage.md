@@ -12,7 +12,7 @@ LLM_HUB_ADMIN_USERNAME=admin LLM_HUB_ADMIN_PASSWORD='<at least 8 chars>' \
 cargo run -p hub
 ```
 
-Sign in to the web UI (`/ui`) as that admin, add a credential and a model, then
+Sign in to the web UI (`/admin`) as that admin, add a credential and a model, then
 create a virtual key on the **Keys** page. Clients send that key; the hub uses the
 credential's own secret upstream:
 
@@ -421,7 +421,7 @@ The daemon handles refresh automatically.
 ## Admin API
 
 The proxy serves admin endpoints on the same port (`127.0.0.1:8787`). Every
-`/admin/*` route needs a signed-in session: `POST /auth/login` with
+`/api/admin/*` route needs a signed-in session: `POST /auth/login` with
 `{"username","password"}` sets the `llm_hub_session` cookie and returns the same
 token for `Authorization: Bearer`. Each route also needs a permission
 (`usage.read`, `credentials.read`, `credentials.write`, `models.write`,
@@ -430,20 +430,20 @@ token for `Authorization: Bearer`. Each route also needs a permission
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/admin/status` | GET | Uptime, request counts by provider/status |
-| `/admin/config` | GET | Current config (secrets included; `credentials.read`) |
-| `/admin/config` | PUT | Update config + hot reload |
-| `/admin/requests/recent?limit=N&key=ID` | GET | Last N request rows (your own unless `usage.read_all`) |
-| `/admin/usage/summary` | GET | Aggregate usage (daily totals, per-model breakdowns) |
-| `/admin/account/usage` | GET | Provider account balances and quota status |
-| `/admin/quota/status` | GET | Per-provider quota health (remaining, reset time) |
-| `/admin/credentials` | POST | Add a credential |
-| `/admin/credentials/:name` | PUT / DELETE | Update (or rename) / delete a credential; 409 while a model target or quota rule names it |
-| `/admin/credentials/:name/test` | POST | Ping a credential with a minimal request |
-| `/admin/models` | PUT | Replace the model list |
-| `/admin/settings` | PUT | Port, affinity, retries/timeout |
-| `/admin/oauth/anthropic/start` | POST | Start OAuth PKCE flow |
-| `/admin/oauth/anthropic/complete` | POST | Complete OAuth with pasted code |
+| `/api/admin/status` | GET | Uptime, request counts by provider/status |
+| `/api/admin/config` | GET | Current config (secrets included; `credentials.read`) |
+| `/api/admin/config` | PUT | Update config + hot reload |
+| `/api/admin/requests/recent?limit=N&key=ID` | GET | Last N request rows (your own unless `usage.read_all`) |
+| `/api/admin/usage/summary` | GET | Aggregate usage (daily totals, per-model breakdowns) |
+| `/api/admin/account/usage` | GET | Provider account balances and quota status |
+| `/api/admin/quota/status` | GET | Per-provider quota health (remaining, reset time) |
+| `/api/admin/credentials` | POST | Add a credential |
+| `/api/admin/credentials/:name` | PUT / DELETE | Update (or rename) / delete a credential; 409 while a model target or quota rule names it |
+| `/api/admin/credentials/:name/test` | POST | Ping a credential with a minimal request |
+| `/api/admin/models` | PUT | Replace the model list |
+| `/api/admin/settings` | PUT | Port, affinity, retries/timeout |
+| `/api/admin/oauth/anthropic/start` | POST | Start OAuth PKCE flow |
+| `/api/admin/oauth/anthropic/complete` | POST | Complete OAuth with pasted code |
 
 ### Quick test:
 
@@ -453,10 +453,10 @@ curl -c /tmp/hub -H "content-type: application/json" \
   -d '{"username":"admin","password":"..."}' http://127.0.0.1:8787/auth/login
 
 # Status
-curl -b /tmp/hub http://127.0.0.1:8787/admin/status | jq
+curl -b /tmp/hub http://127.0.0.1:8787/api/admin/status | jq
 
 # Test a credential
-curl -b /tmp/hub -X POST http://127.0.0.1:8787/admin/credentials/anthropic/test \
+curl -b /tmp/hub -X POST http://127.0.0.1:8787/api/admin/credentials/anthropic/test \
   -H "content-type: application/json" \
   -d '{"model":"claude-sonnet-4-20250514"}'
 ```
@@ -576,7 +576,7 @@ The proxy binds to `127.0.0.1:8787` by default. Configure the port via the admin
 
 ```bash
 # Via admin API
-curl -X PUT http://127.0.0.1:8787/admin/settings \
+curl -X PUT http://127.0.0.1:8787/api/admin/settings \
   -H "content-type: application/json" \
   -d '{"port": 9000}'
 ```
@@ -600,7 +600,7 @@ curl -s http://127.0.0.1:8787/healthz
 
 ```bash
 # Sends a minimal request through to the upstream provider
-curl -s -b /tmp/hub -X POST http://127.0.0.1:8787/admin/credentials/zai/test \
+curl -s -b /tmp/hub -X POST http://127.0.0.1:8787/api/admin/credentials/zai/test \
   -H "content-type: application/json" \
   -d '{"model":"glm-5"}' | jq
 ```

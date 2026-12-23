@@ -9,7 +9,7 @@
     "version": "1.0.0"
   },
   "paths": {
-    "/admin/account/usage": {
+    "/api/admin/account/usage": {
       "get": {
         "tags": [
           "Usage"
@@ -29,7 +29,7 @@
         }
       }
     },
-    "/admin/bridge/muse-web": {
+    "/api/admin/bridge/muse-web": {
       "get": {
         "tags": [
           "Muse video"
@@ -49,7 +49,7 @@
         }
       }
     },
-    "/admin/bridge/muse-web/settings": {
+    "/api/admin/bridge/muse-web/settings": {
       "put": {
         "tags": [
           "Muse video"
@@ -89,7 +89,7 @@
         }
       }
     },
-    "/admin/bridge/muse-web/tokens/rotate": {
+    "/api/admin/bridge/muse-web/tokens/rotate": {
       "post": {
         "tags": [
           "Muse video"
@@ -109,7 +109,7 @@
         }
       }
     },
-    "/admin/collected-usage/summary": {
+    "/api/admin/collected-usage/summary": {
       "get": {
         "tags": [
           "Collected usage"
@@ -157,7 +157,7 @@
         }
       }
     },
-    "/admin/config": {
+    "/api/admin/config": {
       "get": {
         "tags": [
           "Admin"
@@ -214,7 +214,7 @@
         }
       }
     },
-    "/admin/credential-kinds": {
+    "/api/admin/credential-kinds": {
       "get": {
         "tags": [
           "Admin"
@@ -234,7 +234,7 @@
         }
       }
     },
-    "/admin/credentials": {
+    "/api/admin/credentials": {
       "post": {
         "tags": [
           "Credentials"
@@ -284,7 +284,7 @@
         }
       }
     },
-    "/admin/credentials/{name}": {
+    "/api/admin/credentials/{name}": {
       "put": {
         "tags": [
           "Credentials"
@@ -394,7 +394,7 @@
         }
       }
     },
-    "/admin/credentials/{name}/test": {
+    "/api/admin/credentials/{name}/test": {
       "post": {
         "tags": [
           "Credentials"
@@ -435,7 +435,7 @@
         }
       }
     },
-    "/admin/keys": {
+    "/api/admin/keys": {
       "get": {
         "tags": [
           "Access"
@@ -492,7 +492,7 @@
         }
       }
     },
-    "/admin/keys/{id}": {
+    "/api/admin/keys/{id}": {
       "delete": {
         "tags": [
           "Access"
@@ -520,7 +520,7 @@
         }
       }
     },
-    "/admin/models": {
+    "/api/admin/models": {
       "put": {
         "tags": [
           "Admin"
@@ -560,7 +560,7 @@
         }
       }
     },
-    "/admin/oauth/anthropic/complete": {
+    "/api/admin/oauth/anthropic/complete": {
       "post": {
         "tags": [
           "OAuth"
@@ -590,7 +590,7 @@
         }
       }
     },
-    "/admin/oauth/anthropic/start": {
+    "/api/admin/oauth/anthropic/start": {
       "post": {
         "tags": [
           "OAuth"
@@ -620,7 +620,7 @@
         }
       }
     },
-    "/admin/oauth/muse/complete": {
+    "/api/admin/oauth/muse/complete": {
       "post": {
         "tags": [
           "OAuth"
@@ -650,7 +650,7 @@
         }
       }
     },
-    "/admin/oauth/muse/start": {
+    "/api/admin/oauth/muse/start": {
       "post": {
         "tags": [
           "OAuth"
@@ -690,7 +690,7 @@
         }
       }
     },
-    "/admin/oauth/openai/complete": {
+    "/api/admin/oauth/openai/complete": {
       "post": {
         "tags": [
           "OAuth"
@@ -720,7 +720,7 @@
         }
       }
     },
-    "/admin/oauth/openai/start": {
+    "/api/admin/oauth/openai/start": {
       "post": {
         "tags": [
           "OAuth"
@@ -750,7 +750,7 @@
         }
       }
     },
-    "/admin/permissions": {
+    "/api/admin/permissions": {
       "get": {
         "tags": [
           "Access"
@@ -770,7 +770,7 @@
         }
       }
     },
-    "/admin/quota": {
+    "/api/admin/quota": {
       "put": {
         "tags": [
           "Admin"
@@ -810,7 +810,7 @@
         }
       }
     },
-    "/admin/quota/status": {
+    "/api/admin/quota/status": {
       "get": {
         "tags": [
           "Usage"
@@ -830,7 +830,7 @@
         }
       }
     },
-    "/admin/requests/recent": {
+    "/api/admin/requests/recent": {
       "get": {
         "tags": [
           "Admin"
@@ -887,7 +887,7 @@
         }
       }
     },
-    "/admin/roles": {
+    "/api/admin/roles": {
       "get": {
         "tags": [
           "Access"
@@ -941,7 +941,7 @@
         }
       }
     },
-    "/admin/roles/{id}": {
+    "/api/admin/roles/{id}": {
       "put": {
         "tags": [
           "Access"
@@ -1005,7 +1005,7 @@
         }
       }
     },
-    "/admin/settings": {
+    "/api/admin/settings": {
       "put": {
         "tags": [
           "Admin"
@@ -1045,7 +1045,7 @@
         }
       }
     },
-    "/admin/status": {
+    "/api/admin/status": {
       "get": {
         "tags": [
           "Admin"
@@ -1068,7 +1068,7 @@
         }
       }
     },
-    "/admin/usage/summary": {
+    "/api/admin/usage/summary": {
       "get": {
         "tags": [
           "Usage"
@@ -1123,7 +1123,7 @@
         }
       }
     },
-    "/admin/users": {
+    "/api/admin/users": {
       "get": {
         "tags": [
           "Access"
@@ -1177,7 +1177,7 @@
         }
       }
     },
-    "/admin/users/{id}": {
+    "/api/admin/users/{id}": {
       "put": {
         "tags": [
           "Access"
@@ -1555,7 +1555,7 @@
     "schemas": {
       "AccountUsageResponse": {
         "type": "object",
-        "description": "`GET /admin/account/usage`\n\nMerged account-level usage from all configured providers.",
+        "description": "`GET /api/admin/account/usage`\n\nMerged account-level usage from all configured providers.",
         "required": [
           "providers"
         ],
@@ -1585,7 +1585,7 @@
       },
       "AffinityStatus": {
         "type": "object",
-        "description": "Affinity (sticky-auth) status reported by `GET /admin/status`.",
+        "description": "Affinity (sticky-auth) status reported by `GET /api/admin/status`.",
         "required": [
           "enabled",
           "headers"
@@ -1927,7 +1927,7 @@
       },
       "CollectedUsageSummaryResponse": {
         "type": "object",
-        "description": "`GET /admin/collected-usage/summary?from_ms=<ms>&to_ms=<ms>` — collected\nusage grouped three ways. Cost is the server price, else the source's.",
+        "description": "`GET /api/admin/collected-usage/summary?from_ms=<ms>&to_ms=<ms>` — collected\nusage grouped three ways. Cost is the server price, else the source's.",
         "required": [
           "from_ms",
           "to_ms",
@@ -1969,7 +1969,7 @@
       },
       "CompleteOAuthRequest": {
         "type": "object",
-        "description": "`POST /admin/oauth/anthropic/complete` request body.",
+        "description": "`POST /api/admin/oauth/anthropic/complete` request body.",
         "required": [
           "state_id",
           "code",
@@ -1990,7 +1990,7 @@
       },
       "CompleteOAuthResponse": {
         "type": "object",
-        "description": "`POST /admin/oauth/anthropic/complete` response.",
+        "description": "`POST /api/admin/oauth/anthropic/complete` response.",
         "required": [
           "success"
         ],
@@ -2023,7 +2023,7 @@
       },
       "ConfigPayload": {
         "type": "object",
-        "description": "`GET /admin/config` and `PUT /admin/config` body.\n\nMirrors `hub::config::Config` but lives outside the hub crate so the\nTUI can deserialise it without depending on the daemon.\n\nAuth secrets are NOT redacted — the admin API is bound to `127.0.0.1` and\npresumed trusted. If you expose it beyond loopback, add a bearer token in\nfront (Phase 2 does not).",
+        "description": "`GET /api/admin/config` and `PUT /api/admin/config` body.\n\nMirrors `hub::config::Config` but lives outside the hub crate so the\nTUI can deserialise it without depending on the daemon.\n\nAuth secrets are NOT redacted — the admin API is bound to `127.0.0.1` and\npresumed trusted. If you expose it beyond loopback, add a bearer token in\nfront (Phase 2 does not).",
         "required": [
           "port"
         ],
@@ -2092,7 +2092,7 @@
       },
       "CreateApiKeyRequest": {
         "type": "object",
-        "description": "`POST /admin/keys`",
+        "description": "`POST /api/admin/keys`",
         "required": [
           "name"
         ],
@@ -2124,7 +2124,7 @@
       },
       "CreateApiKeyResponse": {
         "type": "object",
-        "description": "`POST /admin/keys` response: `key` is shown only this once.",
+        "description": "`POST /api/admin/keys` response: `key` is shown only this once.",
         "required": [
           "key",
           "record"
@@ -2140,7 +2140,7 @@
       },
       "CreateUserRequest": {
         "type": "object",
-        "description": "`POST /admin/users`",
+        "description": "`POST /api/admin/users`",
         "required": [
           "username",
           "password"
@@ -2211,7 +2211,7 @@
               "string",
               "null"
             ],
-            "description": "Interactive sign-in flow the admin API offers for this kind:\n`anthropic_oauth` (`/admin/oauth/anthropic/*`), `openai_oauth`\n(`/admin/oauth/openai/*`) or `muse_device` (`/admin/oauth/muse/*`)."
+            "description": "Interactive sign-in flow the admin API offers for this kind:\n`anthropic_oauth` (`/api/admin/oauth/anthropic/*`), `openai_oauth`\n(`/api/admin/oauth/openai/*`) or `muse_device` (`/api/admin/oauth/muse/*`)."
           },
           "suggested_models": {
             "type": "array",
@@ -2247,7 +2247,7 @@
       },
       "CredentialKindsResponse": {
         "type": "object",
-        "description": "`GET /admin/credential-kinds` — one entry per credential kind, in the\nproxy's declaration order. Clients render the credential form from this\ninstead of keeping their own per-kind rules.",
+        "description": "`GET /api/admin/credential-kinds` — one entry per credential kind, in the\nproxy's declaration order. Clients render the credential form from this\ninstead of keeping their own per-kind rules.",
         "required": [
           "kinds"
         ],
@@ -2768,7 +2768,7 @@
       },
       "ModelsSectionPayload": {
         "type": "object",
-        "description": "The model list (`PUT /admin/models` replaces it whole).",
+        "description": "The model list (`PUT /api/admin/models` replaces it whole).",
         "required": [
           "models"
         ],
@@ -2783,7 +2783,7 @@
       },
       "MuseBridgeInfo": {
         "type": "object",
-        "description": "`GET /admin/bridge/muse-web`",
+        "description": "`GET /api/admin/bridge/muse-web`",
         "required": [
           "status",
           "bridge_token",
@@ -2826,7 +2826,7 @@
       },
       "MuseBridgeSettingsRequest": {
         "type": "object",
-        "description": "`PUT /admin/bridge/muse-web/settings`",
+        "description": "`PUT /api/admin/bridge/muse-web/settings`",
         "required": [
           "job_timeout_secs"
         ],
@@ -3017,7 +3017,7 @@
       },
       "PermissionCatalogue": {
         "type": "object",
-        "description": "`GET /admin/permissions`: the seeded catalogue. `llm.invoke:<glob>`\nnames beyond `llm.invoke:*` are free-form.",
+        "description": "`GET /api/admin/permissions`: the seeded catalogue. `llm.invoke:<glob>`\nnames beyond `llm.invoke:*` are free-form.",
         "required": [
           "names"
         ],
@@ -3224,7 +3224,7 @@
       },
       "QuotaStatusListDto": {
         "type": "object",
-        "description": "`GET /admin/quota/status`",
+        "description": "`GET /api/admin/quota/status`",
         "required": [
           "quotas"
         ],
@@ -3337,7 +3337,7 @@
       },
       "RecentRequestsResponse": {
         "type": "object",
-        "description": "`GET /admin/requests/recent?limit=N&offset=M`",
+        "description": "`GET /api/admin/requests/recent?limit=N&offset=M`",
         "required": [
           "items",
           "total_count"
@@ -3429,7 +3429,7 @@
       },
       "RoleRequest": {
         "type": "object",
-        "description": "`POST /admin/roles` and `PUT /admin/roles/{id}` (the name is ignored on\nupdate).",
+        "description": "`POST /api/admin/roles` and `PUT /api/admin/roles/{id}` (the name is ignored on\nupdate).",
         "required": [
           "name"
         ],
@@ -3475,7 +3475,7 @@
       },
       "SettingsPayload": {
         "type": "object",
-        "description": "Daemon-level settings (`PUT /admin/settings`). A `None` affinity or router\nkeeps the current value.",
+        "description": "Daemon-level settings (`PUT /api/admin/settings`). A `None` affinity or router\nkeeps the current value.",
         "required": [
           "port"
         ],
@@ -3509,7 +3509,7 @@
       },
       "StartOAuthRequest": {
         "type": "object",
-        "description": "`POST /admin/oauth/anthropic/start` request body — names the credential\nwhose auth will be replaced once the flow completes.",
+        "description": "`POST /api/admin/oauth/anthropic/start` request body — names the credential\nwhose auth will be replaced once the flow completes.",
         "required": [
           "credential_name"
         ],
@@ -3521,7 +3521,7 @@
       },
       "StartOAuthResponse": {
         "type": "object",
-        "description": "`POST /admin/oauth/anthropic/start` response.",
+        "description": "`POST /api/admin/oauth/anthropic/start` response.",
         "required": [
           "authorization_url",
           "state_id"
@@ -3546,7 +3546,7 @@
       },
       "StatusResponse": {
         "type": "object",
-        "description": "`GET /admin/status`",
+        "description": "`GET /api/admin/status`",
         "required": [
           "started_at_ms",
           "uptime_seconds",
@@ -3653,7 +3653,7 @@
       },
       "TestProviderRequest": {
         "type": "object",
-        "description": "`POST /admin/credentials/:name/test` request body.",
+        "description": "`POST /api/admin/credentials/:name/test` request body.",
         "required": [
           "model"
         ],
@@ -3666,7 +3666,7 @@
       },
       "TestProviderResponse": {
         "type": "object",
-        "description": "`POST /admin/credentials/:name/test`",
+        "description": "`POST /api/admin/credentials/:name/test`",
         "required": [
           "success",
           "latency_ms"
@@ -3698,7 +3698,7 @@
       },
       "UpdateUserRequest": {
         "type": "object",
-        "description": "`PUT /admin/users/{id}` — omitted fields stay unchanged.",
+        "description": "`PUT /api/admin/users/{id}` — omitted fields stay unchanged.",
         "properties": {
           "is_active": {
             "type": [
@@ -3751,7 +3751,7 @@
       },
       "UsageSummaryResponse": {
         "type": "object",
-        "description": "`GET /admin/usage/summary?from=<ms>&to=<ms>`\n\nServer-side aggregated view of the proxy's request log. `from`/`to` are\ninclusive epoch milliseconds. Both arrays are empty when no rows match.",
+        "description": "`GET /api/admin/usage/summary?from=<ms>&to=<ms>`\n\nServer-side aggregated view of the proxy's request log. `from`/`to` are\ninclusive epoch milliseconds. Both arrays are empty when no rows match.",
         "required": [
           "from_ms",
           "to_ms",

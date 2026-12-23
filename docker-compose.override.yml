@@ -64,6 +64,8 @@ services:
   caddy:
     environment:
       UI_MODE: vite
+    volumes:
+      - ./apps/site:/srv/site:ro
     depends_on:
       web:
         condition: service_started

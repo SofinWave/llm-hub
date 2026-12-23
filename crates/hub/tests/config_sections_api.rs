@@ -1,5 +1,5 @@
 //! Integration tests for the section-scoped admin write endpoints:
-//! `/admin/credentials*`, `/admin/models`, `/admin/settings`.
+//! `/api/admin/credentials*`, `/api/admin/models`, `/api/admin/settings`.
 
 use std::sync::{Arc, RwLock};
 
@@ -119,7 +119,7 @@ async fn start() -> String {
     seed.credentials.push(credential("base", "sk-base"));
     seed.models = vec![model("*", "base")];
     let r = reqwest::Client::new()
-        .put(format!("{base}/admin/config"))
+        .put(format!("{base}/api/admin/config"))
         .json(&seed)
         .send()
         .await
@@ -148,7 +148,7 @@ fn model(name: &str, credential: &str) -> hub_api::ModelEntryPayload {
 }
 
 async fn get_config(base: &str) -> ConfigPayload {
-    reqwest::get(format!("{base}/admin/config"))
+    reqwest::get(format!("{base}/api/admin/config"))
         .await
         .unwrap()
         .json()
@@ -162,7 +162,7 @@ async fn create_then_update_then_delete_credential() {
     let c = reqwest::Client::new();
 
     let r = c
-        .post(format!("{base}/admin/credentials"))
+        .post(format!("{base}/api/admin/credentials"))
         .json(&credential("p1", "sk-1"))
         .send()
         .await
@@ -177,7 +177,7 @@ async fn create_then_update_then_delete_credential() {
     let mut updated = credential("p1", "sk-2");
     updated.anthropic_base_url = Some("https://example.test".into());
     let r = c
-        .put(format!("{base}/admin/credentials/p1"))
+        .put(format!("{base}/api/admin/credentials/p1"))
         .json(&CredentialUpdateRequest {
             credential: updated,
             keep_stored_auth: false,
@@ -194,7 +194,7 @@ async fn create_then_update_then_delete_credential() {
     );
 
     let r = c
-        .delete(format!("{base}/admin/credentials/p1"))
+        .delete(format!("{base}/api/admin/credentials/p1"))
         .send()
         .await
         .unwrap();
@@ -208,7 +208,7 @@ async fn create_then_update_then_delete_credential() {
 async fn creating_a_duplicate_credential_returns_409() {
     let base = start().await;
     let r = reqwest::Client::new()
-        .post(format!("{base}/admin/credentials"))
+        .post(format!("{base}/api/admin/credentials"))
         .json(&credential("base", "sk-dup"))
         .send()
         .await
@@ -229,14 +229,14 @@ async fn creating_a_duplicate_credential_returns_409() {
 async fn update_credential_with_keep_stored_auth_preserves_secret() {
     let base = start().await;
     let c = reqwest::Client::new();
-    c.post(format!("{base}/admin/credentials"))
+    c.post(format!("{base}/api/admin/credentials"))
         .json(&credential("p1", "sk-1"))
         .send()
         .await
         .unwrap();
 
     let r = c
-        .put(format!("{base}/admin/credentials/p1"))
+        .put(format!("{base}/api/admin/credentials/p1"))
         .json(&CredentialUpdateRequest {
             credential: credential("p1", ""),
             keep_stored_auth: true,
@@ -267,7 +267,7 @@ async fn deleting_a_credential_in_use_returns_409_listing_the_offenders() {
     let c = reqwest::Client::new();
     let body = json!({"quota": [{"provider": "base", "window": "1h", "max_requests": 5}]});
     let r = c
-        .put(format!("{base}/admin/quota"))
+        .put(format!("{base}/api/admin/quota"))
         .json(&body)
         .send()
         .await
@@ -275,7 +275,7 @@ async fn deleting_a_credential_in_use_returns_409_listing_the_offenders() {
     assert_eq!(r.status(), 200, "{}", r.text().await.unwrap());
 
     let r = c
-        .delete(format!("{base}/admin/credentials/base"))
+        .delete(format!("{base}/api/admin/credentials/base"))
         .send()
         .await
         .unwrap();
@@ -294,7 +294,7 @@ async fn deleting_a_credential_in_use_returns_409_listing_the_offenders() {
 async fn renaming_a_credential_in_use_returns_409() {
     let base = start().await;
     let r = reqwest::Client::new()
-        .put(format!("{base}/admin/credentials/base"))
+        .put(format!("{base}/api/admin/credentials/base"))
         .json(&CredentialUpdateRequest {
             credential: credential("renamed", "sk-base"),
             keep_stored_auth: false,
@@ -312,13 +312,13 @@ async fn renaming_a_credential_in_use_returns_409() {
 async fn renaming_an_unused_credential_succeeds() {
     let base = start().await;
     let c = reqwest::Client::new();
-    c.post(format!("{base}/admin/credentials"))
+    c.post(format!("{base}/api/admin/credentials"))
         .json(&credential("p1", "sk-1"))
         .send()
         .await
         .unwrap();
     let r = c
-        .put(format!("{base}/admin/credentials/p1"))
+        .put(format!("{base}/api/admin/credentials/p1"))
         .json(&CredentialUpdateRequest {
             credential: credential("p2", "sk-1"),
             keep_stored_auth: false,
@@ -340,13 +340,13 @@ async fn renaming_an_unused_credential_succeeds() {
 async fn renaming_a_credential_onto_an_existing_name_returns_409() {
     let base = start().await;
     let c = reqwest::Client::new();
-    c.post(format!("{base}/admin/credentials"))
+    c.post(format!("{base}/api/admin/credentials"))
         .json(&credential("p1", "sk-1"))
         .send()
         .await
         .unwrap();
     let r = c
-        .put(format!("{base}/admin/credentials/p1"))
+        .put(format!("{base}/api/admin/credentials/p1"))
         .json(&CredentialUpdateRequest {
             credential: credential("base", "sk-1"),
             keep_stored_auth: false,
@@ -376,7 +376,7 @@ async fn put_models_replaces_the_model_list() {
         "targets": [{"credential": "base", "model": "claude-sonnet-4", "format": "anthropic"}]
     }]});
     let r = c
-        .put(format!("{base}/admin/models"))
+        .put(format!("{base}/api/admin/models"))
         .json(&body)
         .send()
         .await
@@ -396,7 +396,7 @@ async fn put_models_replaces_the_model_list() {
     let bad =
         json!({"models": [{"name": "x", "targets": [{"credential": "ghost", "model": "m"}]}]});
     let r = c
-        .put(format!("{base}/admin/models"))
+        .put(format!("{base}/api/admin/models"))
         .json(&bad)
         .send()
         .await
@@ -419,7 +419,7 @@ async fn invalid_model_glob_returns_400_and_keeps_the_config() {
     let body =
         json!({"models": [{"name": "[", "targets": [{"credential": "base", "model": "*"}]}]});
     let r = c
-        .put(format!("{base}/admin/models"))
+        .put(format!("{base}/api/admin/models"))
         .json(&body)
         .send()
         .await
@@ -439,7 +439,7 @@ async fn invalid_model_glob_returns_400_and_keeps_the_config() {
 async fn put_settings_updates_router_and_affinity() {
     let base = start().await;
     let r = reqwest::Client::new()
-        .put(format!("{base}/admin/settings"))
+        .put(format!("{base}/api/admin/settings"))
         .json(&json!({
             "port": 0,
             "router": {"num_retries": 2, "request_timeout_secs": 30},
@@ -461,25 +461,25 @@ async fn removed_routes_are_gone() {
     let base = start().await;
     let c = reqwest::Client::new();
     let r = c
-        .put(format!("{base}/admin/routing"))
+        .put(format!("{base}/api/admin/routing"))
         .json(&json!({}))
         .send()
         .await
         .unwrap();
     assert!(
         r.status() == 404 || r.status() == 405,
-        "/admin/routing: {}",
+        "/api/admin/routing: {}",
         r.status()
     );
     let r = c
-        .post(format!("{base}/admin/providers"))
+        .post(format!("{base}/api/admin/providers"))
         .json(&credential("p1", "sk-1"))
         .send()
         .await
         .unwrap();
     assert!(
         r.status() == 404 || r.status() == 405,
-        "/admin/providers: {}",
+        "/api/admin/providers: {}",
         r.status()
     );
 }
@@ -490,7 +490,7 @@ async fn put_admin_config_still_works() {
     let mut cfg = get_config(&base).await;
     cfg.credentials.push(credential("p9", "sk-9"));
     let r = reqwest::Client::new()
-        .put(format!("{base}/admin/config"))
+        .put(format!("{base}/api/admin/config"))
         .json(&cfg)
         .send()
         .await
@@ -503,7 +503,7 @@ async fn put_admin_config_still_works() {
 async fn error_envelope_matches_proxy_error_wire_body() {
     let base = start().await;
     let r = reqwest::Client::new()
-        .delete(format!("{base}/admin/credentials/missing"))
+        .delete(format!("{base}/api/admin/credentials/missing"))
         .send()
         .await
         .unwrap();
@@ -516,7 +516,7 @@ async fn error_envelope_matches_proxy_error_wire_body() {
 #[tokio::test]
 async fn credential_kinds_lists_every_kind_with_suggested_models() {
     let base = start().await;
-    let r = reqwest::get(format!("{base}/admin/credential-kinds"))
+    let r = reqwest::get(format!("{base}/api/admin/credential-kinds"))
         .await
         .unwrap();
     assert_eq!(r.status(), 200);
@@ -550,7 +550,7 @@ async fn catalog_credentials_can_be_added_and_need_a_url() {
     let base = start().await;
     let post = async |body: serde_json::Value| {
         reqwest::Client::new()
-            .post(format!("{base}/admin/credentials"))
+            .post(format!("{base}/api/admin/credentials"))
             .json(&body)
             .send()
             .await

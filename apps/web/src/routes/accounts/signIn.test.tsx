@@ -76,12 +76,12 @@ function renderSignIn(extra: FakeRoutes, opts: { fakeTimers?: boolean } = {}) {
     opts.fakeTimers ? { advanceTimers: vi.advanceTimersByTime } : {},
   );
   let configFetches = 0;
-  const view = renderApp("/ui/credentials", {
-    "GET /admin/config": () => {
+  const view = renderApp("/admin/credentials", {
+    "GET /api/admin/config": () => {
       configFetches += 1;
       return json<ConfigPayload>(signInConfig);
     },
-    "GET /admin/credential-kinds": () =>
+    "GET /api/admin/credential-kinds": () =>
       json<Schemas["CredentialKindsResponse"]>({
         kinds: [...kinds.kinds, museKind],
       }),
@@ -127,7 +127,7 @@ describe("Sign in replacing other credentials", () => {
       vi.fn(() => null),
     );
     const { user } = renderSignIn({
-      "POST /admin/oauth/anthropic/start": () =>
+      "POST /api/admin/oauth/anthropic/start": () =>
         json<StartResponse>({ authorization_url: "https://x", state_id: "s" }),
     });
     const dialog = await clickSignIn(user, "main-anthropic");
@@ -140,7 +140,7 @@ describe("Sign in replacing other credentials", () => {
 
   it("does not warn when the flow stores the current auth type", async () => {
     const { user } = renderSignIn({
-      "POST /admin/oauth/openai/start": () =>
+      "POST /api/admin/oauth/openai/start": () =>
         json<StartResponse>({ authorization_url: "run it", state_id: "" }),
     });
     const dialog = await clickSignIn(user, "codex-main");
@@ -150,7 +150,7 @@ describe("Sign in replacing other credentials", () => {
 
   it("does not warn when the credential holds no stored auth", async () => {
     const { user } = renderSignIn({
-      "POST /admin/oauth/muse/start": () =>
+      "POST /api/admin/oauth/muse/start": () =>
         json<StartResponse>({
           authorization_url: "https://auth.meta.com/device",
           state_id: "m",
@@ -179,8 +179,8 @@ describe("Anthropic sign in", () => {
       json<CompleteResponse>(success),
     );
     const { user, configFetches } = renderSignIn({
-      "POST /admin/oauth/anthropic/start": startRoute.handler,
-      "POST /admin/oauth/anthropic/complete": complete.handler,
+      "POST /api/admin/oauth/anthropic/start": startRoute.handler,
+      "POST /api/admin/oauth/anthropic/complete": complete.handler,
     });
 
     const dialog = await clickSignIn(user, "main-anthropic");
@@ -225,8 +225,8 @@ describe("Anthropic sign in", () => {
       json<CompleteResponse>(success),
     );
     const { user } = renderSignIn({
-      "POST /admin/oauth/anthropic/start": start().handler,
-      "POST /admin/oauth/anthropic/complete": complete.handler,
+      "POST /api/admin/oauth/anthropic/start": start().handler,
+      "POST /api/admin/oauth/anthropic/complete": complete.handler,
     });
 
     const dialog = await clickSignIn(user, "main-anthropic");
@@ -255,8 +255,8 @@ describe("Anthropic sign in", () => {
       }),
     );
     const { user } = renderSignIn({
-      "POST /admin/oauth/anthropic/start": startRoute.handler,
-      "POST /admin/oauth/anthropic/complete": complete.handler,
+      "POST /api/admin/oauth/anthropic/start": startRoute.handler,
+      "POST /api/admin/oauth/anthropic/complete": complete.handler,
     });
 
     const dialog = await clickSignIn(user, "main-anthropic");
@@ -292,8 +292,8 @@ describe("OpenAI (Codex) sign in", () => {
       json<CompleteResponse>(success),
     );
     const { user, configFetches } = renderSignIn({
-      "POST /admin/oauth/openai/start": startRoute.handler,
-      "POST /admin/oauth/openai/complete": complete.handler,
+      "POST /api/admin/oauth/openai/start": startRoute.handler,
+      "POST /api/admin/oauth/openai/complete": complete.handler,
     });
 
     const dialog = await clickSignIn(user, "codex-main");
@@ -324,9 +324,9 @@ describe("OpenAI (Codex) sign in", () => {
       vi.fn(() => null),
     );
     const { user } = renderSignIn({
-      "POST /admin/oauth/openai/start": () =>
+      "POST /api/admin/oauth/openai/start": () =>
         json<StartResponse>({ authorization_url: instruction, state_id: "" }),
-      "POST /admin/oauth/openai/complete": () =>
+      "POST /api/admin/oauth/openai/complete": () =>
         json<CompleteResponse>({
           success: false,
           error: "failed to read ~/.codex/auth.json",
@@ -352,9 +352,9 @@ describe("OpenAI (Codex) sign in", () => {
 describe("Sign-in failure text", () => {
   it("falls back to Sign-in failed when the server error is empty", async () => {
     const { user } = renderSignIn({
-      "POST /admin/oauth/openai/start": () =>
+      "POST /api/admin/oauth/openai/start": () =>
         json<StartResponse>({ authorization_url: "run it", state_id: "" }),
-      "POST /admin/oauth/openai/complete": () =>
+      "POST /api/admin/oauth/openai/complete": () =>
         json<CompleteResponse>({
           success: false,
           error: "",
@@ -398,8 +398,8 @@ describe("Muse device sign in", () => {
 
   it("shows the code with a working copy button and the verification link", async () => {
     const { user } = renderSignIn({
-      "POST /admin/oauth/muse/start": museStart().handler,
-      "POST /admin/oauth/muse/complete": () => json<CompleteResponse>(pending),
+      "POST /api/admin/oauth/muse/start": museStart().handler,
+      "POST /api/admin/oauth/muse/complete": () => json<CompleteResponse>(pending),
     });
 
     const dialog = await clickSignIn(user, "muse-main");
@@ -419,8 +419,8 @@ describe("Muse device sign in", () => {
     );
     const { user, configFetches } = renderSignIn(
       {
-        "POST /admin/oauth/muse/start": museStart().handler,
-        "POST /admin/oauth/muse/complete": complete.handler,
+        "POST /api/admin/oauth/muse/start": museStart().handler,
+        "POST /api/admin/oauth/muse/complete": complete.handler,
       },
       { fakeTimers: true },
     );
@@ -459,8 +459,8 @@ describe("Muse device sign in", () => {
     );
     const { user } = renderSignIn(
       {
-        "POST /admin/oauth/muse/start": museStart().handler,
-        "POST /admin/oauth/muse/complete": complete.handler,
+        "POST /api/admin/oauth/muse/start": museStart().handler,
+        "POST /api/admin/oauth/muse/complete": complete.handler,
       },
       { fakeTimers: true },
     );
@@ -499,8 +499,8 @@ describe("Muse device sign in", () => {
     const bodies: CompleteRequest[] = [];
     const { user } = renderSignIn(
       {
-        "POST /admin/oauth/muse/start": museStart().handler,
-        "POST /admin/oauth/muse/complete": async (req) => {
+        "POST /api/admin/oauth/muse/start": museStart().handler,
+        "POST /api/admin/oauth/muse/complete": async (req) => {
           bodies.push((await req.json()) as CompleteRequest);
           return new Promise<Response>((resolve) => inFlight.push(resolve));
         },
@@ -531,8 +531,8 @@ describe("Muse device sign in", () => {
     const inFlight: Array<(r: Response) => void> = [];
     const { user } = renderSignIn(
       {
-        "POST /admin/oauth/muse/start": museStart().handler,
-        "POST /admin/oauth/muse/complete": () =>
+        "POST /api/admin/oauth/muse/start": museStart().handler,
+        "POST /api/admin/oauth/muse/complete": () =>
           new Promise<Response>((resolve) => inFlight.push(resolve)),
       },
       { fakeTimers: true },
@@ -564,8 +564,8 @@ describe("Muse device sign in", () => {
     );
     const { user } = renderSignIn(
       {
-        "POST /admin/oauth/muse/start": museStart().handler,
-        "POST /admin/oauth/muse/complete": complete.handler,
+        "POST /api/admin/oauth/muse/start": museStart().handler,
+        "POST /api/admin/oauth/muse/complete": complete.handler,
       },
       { fakeTimers: true },
     );
@@ -586,7 +586,7 @@ describe("Muse device sign in", () => {
 
   it("shows the server message when start returns 502", async () => {
     const { user } = renderSignIn({
-      "POST /admin/oauth/muse/start": () =>
+      "POST /api/admin/oauth/muse/start": () =>
         json<Schemas["ApiError"]>(
           { error: "Meta device login failed: connection refused" },
           { status: 502 },

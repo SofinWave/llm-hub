@@ -1,5 +1,5 @@
 //! Admin control-plane use cases — read status, view/edit config, list recent
-//! requests, ping a configured credential. Bound to `/admin/*` routes by the
+//! requests, ping a configured credential. Bound to `/api/admin/*` routes by the
 //! framework ring; isolated here so they remain testable without an HTTP
 //! transport.
 

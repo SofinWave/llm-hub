@@ -39,9 +39,9 @@ function setup(total: number, firstPage: Item[] = []) {
     offset: string | null;
     key: string | null;
   }[] = [];
-  const view = renderApp("/ui/requests", {
-    "GET /admin/keys": () => json<Schemas["ApiKeyPayload"][]>(keys),
-    "GET /admin/requests/recent": (req) => {
+  const view = renderApp("/admin/requests", {
+    "GET /api/admin/keys": () => json<Schemas["ApiKeyPayload"][]>(keys),
+    "GET /api/admin/requests/recent": (req) => {
       const q = new URL(req.url).searchParams;
       const offset = Number(q.get("offset") ?? 0);
       seen.push({
@@ -173,9 +173,9 @@ describe("Requests screen", () => {
   it("moves to the last page when the log shrinks past the offset", async () => {
     let total = 120;
     const offsets: string[] = [];
-    const view = renderApp("/ui/requests", {
-      "GET /admin/keys": () => json<Schemas["ApiKeyPayload"][]>(keys),
-      "GET /admin/requests/recent": (req) => {
+    const view = renderApp("/admin/requests", {
+      "GET /api/admin/keys": () => json<Schemas["ApiKeyPayload"][]>(keys),
+      "GET /api/admin/requests/recent": (req) => {
         const offset = Number(new URL(req.url).searchParams.get("offset"));
         offsets.push(String(offset));
         const items =

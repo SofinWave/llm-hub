@@ -43,8 +43,14 @@ async fn docs_server_serves_openapi_spec() {
         paths.contains_key("/v1/chat/completions"),
         "missing /v1/chat/completions"
     );
-    assert!(paths.contains_key("/admin/status"), "missing /admin/status");
-    assert!(paths.contains_key("/admin/config"), "missing /admin/config");
+    assert!(
+        paths.contains_key("/api/admin/status"),
+        "missing /api/admin/status"
+    );
+    assert!(
+        paths.contains_key("/api/admin/config"),
+        "missing /api/admin/config"
+    );
 
     // Verify Swagger UI HTML is served.
     let swagger_resp = client

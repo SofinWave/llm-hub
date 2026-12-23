@@ -7,7 +7,7 @@
 //! - `POST /v1/chat/completions` — OpenAI-compatible data path
 //! - `GET /v1/models` — model names clients can request
 //! - `POST /v1/responses` — OpenAI Responses API (via Chat Completions)
-//! - `/admin/*` — control plane (status, config CRUD, recent requests, ping)
+//! - `/api/admin/*` — control plane (status, config CRUD, recent requests, ping)
 //! - `/swagger-ui`, `/redoc`, `/api-docs` — interactive API docs
 //!
 //! Each group has its own state — `Arc<HandleMessages>` for the data path,

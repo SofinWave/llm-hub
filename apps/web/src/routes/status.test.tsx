@@ -86,9 +86,9 @@ const populatedRecent: RecentRequestsResponse = {
 
 function baseRoutes(overrides: Partial<Record<string, () => Response>> = {}) {
   return {
-    "GET /admin/status": () => json<StatusResponse>(status),
-    "GET /admin/usage/summary": () => json<UsageSummaryResponse>(emptyUsage),
-    "GET /admin/requests/recent": () =>
+    "GET /api/admin/status": () => json<StatusResponse>(status),
+    "GET /api/admin/usage/summary": () => json<UsageSummaryResponse>(emptyUsage),
+    "GET /api/admin/requests/recent": () =>
       json<RecentRequestsResponse>(emptyRecent),
     ...overrides,
   };
@@ -96,7 +96,7 @@ function baseRoutes(overrides: Partial<Record<string, () => Response>> = {}) {
 
 describe("Status screen", () => {
   it("renders uptime and total requests", async () => {
-    renderApp("/ui/status", baseRoutes());
+    renderApp("/admin/status", baseRoutes());
 
     expect(await screen.findByText("1h 2m")).toBeInTheDocument();
     expect(screen.getAllByText("42").length).toBeGreaterThanOrEqual(1);
@@ -104,9 +104,9 @@ describe("Status screen", () => {
 
   it("shows operational health, derived rates, shares, and affinity details", async () => {
     renderApp(
-      "/ui/status",
+      "/admin/status",
       baseRoutes({
-        "GET /admin/status": () =>
+        "GET /api/admin/status": () =>
           json<StatusResponse>({ ...status, managed_by_container: true }),
       }),
     );
@@ -123,9 +123,9 @@ describe("Status screen", () => {
 
   it("marks status as degraded when error rate is high", async () => {
     renderApp(
-      "/ui/status",
+      "/admin/status",
       baseRoutes({
-        "GET /admin/status": () =>
+        "GET /api/admin/status": () =>
           json<StatusResponse>({
             ...status,
             total_requests: 20,
@@ -141,11 +141,11 @@ describe("Status screen", () => {
   it("renders 7-day traffic chart and recent activity rows", async () => {
     const user = userEvent.setup();
     renderApp(
-      "/ui/status",
+      "/admin/status",
       baseRoutes({
-        "GET /admin/usage/summary": () =>
+        "GET /api/admin/usage/summary": () =>
           json<UsageSummaryResponse>(populatedUsage),
-        "GET /admin/requests/recent": () =>
+        "GET /api/admin/requests/recent": () =>
           json<RecentRequestsResponse>(populatedRecent),
       }),
     );
@@ -171,9 +171,9 @@ describe("Status screen", () => {
 
   it("renders clean empty states when no requests exist yet", async () => {
     renderApp(
-      "/ui/status",
+      "/admin/status",
       baseRoutes({
-        "GET /admin/status": () =>
+        "GET /api/admin/status": () =>
           json<StatusResponse>({
             ...status,
             total_requests: 0,
@@ -209,10 +209,10 @@ describe("Status screen", () => {
     const recentHandler = vi.fn(() =>
       json<RecentRequestsResponse>(emptyRecent),
     );
-    renderApp("/ui/status", {
-      "GET /admin/status": statusHandler,
-      "GET /admin/usage/summary": usageHandler,
-      "GET /admin/requests/recent": recentHandler,
+    renderApp("/admin/status", {
+      "GET /api/admin/status": statusHandler,
+      "GET /api/admin/usage/summary": usageHandler,
+      "GET /api/admin/requests/recent": recentHandler,
     });
 
     expect(await screen.findByText("1h 2m")).toBeInTheDocument();
@@ -234,9 +234,9 @@ describe("Status screen", () => {
 
   it("shows an error banner when the status request fails", async () => {
     renderApp(
-      "/ui/status",
+      "/admin/status",
       baseRoutes({
-        "GET /admin/status": () =>
+        "GET /api/admin/status": () =>
           json<components["schemas"]["ErrorEnvelope"]>(
             { error: { type: "internal", message: "database is locked" } },
             { status: 500 },
@@ -248,10 +248,10 @@ describe("Status screen", () => {
     expect(banner).toHaveTextContent("database is locked");
   });
 
-  it("redirects /ui to /ui/status", async () => {
-    const { router } = renderApp("/ui", baseRoutes());
+  it("redirects /admin to /admin/status", async () => {
+    const { router } = renderApp("/admin", baseRoutes());
 
     expect(await screen.findByText("1h 2m")).toBeInTheDocument();
-    expect(router.history.location.pathname).toBe("/ui/status");
+    expect(router.history.location.pathname).toBe("/admin/status");
   });
 });

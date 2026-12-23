@@ -65,7 +65,7 @@ services:
       retries: 12
       start_period: 5s
 
-  # The web UI at /ui, everything else proxied to the hub. Plain HTTP and no
+  # The homepage at /, the web UI at /admin, everything else proxied to the hub. Plain HTTP and no
   # published port: the server's shared edge proxy terminates TLS and reaches
   # this as llm-hub-gateway (edge-site.caddy).
   caddy:

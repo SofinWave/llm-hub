@@ -24,13 +24,13 @@ function setup() {
   let keys: Key[] = [existing];
   const created: Schemas["CreateApiKeyRequest"][] = [];
   const deleted: string[] = [];
-  const view = renderApp("/ui/keys", {
-    "GET /admin/keys": () => json<Key[]>(keys),
-    "GET /admin/roles": () =>
+  const view = renderApp("/admin/keys", {
+    "GET /api/admin/keys": () => json<Key[]>(keys),
+    "GET /api/admin/roles": () =>
       json<Schemas["RolePayload"][]>([
         { id: 1, name: "admin", permissions: [] },
       ]),
-    "POST /admin/keys": async (req) => {
+    "POST /api/admin/keys": async (req) => {
       const body = (await req.clone().json()) as Schemas["CreateApiKeyRequest"];
       created.push(body);
       const record: Key = {
@@ -47,7 +47,7 @@ function setup() {
         { status: 201 },
       );
     },
-    "DELETE /admin/keys/3": (req) => {
+    "DELETE /api/admin/keys/3": (req) => {
       deleted.push(new URL(req.url).pathname);
       keys = keys.map((k) =>
         k.id === 3 ? { ...k, revoked_at_ms: 1_700_000_200_000 } : k,
@@ -102,7 +102,7 @@ describe("Keys screen", () => {
     );
     const confirm = await screen.findByRole("alertdialog");
     await user.click(within(confirm).getByRole("button", { name: "Revoke" }));
-    await waitFor(() => expect(deleted).toEqual(["/admin/keys/3"]));
+    await waitFor(() => expect(deleted).toEqual(["/api/admin/keys/3"]));
     expect(await screen.findByText("Revoked")).toBeInTheDocument();
   });
 });

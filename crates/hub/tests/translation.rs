@@ -515,7 +515,7 @@ async fn passthrough_when_formats_match_no_translation() {
 //
 // After an anthropic→openai translation completes, the DB row written by
 // complete() must have translation_direction = 'anthropic→openai' and
-// /admin/status must report translations_completed == 1.
+// /api/admin/status must report translations_completed == 1.
 
 #[tokio::test(flavor = "multi_thread")]
 async fn translation_direction_persists_in_request_log() {
@@ -583,7 +583,7 @@ async fn translation_direction_persists_in_request_log() {
     );
     assert_eq!(rows[0].status, "completed", "row must be completed");
 
-    // Verify /admin/status reports the translation.
+    // Verify /api/admin/status reports the translation.
     let counts = repo.count_translations().await.unwrap();
     assert_eq!(counts.completed, 1, "translations_completed must be 1");
     assert_eq!(

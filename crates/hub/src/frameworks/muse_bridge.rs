@@ -44,12 +44,12 @@ pub struct MuseState {
 pub fn build_muse_router(state: MuseState) -> Router {
     let admin = with_permissions(
         Router::new()
-            .route("/admin/bridge/muse-web", get(info_handler))
+            .route("/api/admin/bridge/muse-web", get(info_handler))
             .route(
-                "/admin/bridge/muse-web/tokens/rotate",
+                "/api/admin/bridge/muse-web/tokens/rotate",
                 post(rotate_tokens_handler),
             )
-            .route("/admin/bridge/muse-web/settings", put(settings_handler)),
+            .route("/api/admin/bridge/muse-web/settings", put(settings_handler)),
         &["settings.write"],
     )
     .route_layer(axum::middleware::from_fn_with_state(
@@ -271,7 +271,7 @@ async fn info(s: &MuseState) -> Result<MuseBridgeInfo, ProxyError> {
 
 #[utoipa::path(
     get,
-    path = "/admin/bridge/muse-web",
+    path = "/api/admin/bridge/muse-web",
     responses(
         (status = 200, description = "Muse bridge status, tokens and recent video jobs", body = MuseBridgeInfo),
     ),
@@ -285,7 +285,7 @@ pub(crate) async fn info_handler(
 
 #[utoipa::path(
     post,
-    path = "/admin/bridge/muse-web/tokens/rotate",
+    path = "/api/admin/bridge/muse-web/tokens/rotate",
     responses(
         (status = 200, description = "New tokens; the connected extension is dropped", body = MuseBridgeInfo),
     ),
@@ -301,7 +301,7 @@ pub(crate) async fn rotate_tokens_handler(
 
 #[utoipa::path(
     put,
-    path = "/admin/bridge/muse-web/settings",
+    path = "/api/admin/bridge/muse-web/settings",
     request_body = MuseBridgeSettingsRequest,
     responses(
         (status = 200, description = "Settings saved", body = MuseBridgeInfo),

@@ -14,7 +14,7 @@
 Config được lưu trong **Postgres** (`DATABASE_URL`) — single source of truth duy nhất;
 secret của credential (API key, bearer, OAuth token) được mã hóa AES-256-GCM bằng
 `LLM_HUB_MASTER_KEY`. **Không có file config nào để sửa tay.**
-Toàn bộ cấu hình được đọc/ghi qua **Admin API**, **web UI** (`/ui`) hoặc **TUI**
+Toàn bộ cấu hình được đọc/ghi qua **Admin API**, **web UI** (`/admin`) hoặc **TUI**
 (`cargo run -p hub-tui`), và có hiệu lực ngay (hot reload).
 
 Config gồm **hai danh sách**, giống `model_list` của LiteLLM:
@@ -23,18 +23,18 @@ Config gồm **hai danh sách**, giống `model_list` của LiteLLM:
 - **`models[]`** — *model nào đi đâu*: một tên model client có thể gọi, được phục vụ bởi danh sách
   `targets` có thứ tự; mỗi target có thinking level và wire format riêng.
 
-Các ví dụ dưới đây là **payload JSON** đúng shape mà `PUT /admin/config` nhận (kiểu
+Các ví dụ dưới đây là **payload JSON** đúng shape mà `PUT /api/admin/config` nhận (kiểu
 `ConfigPayload`) hoặc là phần tử của từng mảng. Cách áp dụng nhanh:
 
 ```bash
-curl -X PUT http://127.0.0.1:8787/admin/config \
+curl -X PUT http://127.0.0.1:8787/api/admin/config \
   -H "content-type: application/json" \
   -d @config.json
 ```
 
-> **Cảnh báo:** `PUT /admin/config` thay **cả** config. Payload thiếu `models` hoặc `router` sẽ
+> **Cảnh báo:** `PUT /api/admin/config` thay **cả** config. Payload thiếu `models` hoặc `router` sẽ
 > đặt chúng về rỗng/mặc định (xóa sạch model list). Để sửa một phần, dùng endpoint theo section:
-> `PUT /admin/models`, `PUT /admin/quota`, `PUT /admin/settings`, `POST|PUT|DELETE /admin/credentials*`.
+> `PUT /api/admin/models`, `PUT /api/admin/quota`, `PUT /api/admin/settings`, `POST|PUT|DELETE /api/admin/credentials*`.
 
 ---
 
@@ -102,7 +102,7 @@ Ràng buộc validate (`Config::validate` → `validate_model_list`):
 
 ## 3. `kind` — endpoint mặc định & format
 
-> Các URL mặc định dưới đây là giá trị **prefill** (web UI/TUI lấy từ `GET /admin/credential-kinds`). Credential
+> Các URL mặc định dưới đây là giá trị **prefill** (web UI/TUI lấy từ `GET /api/admin/credential-kinds`). Credential
 > đã lưu phải có ít nhất một trong `anthropic_base_url` / `openai_base_url`; daemon không tự điền khi thiếu.
 
 `kind` chấp nhận (không phân biệt hoa thường) các alias sau:
@@ -208,7 +208,7 @@ sau khi `format_mode`/`format` của target/dịch định dạng đã quyết �
 
 `unset` (default) nghĩa là proxy không chèn gì cả — upstream dùng mặc định của chính nó.
 Mỗi kind chỉ cho chọn trong danh sách mức mà upstream của nó thực sự hỗ trợ; lưu target với mức ngoài danh sách của `kind` credential bị
-validate **từ chối** (`GET /admin/credential-kinds` trả `thinking_levels`; web UI chỉ hiện các mức đó):
+validate **từ chối** (`GET /api/admin/credential-kinds` trả `thinking_levels`; web UI chỉ hiện các mức đó):
 
 | kind | Các mức được hỗ trợ |
 |---|---|
@@ -255,7 +255,7 @@ model có field `format` tùy chọn:
   cấu hình sai không làm model "biến mất", và `format` không thể lách qua `format_mode`.
 - Vì `format` nằm trên target, *một* credential có thể phục vụ model A qua Anthropic và model B qua
   Responses bằng hai model entry riêng (ví dụ OpenCode Go, §6.8).
-- Gợi ý có sẵn: `GET /admin/credential-kinds` trả `suggested_models` (hiện chỉ `opencode_go`); trang Models
+- Gợi ý có sẵn: `GET /api/admin/credential-kinds` trả `suggested_models` (hiện chỉ `opencode_go`); trang Models
   của web UI dùng chúng cho nút **Add from template**. Đây chỉ là mẫu — model list đã lưu mới quyết định routing.
 
 **Cảnh báo khi tự đặt `responses`:** target `format: "responses"` trên credential `minimax`, `deepseek` hay
@@ -300,7 +300,7 @@ dùng web UI, hoặc đặt `monitor`.
 
 Mỗi upstream tối thiểu cần một entry trong `credentials[]` **và** ít nhất một `models[]` entry có target trỏ
 tới nó (nếu không, chỉ còn namespace `<credential>/<model>` — §9 — tới được credential đó). Các block dưới đây
-là phần tử của mảng `credentials` / `models` trong payload `PUT /admin/config`. Target `"model": "*"` nghĩa là
+là phần tử của mảng `credentials` / `models` trong payload `PUT /api/admin/config`. Target `"model": "*"` nghĩa là
 **gửi nguyên tên model client yêu cầu** lên upstream (không phải chuỗi `*`).
 
 ### 6.1 Anthropic
@@ -558,7 +558,7 @@ Trong TUI: chọn credential → **Edit Auth** → chọn OAuth → trình duy�
 `code` (phần trước `#`) dán lại vào TUI. Config được ghi `*_oauth` và background task tự refresh (mỗi 60s, khi
 còn <5 phút trước hạn; retry 1 lần nếu gặp 401).
 
-Các endpoint OAuth (`/admin/oauth/{anthropic,openai}/{start,complete}`, `/admin/oauth/muse/{start,complete}`)
+Các endpoint OAuth (`/api/admin/oauth/{anthropic,openai}/{start,complete}`, `/api/admin/oauth/muse/{start,complete}`)
 nhận `credential_name` (trước đây `provider_name`) trong body để chỉ credential sẽ bị thay auth.
 
 **Muse (`login (muse)`)** là device login, không phải dán code: mở trang `auth.meta.com` và hiện một mã.
@@ -597,7 +597,7 @@ Mỗi phần tử là một **model entry**: tên client gửi trong `"model"`, 
 Đây là nơi **duy nhất** nói "model X đi đâu" (thay cho `routing[]` + alias `models[]` + `model_formats` cũ).
 
 ```jsonc
-// PUT /admin/models  (hoặc trang Models trên web UI) — thay TOÀN BỘ danh sách
+// PUT /api/admin/models  (hoặc trang Models trên web UI) — thay TOÀN BỘ danh sách
 {
   "models": [
     {
@@ -654,7 +654,7 @@ Cột/field `provider` trong log, usage, account và status giữ nguyên tên �
 
 ## 10. Retry và timeout (`router`)
 
-Sửa qua `PUT /admin/settings` (field `router`) hoặc trang **Settings** trên web UI; bỏ trống `router` thì giữ nguyên
+Sửa qua `PUT /api/admin/settings` (field `router`) hoặc trang **Settings** trên web UI; bỏ trống `router` thì giữ nguyên
 giá trị cũ. Áp dụng ngay khi lưu.
 
 | field | giá trị | ý nghĩa |
@@ -691,31 +691,31 @@ giá trị cũ. Áp dụng ngay khi lưu.
 
 | Route | Việc |
 |---|---|
-| `GET` / `PUT /admin/config` | Đọc / **thay toàn bộ** config (`ConfigPayload`). |
-| `POST /admin/credentials` | Thêm credential (409 nếu trùng tên). |
-| `PUT /admin/credentials/{name}` | Sửa / đổi tên (body `CredentialUpdateRequest`, `keep_stored_auth` giữ token đang lưu). 409 nếu đổi tên một credential đang được model/quota dùng, hoặc đổi sang tên đã có. |
-| `DELETE /admin/credentials/{name}` | Xóa; 409 kèm danh sách target/quota rule còn nhắc tới. |
-| `POST /admin/credentials/{name}/test` | Ping credential bằng một request tối thiểu. |
-| `GET /admin/credential-kinds` | Metadata từng kind: URL mặc định, auth, `thinking_levels`, quirk, `suggested_models`, `login_flow`. |
-| `PUT /admin/models` | Thay cả model list. |
-| `PUT /admin/quota` | Thay quota rules (`provider` = tên credential). |
-| `PUT /admin/settings` | Port, DB paths, `affinity`, `router` (retries/timeout). |
+| `GET` / `PUT /api/admin/config` | Đọc / **thay toàn bộ** config (`ConfigPayload`). |
+| `POST /api/admin/credentials` | Thêm credential (409 nếu trùng tên). |
+| `PUT /api/admin/credentials/{name}` | Sửa / đổi tên (body `CredentialUpdateRequest`, `keep_stored_auth` giữ token đang lưu). 409 nếu đổi tên một credential đang được model/quota dùng, hoặc đổi sang tên đã có. |
+| `DELETE /api/admin/credentials/{name}` | Xóa; 409 kèm danh sách target/quota rule còn nhắc tới. |
+| `POST /api/admin/credentials/{name}/test` | Ping credential bằng một request tối thiểu. |
+| `GET /api/admin/credential-kinds` | Metadata từng kind: URL mặc định, auth, `thinking_levels`, quirk, `suggested_models`, `login_flow`. |
+| `PUT /api/admin/models` | Thay cả model list. |
+| `PUT /api/admin/quota` | Thay quota rules (`provider` = tên credential). |
+| `PUT /api/admin/settings` | Port, DB paths, `affinity`, `router` (retries/timeout). |
 
-Đã **xóa**: `/admin/providers*`, `/admin/routing`, `/admin/provider-kinds`. Các route đó trả 404/405.
+Đã **xóa**: `/api/admin/providers*`, `/api/admin/routing`, `/api/admin/provider-kinds`. Các route đó trả 404/405.
 
-**Web UI** (`/ui`): **Credentials** (kind, auth, URL, mode, `max_concurrent`, quirk theo kind, sign-in, test — không có
+**Web UI** (`/admin`): **Credentials** (kind, auth, URL, mode, `max_concurrent`, quirk theo kind, sign-in, test — không có
 thinking/format), **Models** (một danh sách gộp rule + alias: tên, strategy, targets có credential / model / thinking /
 force / format; "Add from template" dùng `suggested_models`), **Quota**, **Settings** (affinity, retries/timeout, port),
 cùng Status / Requests / Usage / Account. Trang Routing đã bị xóa.
 
 **hub-tui**: tab **Credentials** (thêm/sửa/xóa, OAuth và Muse login, test, usage/account) và tab **Models** **chỉ đọc**
-(thêm/sửa model bằng web UI hoặc `PUT /admin/models`); TUI luôn round-trip nguyên `models` và `router` khi `put_config`.
+(thêm/sửa model bằng web UI hoặc `PUT /api/admin/models`); TUI luôn round-trip nguyên `models` và `router` khi `put_config`.
 TUI chặn xóa/đổi tên/`disabled` một credential còn được model nhắc tới (giống 409 của daemon).
 
 ## 13. Migration từ config cũ (V17/V18)
 
 Chỉ có **một chiều**, không có down-migration và **không có tương thích ngược** (config `providers`/`routing`, các
-route `/admin/providers*`, `/admin/routing`, field `model_formats`, `provider_name` ở OAuth đều đã bỏ; hub-tui cũ có
+route `/api/admin/providers*`, `/api/admin/routing`, field `model_formats`, `provider_name` ở OAuth đều đã bỏ; hub-tui cũ có
 thể không nói chuyện được với proxy mới — cài lại).
 
 - **V17** tạo bảng `credentials` + `models` và copy từ `providers` + `routing_rules` + `model_aliases` (cùng thứ tự,
@@ -735,9 +735,9 @@ thể không nói chuyện được với proxy mới — cài lại).
 1. **Mất format ép buộc cho provider chỉ là fallback.** Provider từng có `model_formats` nhưng chỉ được nhắc tới như
    *fallback* của rule (không phải primary của rule nào, hoặc primary của rule hẹp hơn `*`) sẽ **mất** wire format ép buộc
    sau migrate: entry format của nó không được hoist lên trước rule. Hãy đặt `format` tường minh trên target tương ứng.
-2. **`PUT /admin/config` thiếu `models` hoặc `router` thì xóa chúng.** `ConfigPayload.models` và `.router` là
+2. **`PUT /api/admin/config` thiếu `models` hoặc `router` thì xóa chúng.** `ConfigPayload.models` và `.router` là
    `serde(default)`: payload cũ (hoặc client cũ) không có hai field này sẽ làm model list rỗng / router về mặc định, và
-   config rỗng model nghĩa là không model nào resolve. Dùng endpoint theo section (`PUT /admin/models`, `PUT /admin/settings`)
+   config rỗng model nghĩa là không model nào resolve. Dùng endpoint theo section (`PUT /api/admin/models`, `PUT /api/admin/settings`)
    thay vì ghi đè cả config.
 3. **Entry trùng tên bị bỏ (kèm `warn!`).** Nếu config cũ có hai rule/alias cùng tên (cùng glob hay cùng tên alias),
    migration giữ cái **đầu** (khớp hành vi first-match-wins cũ) và bỏ cái sau với một dòng cảnh báo trong log.

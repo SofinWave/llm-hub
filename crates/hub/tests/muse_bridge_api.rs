@@ -174,7 +174,7 @@ async fn serve_one_video(ws: &mut Ws, delay: Duration) {
 
 async fn info(app: &App) -> Value {
     reqwest::Client::new()
-        .get(format!("{}/admin/bridge/muse-web", app.base))
+        .get(format!("{}/api/admin/bridge/muse-web", app.base))
         .bearer_auth(ADMIN_SESSION)
         .send()
         .await
@@ -244,7 +244,10 @@ async fn rotate_tokens_disconnects_the_extension() {
     let app = start(Duration::from_secs(1)).await;
     let mut ws = extension(&app).await;
     let rotated: Value = reqwest::Client::new()
-        .post(format!("{}/admin/bridge/muse-web/tokens/rotate", app.base))
+        .post(format!(
+            "{}/api/admin/bridge/muse-web/tokens/rotate",
+            app.base
+        ))
         .bearer_auth(ADMIN_SESSION)
         .send()
         .await
@@ -269,7 +272,7 @@ async fn rotate_tokens_disconnects_the_extension() {
 async fn settings_put_validates_timeout() {
     let app = start(Duration::from_secs(1)).await;
     let client = reqwest::Client::new();
-    let url = format!("{}/admin/bridge/muse-web/settings", app.base);
+    let url = format!("{}/api/admin/bridge/muse-web/settings", app.base);
     let bad = client
         .put(&url)
         .bearer_auth(ADMIN_SESSION)
@@ -302,7 +305,7 @@ async fn admin_and_video_require_settings_write_or_mcp_token() {
     .unwrap();
     let client = reqwest::Client::new();
     for path in [
-        "/admin/bridge/muse-web",
+        "/api/admin/bridge/muse-web",
         "/muse-videos/20261214-093000-abcd1234.mp4",
     ] {
         let url = format!("{}{path}", app.base);

@@ -1,14 +1,26 @@
 # Routes shared by the local site (Caddyfile, :80) and the VPS site
 # (Caddyfile.vps). Imported inside a site block.
 
-@assets path /ui/assets/*
-@not_assets not path /ui/assets/*
-@file path_regexp ^/ui/.+\.[^/]+$
+@assets path /admin/assets/*
+@not_assets not path /admin/assets/*
+@file path_regexp ^/admin/.+\.[^/]+$
+@old_ui path_regexp old_ui ^/ui(/.*)?$
 
-redir / /ui/ 302
-redir /ui /ui/ 308
+redir /admin /admin/ 308
+redir /vi /vi/ 308
+# The web UI used to live at /ui.
+redir @old_ui /admin{re.old_ui.1} 308
 
-handle /ui/* {
+# The homepage (apps/site): English at /, Vietnamese at /vi/.
+@site path / /vi/ /site/*
+handle @site {
+    root * /srv/site
+    header Cache-Control "no-cache"
+    file_server
+}
+
+# The web UI. The hub's admin API is under /api/admin, not here.
+handle /admin/* {
     import ui_{$UI_MODE}
 }
 

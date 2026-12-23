@@ -159,7 +159,7 @@ const routeTree = rootRoute.addChildren([loginRoute, appRoutes]);
 export function createAppRouter(history?: RouterHistory) {
   return createRouter({
     routeTree,
-    basepath: "/ui",
+    basepath: "/admin",
     history,
     defaultPendingComponent: RoutePending,
     defaultPendingMs: 150,
