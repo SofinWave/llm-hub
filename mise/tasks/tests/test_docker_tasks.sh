@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Tests for the mise Docker tasks and their _lib.sh helpers: compose-file
-# assembly, TZ derivation, and the up/dev-init preflights. docker, launchctl,
-# systemctl, readlink, lsof, cp and sqlite3 are stubbed via PATH shims that log
-# their arguments, so nothing touches a real DB, Docker daemon, or launchd job.
+# assembly, TZ derivation, and the up/import/reset preflights. docker, readlink,
+# lsof, cp and sqlite3 are stubbed via PATH shims that log their arguments, so
+# nothing touches a real DB or Docker daemon.
 # Run via `mise run test` (or `bash mise/tasks/tests/test_docker_tasks.sh`).
 
 set -uo pipefail
@@ -52,18 +52,6 @@ esac
 exit 0
 SHIM
 
-cat > "$BIN/launchctl" <<'SHIM'
-#!/usr/bin/env bash
-{ printf 'launchctl'; printf ' %s' "$@"; printf '\n'; } >> "$SHIM_LOG"
-[ "${SERVICE_UNIT_STATE:-}" = "loaded" ]
-SHIM
-
-cat > "$BIN/systemctl" <<'SHIM'
-#!/usr/bin/env bash
-{ printf 'systemctl'; printf ' %s' "$@"; printf '\n'; } >> "$SHIM_LOG"
-[ "${SERVICE_UNIT_STATE:-}" = "loaded" ]
-SHIM
-
 cat > "$BIN/readlink" <<'SHIM'
 #!/usr/bin/env bash
 { printf 'readlink'; printf ' %s' "$@"; printf '\n'; } >> "$SHIM_LOG"
@@ -95,7 +83,6 @@ SHIM
 chmod +x "$BIN"/*
 
 export PATH="$BIN:$PATH"
-export UNAME_S=Darwin
 # shellcheck disable=SC1090,SC1091
 . "$LIB"
 
@@ -109,10 +96,9 @@ export HOST_UID HOST_GID
 
 # --- helpers ------------------------------------------------------
 reset_env() {
-    unset TZ TZ_READLINK_TARGET DOCKER_STACK_UP SERVICE_UNIT_STATE PORT_IN_USE \
+    unset TZ TZ_READLINK_TARGET DOCKER_STACK_UP PORT_IN_USE \
           LLM_HUB_MASTER_KEY DATABASE_URL POSTGRES_PASSWORD \
-          HOST_MACHINE_CADDY_PORT HOST_MACHINE_PROD_CADDY_PORT HOST_MACHINE_POSTGRES_PORT \
-          HOST_MACHINE_PROD_POSTGRES_PORT 2>/dev/null || true
+          HOST_MACHINE_CADDY_PORT HOST_MACHINE_POSTGRES_PORT 2>/dev/null || true
     : > "$SHIM_LOG"
     rm -rf "$HOME/.local/share/cli-router"
 }
@@ -125,30 +111,21 @@ log_count() {
 # --- compose file assembly ----------------------------------------
 reset_env
 HOST_MACHINE_CADDY_PORT=8788
-compose_files dev > "$TMP/out"
-assert "compose_files dev includes base+override+caddy" \
+compose_files > "$TMP/out"
+assert "compose_files includes base+override+caddy" \
     "$(cat "$TMP/out")" \
     "docker-compose.yml:docker-compose.override.yml:.docker/compose/ports/caddy.yml"
 
 reset_env
-HOST_MACHINE_PROD_CADDY_PORT=8787
-compose_files prod > "$TMP/out"
-assert "compose_files prod includes base+caddy" \
-    "$(cat "$TMP/out")" \
-    "docker-compose.yml:.docker/compose/ports/caddy.yml"
-assert "compose_files prod maps prod port onto caddy port" \
-    "${HOST_MACHINE_CADDY_PORT:-}" "8787"
-
-reset_env
 HOST_MACHINE_CADDY_PORT=
-compose_files dev > "$TMP/out"
+compose_files > "$TMP/out"
 assert "compose_files omits caddy when port unset" \
     "$(cat "$TMP/out")" \
     "docker-compose.yml:docker-compose.override.yml"
 
 reset_env
 HOST_MACHINE_CADDY_PORT=false
-compose_files dev > "$TMP/out"
+compose_files > "$TMP/out"
 assert "compose_files omits caddy when port false" \
     "$(cat "$TMP/out")" \
     "docker-compose.yml:docker-compose.override.yml"
@@ -156,18 +133,10 @@ assert "compose_files omits caddy when port false" \
 reset_env
 HOST_MACHINE_CADDY_PORT=8788
 HOST_MACHINE_POSTGRES_PORT=5433
-compose_files dev > "$TMP/out"
-assert "compose_files dev includes the postgres port when set" \
+compose_files > "$TMP/out"
+assert "compose_files includes the postgres port when set" \
     "$(cat "$TMP/out")" \
     "docker-compose.yml:docker-compose.override.yml:.docker/compose/ports/caddy.yml:.docker/compose/ports/postgres.yml"
-
-reset_env
-HOST_MACHINE_PROD_CADDY_PORT=8787
-HOST_MACHINE_POSTGRES_PORT=5433
-compose_files prod > "$TMP/out"
-assert "compose_files prod ignores the dev postgres port (prod postgres is unpublished)" \
-    "$(cat "$TMP/out")" \
-    "docker-compose.yml:.docker/compose/ports/caddy.yml"
 
 # --- TZ derivation ------------------------------------------------
 reset_env
@@ -188,63 +157,6 @@ rc=$?
 assert "export_docker_env fails when TZ undeterminable" "$rc" "1"
 assert "tz failure mentions cannot determine timezone" \
     "$(grep -c 'cannot determine timezone' "$err")" "1"
-
-# --- prod:docker:up refuses without the phase-2 env, before docker --
-reset_env
-TZ_READLINK_TARGET=/var/db/timezone/zoneinfo/Asia/Ho_Chi_Minh
-export TZ_READLINK_TARGET
-out=$(bash "$ROOT/mise/tasks/prod/docker/up" 2>&1)
-rc=$?
-assert "prod:docker:up refuses without LLM_HUB_MASTER_KEY/DATABASE_URL" "$rc" "1"
-assert "prod:docker:up names both variables" \
-    "$(printf '%s' "$out" | grep -cF 'error: phase-2 hub needs LLM_HUB_MASTER_KEY and DATABASE_URL; the running cli-router prod stack was left untouched')" "1"
-assert "prod:docker:up calls no docker command without the env" "$(log_count 'docker')" "0"
-
-reset_env
-LLM_HUB_MASTER_KEY=k
-export LLM_HUB_MASTER_KEY
-out=$(bash "$ROOT/mise/tasks/prod/docker/up" 2>&1)
-rc=$?
-assert "prod:docker:up refuses with only the master key" "$rc" "1"
-assert "prod:docker:up with only the key calls no docker" "$(log_count 'docker')" "0"
-
-reset_env
-LLM_HUB_MASTER_KEY=k
-DATABASE_URL=postgres://u:p@postgres:5432/db
-export LLM_HUB_MASTER_KEY DATABASE_URL
-out=$(bash "$ROOT/mise/tasks/prod/docker/up" 2>&1)
-rc=$?
-assert "prod:docker:up refuses without POSTGRES_PASSWORD" "$rc" "1"
-assert "prod:docker:up names POSTGRES_PASSWORD" "$(printf '%s' "$out" | grep -c 'POSTGRES_PASSWORD')" "1"
-assert "prod:docker:up without the password calls no docker" "$(log_count 'docker')" "0"
-
-reset_env
-LLM_HUB_MASTER_KEY=k
-DATABASE_URL=postgres://llm_hub:llm_hub@127.0.0.1:5433/llm_hub
-POSTGRES_PASSWORD=pw
-export LLM_HUB_MASTER_KEY DATABASE_URL POSTGRES_PASSWORD
-out=$(bash "$ROOT/mise/tasks/prod/docker/up" 2>&1)
-rc=$?
-assert "prod:docker:up refuses a DATABASE_URL outside the compose network" "$rc" "1"
-assert "prod:docker:up names the expected host" "$(printf '%s' "$out" | grep -c '@postgres')" "1"
-assert "prod:docker:up with a host URL calls no docker" "$(log_count 'docker')" "0"
-
-# --- prod:docker:up refuses when a service unit is loaded ---------
-reset_env
-LLM_HUB_MASTER_KEY=k
-DATABASE_URL=postgres://u:p@postgres:5432/db
-POSTGRES_PASSWORD=pw
-export LLM_HUB_MASTER_KEY DATABASE_URL POSTGRES_PASSWORD
-SERVICE_UNIT_STATE=loaded
-TZ_READLINK_TARGET=/var/db/timezone/zoneinfo/Asia/Ho_Chi_Minh
-export SERVICE_UNIT_STATE TZ_READLINK_TARGET
-mkdir -p "$HOME/.local/share/cli-router"
-out=$(bash "$ROOT/mise/tasks/prod/docker/up" 2>&1)
-rc=$?
-assert "prod:docker:up refuses when service unit loaded" "$rc" "1"
-assert "prod:docker:up prints uninstall command" \
-    "$(printf '%s' "$out" | grep -c 'mise run prod:service:uninstall')" "1"
-assert "prod:docker:up never calls compose up" "$(log_count 'compose up')" "0"
 
 # --- local:docker:up warns when nothing is published --------------
 reset_env
@@ -348,7 +260,7 @@ rc=$?
 assert "dev:reset refuses when dev stack up" "$rc" "1"
 assert "dev:reset with the stack up removes no volume" "$(log_count 'volume rm')" "0"
 
-# --- prod:apps install/uninstall target the llm-hub crates ---------
+# --- apps install/uninstall target the llm-hub crates ---------
 cat > "$BIN/cargo-stub" <<'SHIM'
 #!/usr/bin/env bash
 { printf 'cargo'; printf ' %s' "$@"; printf '\n'; } >> "$SHIM_LOG"
@@ -358,9 +270,9 @@ SHIM
 chmod +x "$BIN/cargo-stub"
 for task in install-hub-tui install-collector uninstall-hub-tui uninstall-collector; do
     reset_env
-    CARGO="$BIN/cargo-stub" bash "$ROOT/mise/tasks/prod/apps/$task" >/dev/null 2>&1
+    CARGO="$BIN/cargo-stub" bash "$ROOT/mise/tasks/apps/$task" >/dev/null 2>&1
     rc=$?
-    assert "prod:apps:$task exits 0" "$rc" "0"
+    assert "apps:$task exits 0" "$rc" "0"
     case "$task" in
         install-hub-tui) assert "install-hub-tui installs crates/hub-tui" "$(log_count 'cargo install --locked --force --path crates/hub-tui')" "1" ;;
         install-collector) assert "install-collector installs crates/collector" "$(log_count 'cargo install --locked --force --path crates/collector')" "1" ;;
@@ -372,22 +284,6 @@ for task in install-hub-tui install-collector uninstall-hub-tui uninstall-collec
             assert "uninstall-collector removes old analysis" "$(log_count 'cargo uninstall analysis')" "1" ;;
     esac
 done
-
-# --- prod:deploy / prod:apps:install refuse before installing anything --
-cat > "$BIN/mise" <<'SHIM'
-#!/usr/bin/env bash
-{ printf 'mise'; printf ' %s' "$@"; printf '\n'; } >> "$SHIM_LOG"
-exit 0
-SHIM
-chmod +x "$BIN/mise"
-for task in deploy apps/install; do
-    reset_env
-    bash "$ROOT/mise/tasks/prod/$task" >/dev/null 2>&1
-    rc=$?
-    assert "prod:$task refuses without the phase-2 env" "$rc" "1"
-    assert "prod:$task runs nothing without the env" "$(log_count 'mise run')" "0"
-done
-rm -f "$BIN/mise"
 
 printf '\n%s assertions, %s failed\n' "$TESTS" "$FAILS"
 exit "$FAILS"

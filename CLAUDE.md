@@ -69,23 +69,16 @@ mise run local:docker:down    # stop the dev stack
 mise run local:docker:logs    # tail dev stack logs
 mise run local:docker:clean   # tear down the dev stack + its images/anon volumes
 
-# Production Docker stack — the real service (prod DB, port 8787)
-mise run prod:docker:up       # start the prod stack (replaces the old LaunchAgent)
-mise run prod:docker:down     # stop the prod stack
-mise run prod:docker:logs     # tail prod stack logs
-mise run prod:docker:status   # stack status + a curl of /api/admin/status
-mise run prod:docker:restart  # restart the prod proxy container
+# Host binaries (not containerized)
+mise run apps:install-hub-tui    # install hub-tui into ~/.cargo/bin
+mise run apps:install-collector  # install collector into ~/.cargo/bin
+mise run apps:uninstall          # uninstall all llm-hub binaries
+mise run collector:schedule      # run it every 15 min (launchd/systemd); also :status, :unschedule
 
-# Host binaries (the TUI apps stay on the host; they are not containerized)
-mise run prod:apps:install            # install hub-tui + collector, then start the prod stack
-mise run prod:apps:install-hub-tui  # install hub-tui into ~/.cargo/bin
-mise run prod:apps:install-collector   # install collector into ~/.cargo/bin
-mise run prod:collector:schedule       # run it every 15 min (launchd/systemd); also :status, :unschedule
-mise run prod:apps:uninstall          # uninstall all llm-hub binaries
-mise run prod:deploy                  # install TUI binaries, then start the prod stack
-
-# One-time migration from the old LaunchAgent/systemd service to Docker
-mise run prod:service:uninstall   # stop and remove the old proxy service (run before prod:docker:up)
+# Production is the VPS. From this machine: its secrets on Infisical
+mise run prod:env:push           # also :pull, :check
+# On the server, from /app/llm-hub/current (shipped in the deploy kit)
+mise run vps:deploy -- <tag>     # also vps:status, :logs, :rollback, :up, :down, :db:*, :env:*
 
 # Shell tests for the mise task helpers
 mise run test                   # run all mise/tasks/tests/*.sh
@@ -97,10 +90,8 @@ Run `mise tasks` for the full list and short aliases.
 
 The proxy and its web UI run in Docker containers behind Caddy (see
 `docs/superpowers/specs/2026-12-12-proxy-docker-design.md`). `mise run local:docker:up`
-starts the dev stack (its own Postgres, host port 8788, hot reload) and `mise run prod:docker:up`
-the real service (host port 8787). `prod:docker:up` refuses to run (before any docker
-call) unless `LLM_HUB_MASTER_KEY` and `DATABASE_URL` are set, so the SQLite-era prod stack
-keeps running untouched until the VPS stack replaces it.
+starts the dev stack (its own Postgres, host port 8788, hot reload). There is no local
+production stack: production is the VPS.
 
 **VPS (production).** The VPS uses the same deploy kit as the sibling projects: `.github/workflows/release.yml`
 builds the GHCR images plus `llm-hub-deploy` (`deploy/vps/Dockerfile`: `deploy/compose.yml`, the edge site, the `vps:*`
@@ -116,26 +107,19 @@ standalone by `deploy/compose.standalone.yml`) to a GitHub release, and copies t
 `.github/workflows/ci.yml` runs the gates. Caddy routes are shared by both sites in `.docker/caddy/routes.caddy` + `snippets.caddy`.
 
 **Stack layout:**
-- `docker-compose.yml` — base (prod): `proxy` + `postgres` + `caddy`, project `llm-hub`, no host ports; the hub waits for a healthy Postgres.
+- `docker-compose.yml` — base for the dev stack: `proxy` + `postgres` + `caddy`, project `llm-hub`, no host ports; the hub waits for a healthy Postgres.
 - `docker-compose.override.yml` — dev overrides: project `llm-hub-dev`, `dev` build targets, `web` (Vite), bind mounts, dev Postgres credentials and a dev-only master key (`LLM_HUB_DEV_MASTER_KEY` overrides it).
-- `.docker/compose/ports/*.yml` — published host ports, added only when their `HOST_MACHINE_<SERVICE>_PORT` variable is set. Defaults live in `mise.toml` `[env]` (`HOST_MACHINE_CADDY_PORT=8788`, `HOST_MACHINE_PROD_CADDY_PORT=8787`); `mise.local.toml.example` documents `false` to unpublish.
+- `.docker/compose/ports/*.yml` — published host ports, added only when their `HOST_MACHINE_<SERVICE>_PORT` variable is set. Defaults live in `mise.toml` `[env]` (`HOST_MACHINE_CADDY_PORT=8788`, `HOST_MACHINE_POSTGRES_PORT=5433`); `mise.local.toml.example` documents `false` to unpublish.
 - `.docker/caddy/Caddyfile` — single entrypoint: serves the homepage at `/` and the web UI at `/admin` (static in prod, Vite in dev), and reverse-proxies everything else to the proxy.
 - `crates/hub/Dockerfile` and `apps/web/Dockerfile` — `dev` / `builder` / `runner` stages.
 
-**Live-DB rule (old SQLite prod stack only).** The running cli-router prod stack still
-uses `proxy.db` in WAL mode, and a host process cannot safely open it while a container
-holds it. Never copy a live WAL DB on the host; back it up in the container instead
-(`dev:import` does this):
+**Live-DB rule (old SQLite cli-router stack only).** If that stack is running, it holds
+`proxy.db` in WAL mode and a host process cannot safely open it. Never copy a live WAL DB
+on the host; back it up in the container instead (`dev:import` does this):
 
 ```bash
 docker compose -p cli-router exec -T proxy sqlite3 ~/.local/share/cli-router/proxy.db ".backup /tmp/proxy-backup.db"
 ```
-
-**One-time migration** from the old LaunchAgent/systemd service: run
-`mise run prod:service:uninstall`, then `mise run prod:docker:up`. The old
-`~/.cargo/bin/cli-router-proxy` binary can be removed with `cargo uninstall proxy`
-(optional). Enable "Start Docker Desktop when you sign in" so the prod stack comes
-back after a reboot (the containers use `restart: unless-stopped`).
 
 **Pricing.** The hub keeps pricing in Postgres and syncs it from LiteLLM itself. Rows the
 collector sends are priced on arrival (`collected_usage.cost_usd`); the collector keeps no

@@ -17,7 +17,7 @@ if ! docker info >/dev/null 2>&1; then
     exit 1
 fi
 
-COMPOSE_FILE="$(compose_files dev)"
+COMPOSE_FILE="$(compose_files)"
 export COMPOSE_FILE
 
 if host_port_in_use "${HOST_MACHINE_CADDY_PORT:-}" && ! stack_running llm-hub-dev; then

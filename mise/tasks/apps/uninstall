@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="Uninstall all llm-hub binaries (and their old cli-router packages)"
 #MISE alias="unall"
-#MISE depends=["prod:apps:uninstall-hub-tui", "prod:apps:uninstall-collector"]
+#MISE depends=["apps:uninstall-hub-tui", "apps:uninstall-collector"]
 
 set -euo pipefail
 

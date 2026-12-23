@@ -9,4 +9,3 @@
 [env]
 # HOST_MACHINE_CADDY_PORT = false        # unpublish the dev caddy port
 # HOST_MACHINE_CADDY_PORT = "8799"       # or publish dev caddy on 8799
-# HOST_MACHINE_PROD_CADDY_PORT = "8799"  # publish prod caddy on 8799

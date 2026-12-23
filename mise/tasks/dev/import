@@ -48,7 +48,7 @@ if [ -f "$PRICING_DB" ]; then
 fi
 
 export_docker_env
-COMPOSE_FILE="$(compose_files dev)"
+COMPOSE_FILE="$(compose_files)"
 export COMPOSE_FILE
 
 # The dev image has no llm-hub binary on PATH: build and run it with cargo.

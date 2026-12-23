@@ -10,6 +10,6 @@ ROOT_TASKS="$(cd "$(dirname "$0")/../.." && pwd)"
 
 cd "$PROJECT_ROOT"
 export_docker_env
-COMPOSE_FILE="$(compose_files dev)"
+COMPOSE_FILE="$(compose_files)"
 export COMPOSE_FILE
 docker compose logs -f

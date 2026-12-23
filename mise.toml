@@ -13,7 +13,6 @@ jq = "1.8"
 # (Caddy 80, proxy 8787, Vite 5173); only the host port varies.
 # Override these in mise.local.toml (see mise.local.toml.example).
 HOST_MACHINE_CADDY_PORT = "8788"
-HOST_MACHINE_PROD_CADDY_PORT = "8787"
 # Dev Postgres, published on localhost only (see .docker/compose/ports/postgres.yml).
 HOST_MACHINE_POSTGRES_PORT = "5433"
 DEV_DATABASE_URL = "postgres://llm_hub:llm_hub@127.0.0.1:5433/llm_hub"

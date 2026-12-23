@@ -3,4 +3,4 @@
 
 set -euo pipefail
 
-exec "$(cd "$(dirname "$0")/../../../.." && pwd)/scripts/collector-schedule.sh" status
+exec "$(cd "$(dirname "$0")/../../.." && pwd)/scripts/collector-schedule.sh" status
