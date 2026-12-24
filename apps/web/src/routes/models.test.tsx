@@ -70,34 +70,44 @@ function setup(
   return { user, bodies, ...view };
 }
 
-const save = () => screen.getByRole("button", { name: "Save" });
+const dialog = () => within(screen.getByRole("dialog"));
+const save = () => dialog().getByRole("button", { name: "Save" });
+const target = (n: number) =>
+  within(dialog().getByRole("group", { name: `Target ${n}` }));
+const openModel = async (
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) => user.click(await screen.findByRole("button", { name }));
 
 describe("Models screen", () => {
   it("lists existing models with per-target thinking and format", async () => {
-    setup(withModel);
-    expect(await screen.findByLabelText("Name, model 1")).toHaveValue("smart");
-    expect(screen.getByLabelText("Strategy, model 1")).toHaveTextContent(
+    const { user } = setup(withModel);
+    const row = await screen.findByRole("row", {
+      name: /^smart Round robin main-anthropic → claude-sonnet-4/,
+    });
+    expect(within(row).getByText("and 1 more")).toHaveAttribute(
+      "title",
+      "main-anthropic → claude-sonnet-4\nzai-coder → glm-5",
+    );
+    await openModel(user, "smart");
+    expect(dialog().getByLabelText("Model name")).toHaveValue("smart");
+    expect(dialog().getByLabelText("Strategy")).toHaveTextContent(
       "Round robin",
     );
-    expect(
-      screen.getByLabelText("Credential, model 1 target 1"),
-    ).toHaveTextContent("main-anthropic");
-    expect(
-      screen.getByLabelText("Thinking level, model 1 target 1"),
-    ).toHaveTextContent("high");
-    expect(
-      screen.getByLabelText("Force thinking level, model 1 target 1"),
-    ).toBeChecked();
-    expect(
-      screen.getByLabelText("Credential, model 1 target 2"),
-    ).toHaveTextContent("zai-coder");
-    expect(
-      screen.getByLabelText("Upstream model, model 1 target 2"),
-    ).toHaveValue("glm-5");
-    expect(screen.getByLabelText("Format, model 1 target 2")).toHaveTextContent(
-      "OpenAI chat",
+    expect(target(1).getByLabelText("Credential")).toHaveTextContent(
+      "main-anthropic",
     );
-    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(target(1).getByLabelText("Thinking level")).toHaveTextContent(
+      "high",
+    );
+    expect(
+      target(1).getByLabelText("Override the client's setting"),
+    ).toBeChecked();
+    expect(target(2).getByLabelText("Credential")).toHaveTextContent(
+      "zai-coder",
+    );
+    expect(target(2).getByLabelText("Upstream model")).toHaveValue("glm-5");
+    expect(target(2).getByLabelText("Format")).toHaveTextContent("OpenAI chat");
   });
 
   it("treats a stored thinking_level of 'unset' as unchanged and sends null for it", async () => {
@@ -117,8 +127,8 @@ describe("Models screen", () => {
         },
       ],
     });
-    const name = await screen.findByLabelText("Name, model 1");
-    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    await openModel(user, "plain");
+    const name = dialog().getByLabelText("Model name");
 
     await user.type(name, "2");
     await user.click(save());
@@ -139,7 +149,8 @@ describe("Models screen", () => {
       await gate;
       return json<Schemas["CredentialKindsResponse"]>(kinds);
     });
-    await user.type(await screen.findByLabelText("Name, model 1"), "2");
+    await openModel(user, "smart");
+    await user.type(dialog().getByLabelText("Model name"), "2");
     expect(save()).toBeDisabled();
     expect(bodies).toHaveLength(0);
 
@@ -164,41 +175,30 @@ describe("Models screen", () => {
     await screen.findByText(/No models yet/);
 
     await user.click(screen.getByRole("button", { name: "Add model" }));
-    await user.type(screen.getByLabelText("Name, model 1"), "fast");
+    await user.type(dialog().getByLabelText("Model name"), "fast");
     await chooseOption(
       user,
-      screen.getByLabelText("Credential, model 1 target 1"),
+      target(1).getByLabelText("Credential"),
       "zai-coder",
     );
-    await user.type(
-      screen.getByLabelText("Upstream model, model 1 target 1"),
-      "glm-4.5-air",
-    );
+    await user.type(target(1).getByLabelText("Upstream model"), "glm-4.5-air");
+    await chooseOption(user, target(1).getByLabelText("Format"), "OpenAI chat");
+    await user.click(screen.getByRole("button", { name: "Add target" }));
     await chooseOption(
       user,
-      screen.getByLabelText("Format, model 1 target 1"),
-      "Format: OpenAI chat",
-    );
-    await user.click(
-      screen.getByRole("button", { name: "Add target, model 1" }),
-    );
-    await chooseOption(
-      user,
-      screen.getByLabelText("Credential, model 1 target 2"),
+      target(2).getByLabelText("Credential"),
       "main-anthropic",
     );
     await user.type(
-      screen.getByLabelText("Upstream model, model 1 target 2"),
+      target(2).getByLabelText("Upstream model"),
       "claude-haiku-4",
     );
     await chooseOption(
       user,
-      screen.getByLabelText("Thinking level, model 1 target 2"),
-      "Thinking: high",
+      target(2).getByLabelText("Thinking level"),
+      "high",
     );
-    await user.click(
-      screen.getByLabelText("Force thinking level, model 1 target 2"),
-    );
+    await user.click(target(2).getByLabelText("Override the client's setting"));
     await user.click(save());
 
     await waitFor(() => expect(bodies).toHaveLength(1));
@@ -236,53 +236,34 @@ describe("Models screen", () => {
 
     await chooseOption(
       user,
-      screen.getByLabelText("Credential, model 1 target 1"),
+      target(1).getByLabelText("Credential"),
       "main-anthropic",
     );
     expect(
-      await optionTexts(
-        user,
-        screen.getByLabelText("Thinking level, model 1 target 1"),
-      ),
-    ).toEqual([
-      "Thinking: unset",
-      "Thinking: off",
-      "Thinking: low",
-      "Thinking: medium",
-      "Thinking: high",
-      "Thinking: xhigh",
-      "Thinking: max",
-    ]);
+      await optionTexts(user, target(1).getByLabelText("Thinking level")),
+    ).toEqual(["Unset", "off", "low", "medium", "high", "xhigh", "max"]);
 
-    await chooseOption(
-      user,
-      screen.getByLabelText("Credential, model 1 target 1"),
-      "go-main",
-    );
+    await chooseOption(user, target(1).getByLabelText("Credential"), "go-main");
     expect(
-      screen.queryByLabelText("Thinking level, model 1 target 1"),
+      target(1).queryByLabelText("Thinking level"),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByLabelText("Force thinking level, model 1 target 1"),
+      target(1).queryByLabelText("Override the client's setting"),
     ).not.toBeInTheDocument();
   });
 
   it("shows the force checkbox only once a level is chosen, and resets a level the new kind lacks", async () => {
     const { user, bodies } = setup(withModel);
-    await screen.findByLabelText("Name, model 1");
+    await openModel(user, "smart");
     // Target 2 (z.ai) has no level yet: no force checkbox.
     expect(
-      screen.queryByLabelText("Force thinking level, model 1 target 2"),
+      target(2).queryByLabelText("Override the client's setting"),
     ).not.toBeInTheDocument();
 
     // Moving target 1 (level high, forced) to a kind without levels drops both.
-    await chooseOption(
-      user,
-      screen.getByLabelText("Credential, model 1 target 1"),
-      "go-main",
-    );
+    await chooseOption(user, target(1).getByLabelText("Credential"), "go-main");
     expect(
-      screen.queryByLabelText("Thinking level, model 1 target 1"),
+      target(1).queryByLabelText("Thinking level"),
     ).not.toBeInTheDocument();
     await user.click(save());
     await waitFor(() => expect(bodies).toHaveLength(1));
@@ -297,7 +278,7 @@ describe("Models screen", () => {
     const { user } = setup({ ...withModel, models: [] });
     await screen.findByText(/No models yet/);
     await user.click(screen.getByRole("button", { name: "Add model" }));
-    await user.click(screen.getByLabelText("Credential, model 1 target 1"));
+    await user.click(target(1).getByLabelText("Credential"));
     expect(await screen.findByText("go-main")).toBeInTheDocument();
     expect(screen.getByText("zai-coder")).toBeInTheDocument();
     expect(screen.queryByText("retired")).not.toBeInTheDocument();
@@ -314,18 +295,10 @@ describe("Models screen", () => {
     expect(dialog.queryByText(/main-anthropic/)).not.toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: /minimax-\*/ }));
 
-    expect(await screen.findByLabelText("Name, model 1")).toHaveValue(
-      "minimax-*",
-    );
-    expect(
-      screen.getByLabelText("Credential, model 1 target 1"),
-    ).toHaveTextContent("go-main");
-    expect(
-      screen.getByLabelText("Upstream model, model 1 target 1"),
-    ).toHaveValue("*");
-    expect(screen.getByLabelText("Format, model 1 target 1")).toHaveTextContent(
-      "Anthropic",
-    );
+    expect(await screen.findByLabelText("Model name")).toHaveValue("minimax-*");
+    expect(target(1).getByLabelText("Credential")).toHaveTextContent("go-main");
+    expect(target(1).getByLabelText("Upstream model")).toHaveValue("*");
+    expect(target(1).getByLabelText("Format")).toHaveTextContent("Anthropic");
 
     await user.click(save());
     await waitFor(() => expect(bodies).toHaveLength(1));
@@ -356,7 +329,7 @@ describe("Models screen", () => {
         },
       ],
     });
-    await screen.findByLabelText("Name, model 1");
+    await screen.findByRole("button", { name: "minimax-*" });
     await user.click(screen.getByRole("button", { name: "Add from template" }));
     const dialog = within(await screen.findByRole("dialog"));
     expect(
@@ -369,16 +342,13 @@ describe("Models screen", () => {
     const { user, bodies } = setup({ ...withModel, models: [] });
     await screen.findByText(/No models yet/);
     await user.click(screen.getByRole("button", { name: "Add model" }));
-    await user.type(screen.getByLabelText("Name, model 1"), "claude-*");
+    await user.type(dialog().getByLabelText("Model name"), "claude-*");
     await chooseOption(
       user,
-      screen.getByLabelText("Credential, model 1 target 1"),
+      target(1).getByLabelText("Credential"),
       "main-anthropic",
     );
-    await user.type(
-      screen.getByLabelText("Upstream model, model 1 target 1"),
-      "*",
-    );
+    await user.type(target(1).getByLabelText("Upstream model"), "*");
     await user.click(save());
 
     await waitFor(() => expect(bodies).toHaveLength(1));
@@ -388,48 +358,43 @@ describe("Models screen", () => {
     });
   });
 
-  it("removes a target and a model", async () => {
+  it("removes a target, and a model after asking", async () => {
+    const fast = {
+      name: "fast",
+      targets: [{ credential: "zai-coder", model: "glm-4.5-air" }],
+    };
     const { user, bodies } = setup({
       ...withModel,
-      models: [
-        ...(withModel.models ?? []),
-        {
-          name: "fast",
-          targets: [{ credential: "zai-coder", model: "glm-4.5-air" }],
-        },
-      ],
+      models: [...(withModel.models ?? []), fast],
     });
-    await screen.findByLabelText("Name, model 1");
-    await user.click(
-      screen.getByRole("button", { name: "Remove target 1, model 1" }),
-    );
-    await user.click(screen.getByRole("button", { name: "Delete model 2" }));
+    await openModel(user, "smart");
+    await user.click(dialog().getByRole("button", { name: "Remove target 1" }));
     await user.click(save());
-
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0].models).toEqual([
+    expect(bodies[0].models.map((m) => m.name)).toEqual(["smart", "fast"]);
+    expect(bodies[0].models[0].targets).toEqual([
       {
-        name: "smart",
-        strategy: "round_robin",
-        targets: [
-          {
-            credential: "zai-coder",
-            model: "glm-5",
-            thinking_level: null,
-            thinking_force: false,
-            format: "openai",
-          },
-        ],
+        credential: "zai-coder",
+        model: "glm-5",
+        thinking_level: null,
+        thinking_force: false,
+        format: "openai",
       },
     ]);
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await openModel(user, "fast");
+    await user.click(dialog().getByRole("button", { name: "Delete" }));
+    const ask = within(await screen.findByRole("alertdialog"));
+    await user.click(ask.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1].models.map((m) => m.name)).toEqual(["smart"]);
   });
 
   it("reorders targets", async () => {
     const { user, bodies } = setup(withModel);
-    await screen.findByLabelText("Name, model 1");
-    await user.click(
-      screen.getByRole("button", { name: "Move target 2 up, model 1" }),
-    );
+    await openModel(user, "smart");
+    await user.click(screen.getByRole("button", { name: "Move target 2 up" }));
     await user.click(save());
 
     await waitFor(() => expect(bodies).toHaveLength(1));
@@ -444,7 +409,8 @@ describe("Models screen", () => {
     ["my model", "Name must not contain spaces"],
   ])("rejects the model name %j", async (name, message) => {
     const { user, bodies } = setup(withModel);
-    const input = await screen.findByLabelText("Name, model 1");
+    await openModel(user, "smart");
+    const input = dialog().getByLabelText("Model name");
     await user.clear(input);
     if (name) await user.type(input, name);
     await user.click(save());
@@ -454,13 +420,10 @@ describe("Models screen", () => {
 
   it("blocks a duplicate model name with a message", async () => {
     const { user, bodies } = setup(withModel);
-    await screen.findByLabelText("Name, model 1");
+    await screen.findByRole("button", { name: "smart" });
     await user.click(screen.getByRole("button", { name: "Add model" }));
-    await user.type(screen.getByLabelText("Name, model 2"), "smart");
-    await user.type(
-      screen.getByLabelText("Upstream model, model 2 target 1"),
-      "m",
-    );
+    await user.type(dialog().getByLabelText("Model name"), "smart");
+    await user.type(target(1).getByLabelText("Upstream model"), "m");
     await user.click(save());
     expect(await screen.findByText("Name is already used")).toBeVisible();
     expect(bodies).toHaveLength(0);
@@ -476,10 +439,8 @@ describe("Models screen", () => {
         },
       ],
     });
-    await screen.findByLabelText("Name, model 1");
-    await user.click(
-      screen.getByRole("button", { name: "Remove target 1, model 1" }),
-    );
+    await openModel(user, "solo");
+    await user.click(screen.getByRole("button", { name: "Remove target 1" }));
     await user.click(save());
     expect(await screen.findByText("Add at least one target")).toBeVisible();
     expect(bodies).toHaveLength(0);
@@ -487,13 +448,10 @@ describe("Models screen", () => {
 
   it("rejects a target without an upstream model", async () => {
     const { user, bodies } = setup(withModel);
-    await user.clear(
-      await screen.findByLabelText("Upstream model, model 1 target 2"),
-    );
+    await openModel(user, "smart");
+    await user.clear(target(2).getByLabelText("Upstream model"));
     await user.click(save());
-    expect(
-      await screen.findByText(/Target 2: enter an upstream model/),
-    ).toBeVisible();
+    expect(await screen.findByText(/Enter an upstream model/)).toBeVisible();
     expect(bodies).toHaveLength(0);
   });
 
@@ -507,11 +465,11 @@ describe("Models screen", () => {
         },
       ],
     });
-    await screen.findByLabelText("Name, model 1");
-    await user.type(screen.getByLabelText("Name, model 1"), "2");
+    await openModel(user, "orphan");
+    await user.type(dialog().getByLabelText("Model name"), "2");
     await user.click(save());
     expect(
-      await screen.findByText("Target 1: credential 'gone' does not exist"),
+      await screen.findByText("This credential does not exist"),
     ).toBeVisible();
     expect(bodies).toHaveLength(0);
   });
@@ -526,11 +484,11 @@ describe("Models screen", () => {
         },
       ],
     });
-    await screen.findByLabelText("Name, model 1");
-    await user.type(screen.getByLabelText("Name, model 1"), "2");
+    await openModel(user, "parked");
+    await user.type(dialog().getByLabelText("Model name"), "2");
     await user.click(save());
     expect(
-      await screen.findByText("Target 1: credential 'retired' is disabled"),
+      await screen.findByText("This credential is disabled"),
     ).toBeVisible();
     expect(bodies).toHaveLength(0);
   });
@@ -547,14 +505,15 @@ describe("Models screen", () => {
         { status: 400 },
       ),
     );
-    const input = await screen.findByLabelText("Name, model 1");
+    await openModel(user, "smart");
+    const input = dialog().getByLabelText("Model name");
     await user.type(input, "2");
     await user.click(save());
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "references disabled credential",
     );
     expect(bodies).toHaveLength(1);
-    expect(screen.getByLabelText("Name, model 1")).toHaveValue("smart2");
+    expect(dialog().getByLabelText("Model name")).toHaveValue("smart2");
   });
 
   it("offers no editor until the config loads, and retries", async () => {
@@ -582,21 +541,20 @@ describe("Models screen", () => {
     expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
     allowed = true;
     await user.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByLabelText("Name, model 1")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Add model" }),
+    ).toBeInTheDocument();
   });
 
   it("saves a changed strategy and target order", async () => {
     const { user, bodies } = setup(withModel);
-    await chooseOption(
-      user,
-      await screen.findByLabelText("Strategy, model 1"),
-      "Failover",
-    );
+    await openModel(user, "smart");
+    await chooseOption(user, dialog().getByLabelText("Strategy"), "Failover");
     await user.click(
-      screen.getByRole("button", { name: "Move target 1 down, model 1" }),
+      screen.getByRole("button", { name: "Move target 1 down" }),
     );
     expect(
-      screen.getByRole("button", { name: "Move target 1 up, model 1" }),
+      screen.getByRole("button", { name: "Move target 1 up" }),
     ).toBeDisabled();
     await user.click(save());
     await waitFor(() => expect(bodies).toHaveLength(1));
@@ -609,10 +567,11 @@ describe("Models screen", () => {
 
   it("drops the override together with the thinking level", async () => {
     const { user, bodies } = setup(withModel);
+    await openModel(user, "smart");
     await chooseOption(
       user,
-      await screen.findByLabelText("Thinking level, model 1 target 1"),
-      "Thinking: unset",
+      target(1).getByLabelText("Thinking level"),
+      "Unset",
     );
     await user.click(save());
     await waitFor(() => expect(bodies).toHaveLength(1));
@@ -629,11 +588,9 @@ describe("Models screen", () => {
       models: [],
     });
     await user.click(await screen.findByRole("button", { name: "Add model" }));
-    await user.type(screen.getByLabelText("Name, model 1"), "smart");
+    await user.type(dialog().getByLabelText("Model name"), "smart");
     await user.click(save());
-    expect(
-      await screen.findByText("Target 1: choose a credential"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Choose a credential")).toBeInTheDocument();
     expect(bodies).toHaveLength(0);
   });
 });

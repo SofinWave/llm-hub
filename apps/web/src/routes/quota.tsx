@@ -1,95 +1,69 @@
-import { Gauge, Plus, Trash2 } from "lucide-react";
+import { Gauge, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useConfig, useQuotaStatus, useUpdateQuota } from "@/api/queries";
 import { useCan } from "@/auth/session";
 import { CredentialPicker } from "@/components/CredentialPicker";
+import { EntryCard, EntryGrid } from "@/components/common/EntryCard";
+import { ProgressBar } from "@/components/common/ProgressBar";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ListEmpty } from "@/components/ListEmpty";
-import { notifySaved, notifySaveFailed } from "@/components/notify";
-import { OptionSelect } from "@/components/OptionSelect";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { SaveBar } from "@/components/SaveBar";
-import { SectionCard } from "@/components/SectionCard";
-import { UnsavedGuard } from "@/components/UnsavedGuard";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useSectionDraft } from "@/components/useSectionDraft";
+import { useEntryEditor } from "@/components/useEntryEditor";
 import { t } from "@/i18n";
+import { formatCompact, formatDuration } from "@/lib/format";
+import type { FieldHelp } from "./accounts/fieldHelp";
+import { Field, SelectField } from "./accounts/fields";
+import { EntryDialog } from "./EntryDialog";
+import { QUOTA_HELP } from "./formHelp";
 import {
   CALENDAR_UNITS,
   type CalendarUnit,
-  matchUsage,
+  describeWindow,
   newQuota,
   type QuotaDraft,
+  type QuotaErrors,
+  type QuotaPayload,
+  type QuotaStatus,
+  ROLLING_UNITS,
+  type RollingUnit,
   toQuotaDraft,
   toQuotaPayload,
+  usageOf,
   validateQuota,
 } from "./quotaModel";
-import { type QuotaStatus, QuotaUsage } from "./quotaUsage";
 
 export function QuotaScreen() {
   const config = useConfig();
-  const update = useUpdateQuota();
-  const [restartNeeded, setRestartNeeded] = useState(false);
-  const server = useMemo(
-    () => (config.data ? (config.data.quota ?? []).map(toQuotaDraft) : null),
+  const status = useQuotaStatus(useCan("usage.read_all"));
+  const rules = useMemo(
+    () =>
+      (config.data?.quota ?? []).map((q) => toQuotaPayload(toQuotaDraft(q))),
     [config.data],
   );
-  const section = (list: QuotaDraft[]) => list.map(toQuotaPayload);
-  const {
-    draft: rules,
-    dirty,
-    showErrors,
-    edit,
-    discard,
-    revealErrors,
-    saved,
-  } = useSectionDraft(server, (d) => JSON.stringify(section(d)), update);
+  const editor = useEntryEditor({
+    entries: rules,
+    update: useUpdateQuota(),
+    toSection: (quota: QuotaPayload[]) => ({ quota }),
+    savedLabel: t("Quota"),
+  });
   const credentials = (config.data?.credentials ?? []).map((p) => p.name);
-  const errors = rules?.map(validateQuota) ?? [];
-
-  const status = useQuotaStatus(useCan("usage.read_all"));
-  const running = status.data?.quotas ?? [];
-  const usage = matchUsage(rules ? section(rules) : [], running).byRule;
-  const replaced = matchUsage(server ? section(server) : [], running).others;
-
-  const editRule = (index: number, patch: Partial<QuotaDraft>) =>
-    rules && edit(rules.map((r, i) => (i === index ? { ...r, ...patch } : r)));
-
-  const save = () => {
-    if (!rules) return;
-    revealErrors();
-    if (errors.some(Boolean)) return;
-    update.mutate(
-      { quota: section(rules) },
-      {
-        onSuccess: () => {
-          saved(rules);
-          setRestartNeeded(true);
-          notifySaved(t("Quota"));
-        },
-        onError: (e) => notifySaveFailed(t("Quota"), e),
-      },
-    );
-  };
 
   return (
     <>
-      <UnsavedGuard dirty={dirty} />
       <PageHeader
         title={t("Quota")}
         description={t(
-          "Cap how much each credential is used per time window. Leave a limit empty for unlimited.",
+          "Cap how much each credential is used per time window. Changes apply on save.",
         )}
         actions={
-          rules && (
-            <Button
-              onClick={() => edit([...rules, newQuota(credentials[0] ?? "")])}
-            >
+          config.data && (
+            <Button onClick={() => editor.add()}>
               <Plus aria-hidden />
-              {t("Add quota rule")}
+              {t("Add quota")}
             </Button>
           )
         }
@@ -98,21 +72,7 @@ export function QuotaScreen() {
       {config.error && (
         <ErrorBanner error={config.error} onRetry={() => config.refetch()} />
       )}
-      {update.isError && (
-        <ErrorBanner error={update.error} title={t("Not saved")} />
-      )}
-      {restartNeeded && (
-        <Alert>
-          <AlertTitle>{t("Restart required")}</AlertTitle>
-          <AlertDescription>
-            {t(
-              "The saved quota rules take effect after the proxy is restarted. Until then the proxy keeps enforcing its current rules, and this page keeps showing their usage.",
-            )}
-          </AlertDescription>
-        </Alert>
-      )}
       {config.isPending && !config.error && <PageSkeleton />}
-
       {status.error && (
         <ErrorBanner
           error={status.error}
@@ -121,164 +81,312 @@ export function QuotaScreen() {
         />
       )}
 
-      {rules && rules.length === 0 && (
+      {config.data && rules.length === 0 && (
         <ListEmpty
           icon={Gauge}
           title={t("No quota rules yet")}
           description={t("Add one to cap a credential's usage.")}
         />
       )}
-      {rules && rules.length > 0 && (
-        <ol className="space-y-4">
+      {rules.length > 0 && (
+        <EntryGrid label={t("Quota")}>
           {rules.map((rule, i) => (
-            <QuotaRow
-              key={rule.key}
+            <QuotaCard
+              // biome-ignore lint/suspicious/noArrayIndexKey: rules have no id and may repeat.
+              key={i}
               rule={rule}
-              index={i}
-              usage={usage[i]}
-              credentials={credentials}
-              error={showErrors ? errors[i] : undefined}
-              onChange={(patch) => editRule(i, patch)}
-              onDelete={() => edit(rules.filter((_, j) => j !== i))}
+              usage={usageOf(rule, status.data?.quotas ?? [])}
+              onOpen={() => editor.open(rule)}
             />
           ))}
-        </ol>
+        </EntryGrid>
       )}
 
-      {server && replaced.length > 0 && (
-        <SectionCard
-          title={t("Enforced until the next restart")}
-          description={t(
-            "Rules since changed or deleted that the running proxy still applies.",
-          )}
-        >
-          {replaced.map((s) => (
-            <div key={`${s.provider} ${s.window}`} className="space-y-2">
-              <h3 className="font-medium text-sm">
-                {s.provider} · {s.window}
-              </h3>
-              <QuotaUsage status={s} />
-            </div>
-          ))}
-        </SectionCard>
+      {editor.editing && (
+        <QuotaDialog
+          original={editor.editing.original}
+          credentials={credentials}
+          pending={editor.pending}
+          error={editor.error}
+          onClose={editor.close}
+          onCommit={editor.commit}
+        />
       )}
-
-      <SaveBar
-        dirty={dirty}
-        pending={update.isPending}
-        onSave={save}
-        onDiscard={discard}
-      />
     </>
   );
 }
 
-type QuotaRowProps = {
-  rule: QuotaDraft;
-  index: number;
-  /** Absent for a rule the running proxy does not have yet. */
+type Metric = QuotaStatus["requests"];
+
+function MetricRow({
+  name,
+  max,
+  metric,
+}: {
+  name: string;
+  max: number | null | undefined;
+  /** Absent while usage is not loaded. */
+  metric: Metric | undefined;
+}) {
+  return (
+    <div className="space-y-1">
+      <div className="flex justify-between gap-4 text-sm">
+        <span>{name}</span>
+        <span
+          className={max ? "tabular-nums" : "text-muted-foreground"}
+          title={max && metric ? `${metric.used} / ${max}` : undefined}
+        >
+          {max
+            ? `${metric ? formatCompact(metric.used) : "-"} / ${formatCompact(max)}`
+            : t("No limit")}
+        </span>
+      </div>
+      <ProgressBar
+        pct={max && metric ? metric.pct : 0}
+        label={t("{name} quota", { name })}
+      />
+    </div>
+  );
+}
+
+function StateBadge({ usage }: { usage: QuotaStatus | undefined }) {
+  if (!usage) return null;
+  const states = [usage.requests, usage.input_tokens, usage.output_tokens].map(
+    (m) => m.state,
+  );
+  if (states.includes("rejecting"))
+    return <Badge variant="destructive">{t("Exceeded")}</Badge>;
+  if (states.includes("warn"))
+    return <Badge variant="outline">{t("Warning")}</Badge>;
+  return null;
+}
+
+function QuotaCard({
+  rule,
+  usage,
+  onOpen,
+}: {
+  rule: QuotaPayload;
   usage: QuotaStatus | undefined;
-  credentials: readonly string[];
-  error: string | undefined;
-  onChange: (patch: Partial<QuotaDraft>) => void;
-  onDelete: () => void;
+  onOpen: () => void;
+}) {
+  const window = describeWindow(rule.window);
+  return (
+    <EntryCard
+      title={rule.provider}
+      openLabel={t("Edit quota of {provider}, {window}", {
+        provider: rule.provider,
+        window,
+      })}
+      badge={<StateBadge usage={usage} />}
+      onOpen={onOpen}
+    >
+      <p className="text-muted-foreground text-sm">
+        {window}
+        {usage && usage.window_resets_in_ms > 0 && (
+          <>
+            {" · "}
+            {t("resets in {time}", {
+              time: formatDuration(usage.window_resets_in_ms),
+            })}
+          </>
+        )}
+      </p>
+      <MetricRow
+        name={t("Requests")}
+        max={rule.max_requests}
+        metric={usage?.requests}
+      />
+      <MetricRow
+        name={t("Input tokens")}
+        max={rule.max_input_tokens}
+        metric={usage?.input_tokens}
+      />
+      <MetricRow
+        name={t("Output tokens")}
+        max={rule.max_output_tokens}
+        metric={usage?.output_tokens}
+      />
+    </EntryCard>
+  );
+}
+
+const UNIT_LABELS: Record<RollingUnit, string> = {
+  s: t("seconds"),
+  m: t("minutes"),
+  h: t("hours"),
+  d: t("days"),
 };
 
-function QuotaRow({
-  rule,
-  index,
-  usage,
+const CALENDAR_LABELS: Record<CalendarUnit, string> = {
+  minute: t("Minute"),
+  hour: t("Hour"),
+  day: t("Day"),
+};
+
+function QuotaDialog({
+  original,
   credentials,
+  pending,
   error,
-  onChange,
-  onDelete,
-}: QuotaRowProps) {
-  const n = index + 1;
-  const limitInput = (
-    label: string,
-    field: "maxRequests" | "maxInputTokens" | "maxOutputTokens",
-  ) => (
-    <Input
-      aria-label={t("{label}, rule {n}", { label, n })}
-      placeholder={label}
-      inputMode="numeric"
-      value={rule[field]}
-      onChange={(e) => onChange({ [field]: e.target.value })}
-    />
+  onClose,
+  onCommit,
+}: {
+  original: QuotaPayload | null;
+  credentials: readonly string[];
+  pending: boolean;
+  error: unknown;
+  onClose: () => void;
+  onCommit: (next: QuotaPayload | null) => void;
+}) {
+  const [draft, setDraft] = useState(() =>
+    original ? toQuotaDraft(original) : newQuota(credentials[0]),
   );
-  return (
-    <li className="space-y-3 rounded-xl border bg-card p-4 text-card-foreground">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_auto_auto]">
-        <CredentialPicker
-          label={t("Credential, rule {n}", { n })}
-          value={rule.provider}
-          credentials={credentials}
-          onChange={(provider) => onChange({ provider })}
+  const [showErrors, setShowErrors] = useState(false);
+  const errors: QuotaErrors = showErrors ? validateQuota(draft) : {};
+  const change = (patch: Partial<QuotaDraft>) =>
+    setDraft((d) => ({ ...d, ...patch }));
+
+  const submit = () => {
+    setShowErrors(true);
+    if (Object.keys(validateQuota(draft)).length === 0)
+      onCommit(toQuotaPayload(draft));
+  };
+
+  const numberField = (
+    label: string,
+    field:
+      | "maxRequests"
+      | "maxInputTokens"
+      | "maxOutputTokens"
+      | "warnPct"
+      | "rollingLength",
+    help: FieldHelp,
+    placeholder?: string,
+  ) => (
+    <Field label={label} help={help} error={errors[field]}>
+      {(id, describedBy) => (
+        <Input
+          id={id}
+          inputMode="numeric"
+          placeholder={placeholder}
+          value={draft[field]}
+          aria-describedby={describedBy}
+          aria-invalid={errors[field] ? true : undefined}
+          onChange={(e) => change({ [field]: e.target.value })}
         />
-        <OptionSelect
-          label={t("Window, rule {n}", { n })}
-          className="w-36"
-          value={rule.windowKind}
+      )}
+    </Field>
+  );
+
+  return (
+    <EntryDialog
+      title={original ? t("Edit quota") : t("Add quota")}
+      description={t(
+        "Requests over a limit are not sent through this credential.",
+      )}
+      pending={pending}
+      error={error}
+      onClose={onClose}
+      onSubmit={submit}
+      remove={
+        original
+          ? {
+              title: t("Delete the quota of {provider}?", {
+                provider: original.provider,
+              }),
+              description: t(
+                "The credential is no longer capped by this rule.",
+              ),
+              onConfirm: () => onCommit(null),
+            }
+          : undefined
+      }
+    >
+      <Field
+        label={t("Credential")}
+        help={QUOTA_HELP.credential}
+        error={errors.provider}
+      >
+        {(id, describedBy) => (
+          <CredentialPicker
+            id={id}
+            describedBy={describedBy}
+            label={t("Credential")}
+            value={draft.provider}
+            credentials={credentials}
+            onChange={(provider) => change({ provider })}
+          />
+        )}
+      </Field>
+      <div className="grid items-start gap-3 sm:grid-cols-2">
+        <SelectField
+          label={t("Window type")}
+          help={QUOTA_HELP.windowKind}
+          value={draft.windowKind}
           options={[
-            ...(rule.windowKind === "custom"
-              ? [
-                  {
-                    value: "custom",
-                    label: t("custom: {rawWindow}", {
-                      rawWindow: rule.rawWindow,
-                    }),
-                  },
-                ]
-              : []),
             { value: "rolling", label: t("Rolling") },
             { value: "calendar", label: t("Calendar") },
           ]}
           onChange={(v) =>
-            onChange({ windowKind: v as QuotaDraft["windowKind"] })
+            change({ windowKind: v as QuotaDraft["windowKind"] })
           }
         />
-        {rule.windowKind === "custom" ? (
-          <span aria-hidden />
-        ) : rule.windowKind === "rolling" ? (
-          <Input
-            aria-label={t("Rolling window, rule {n}", { n })}
-            placeholder="5h"
-            className="w-24"
-            value={rule.rolling}
-            onChange={(e) => onChange({ rolling: e.target.value })}
+        {draft.windowKind === "calendar" ? (
+          <SelectField
+            label={t("Starts again every")}
+            help={QUOTA_HELP.calendar}
+            value={draft.calendar}
+            options={CALENDAR_UNITS.map((u) => ({
+              value: u,
+              label: CALENDAR_LABELS[u],
+            }))}
+            onChange={(v) => change({ calendar: v as CalendarUnit })}
           />
         ) : (
-          <OptionSelect
-            label={t("Calendar unit, rule {n}", { n })}
-            className="w-28"
-            value={rule.calendar}
-            options={CALENDAR_UNITS.map((u) => ({ value: u, label: u }))}
-            onChange={(v) => onChange({ calendar: v as CalendarUnit })}
-          />
+          <div className="grid grid-cols-2 items-start gap-3">
+            {numberField(t("Length"), "rollingLength", QUOTA_HELP.length)}
+            <SelectField
+              label={t("Unit")}
+              help={QUOTA_HELP.length}
+              value={draft.rollingUnit}
+              options={ROLLING_UNITS.map((u) => ({
+                value: u,
+                label: UNIT_LABELS[u],
+              }))}
+              onChange={(v) => change({ rollingUnit: v as RollingUnit })}
+            />
+          </div>
         )}
-        <Button
-          size="icon"
-          variant="ghost"
-          aria-label={t("Delete rule {n}", { n })}
-          onClick={onDelete}
-        >
-          <Trash2 aria-hidden />
-        </Button>
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {limitInput(t("Max requests"), "maxRequests")}
-        {limitInput(t("Max input tokens"), "maxInputTokens")}
-        {limitInput(t("Max output tokens"), "maxOutputTokens")}
-        <Input
-          aria-label={t("Warn %, rule {n}", { n })}
-          placeholder={t("Warn %")}
-          inputMode="numeric"
-          value={rule.warnPct}
-          onChange={(e) => onChange({ warnPct: e.target.value })}
-        />
+      <div className="grid items-start gap-3 sm:grid-cols-3">
+        {numberField(
+          t("Max requests"),
+          "maxRequests",
+          QUOTA_HELP.maxRequests,
+          t("No limit"),
+        )}
+        {numberField(
+          t("Max input tokens"),
+          "maxInputTokens",
+          QUOTA_HELP.maxInputTokens,
+          t("No limit"),
+        )}
+        {numberField(
+          t("Max output tokens"),
+          "maxOutputTokens",
+          QUOTA_HELP.maxOutputTokens,
+          t("No limit"),
+        )}
       </div>
-      {error && <p className="text-destructive text-sm">{error}</p>}
-      {usage && <QuotaUsage status={usage} />}
-    </li>
+      {errors.limits && (
+        <p role="alert" className="text-destructive text-xs">
+          {errors.limits}
+        </p>
+      )}
+      <div className="grid gap-3 sm:grid-cols-3">
+        {numberField(t("Warn at (%)"), "warnPct", QUOTA_HELP.warnPct, "80")}
+      </div>
+    </EntryDialog>
   );
 }

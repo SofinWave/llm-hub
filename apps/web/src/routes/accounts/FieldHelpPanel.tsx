@@ -6,13 +6,14 @@ import { SheetDescription } from "@/components/ui/sheet";
 import { t } from "@/i18n";
 import type { FieldHelp, HelpTopic } from "./fieldHelp";
 
-const OpenHelpContext = createContext<((topic: HelpTopic) => void) | null>(
-  null,
-);
+/** A topic the form resolves, or the help itself. */
+export type HelpRef = HelpTopic | FieldHelp;
+
+const OpenHelpContext = createContext<((help: HelpRef) => void) | null>(null);
 
 type FieldHelpProviderProps = {
-  /** Resolved on every render, so the open panel follows the form. */
-  helpFor: (topic: HelpTopic) => FieldHelp;
+  /** Resolves topics on every render, so the open panel follows the form. */
+  helpFor?: (topic: HelpTopic) => FieldHelp;
   children: ReactNode;
 };
 
@@ -21,8 +22,8 @@ export function FieldHelpProvider({
   helpFor,
   children,
 }: FieldHelpProviderProps) {
-  const [topic, setTopic] = useState<HelpTopic | null>(null);
-  const help = topic && helpFor(topic);
+  const [topic, setTopic] = useState<HelpRef | null>(null);
+  const help = typeof topic === "string" ? (helpFor?.(topic) ?? null) : topic;
   return (
     <OpenHelpContext value={setTopic}>
       {children}
@@ -92,15 +93,18 @@ export function FieldHelpProvider({
   );
 }
 
+/** Opens the shared panel; null outside a `FieldHelpProvider`. */
+export const useOpenHelp = () => useContext(OpenHelpContext);
+
 /** The "?" after a field's label. */
 export function HelpButton({
   topic,
   label,
 }: {
-  topic: HelpTopic;
+  topic: HelpRef;
   label: string;
 }) {
-  const openHelp = useContext(OpenHelpContext);
+  const openHelp = useOpenHelp();
   if (!openHelp) return null;
   return <HelpIconButton label={label} onClick={() => openHelp(topic)} />;
 }

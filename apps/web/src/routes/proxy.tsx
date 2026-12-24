@@ -13,7 +13,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useSectionDraft } from "@/components/useSectionDraft";
 import { t } from "@/i18n";
+import { FieldHelpProvider } from "./accounts/FieldHelpPanel";
 import { Field, SwitchField } from "./accounts/fields";
+import { PROXY_HELP } from "./formHelp";
 
 type Draft = {
   port: string;
@@ -137,7 +139,7 @@ export function ProxyScreen() {
     draft && showErrors ? timeoutError(draft.timeout) : undefined;
 
   return (
-    <>
+    <FieldHelpProvider>
       <UnsavedGuard dirty={dirty} />
       <PageHeader
         title={t("Proxy")}
@@ -175,7 +177,7 @@ export function ProxyScreen() {
           }
         >
           <div className="grid max-w-xl gap-4">
-            <Field label={t("Port")} error={error}>
+            <Field label={t("Port")} help={PROXY_HELP.port} error={error}>
               {(id, describedBy) => (
                 <Input
                   id={id}
@@ -201,6 +203,7 @@ export function ProxyScreen() {
           <div className="grid max-w-xl gap-4">
             <SwitchField
               label={t("Sticky sessions")}
+              help={PROXY_HELP.sticky}
               hint={t(
                 "Requests with the same header values go to the same credential.",
               )}
@@ -209,6 +212,7 @@ export function ProxyScreen() {
             />
             <Field
               label={t("Affinity headers")}
+              help={PROXY_HELP.headers}
               hint={t("One header name per line.")}
             >
               {(id, describedBy) => (
@@ -234,6 +238,7 @@ export function ProxyScreen() {
           <div className="grid max-w-xl grid-cols-1 gap-4 sm:grid-cols-2">
             <Field
               label={t("Retries")}
+              help={PROXY_HELP.retries}
               error={retriesMessage}
               hint={t(
                 "Extra attempts after a 429, 5xx, 529, network error or timeout.",
@@ -251,6 +256,7 @@ export function ProxyScreen() {
             </Field>
             <Field
               label={t("Request timeout (seconds)")}
+              help={PROXY_HELP.timeout}
               error={timeoutMessage}
               hint={t(
                 "Per attempt, until the upstream starts answering. Empty means no limit.",
@@ -276,6 +282,6 @@ export function ProxyScreen() {
         onSave={save}
         onDiscard={discard}
       />
-    </>
+    </FieldHelpProvider>
   );
 }

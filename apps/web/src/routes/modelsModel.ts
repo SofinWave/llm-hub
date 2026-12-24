@@ -6,6 +6,7 @@ type Schemas = components["schemas"];
 export type ModelsSection = Schemas["ModelsSectionPayload"];
 export type Strategy = Schemas["RoutingStrategyPayload"];
 type CredentialPayload = Schemas["CredentialPayload"];
+export type ModelEntry = ModelsSection["models"][number];
 type CredentialKindInfo = Schemas["CredentialKindInfo"];
 
 export const STRATEGIES: readonly { value: Strategy; label: string }[] = [
@@ -34,7 +35,6 @@ export type TargetDraft = {
 };
 
 export type ModelDraft = {
-  key: number;
   /** Exact name or a glob such as `minimax-*`. */
   name: string;
   strategy: Strategy;
@@ -56,7 +56,6 @@ export function newTarget(credential = ""): TargetDraft {
 
 export function newModel(credential = ""): ModelDraft {
   return {
-    key: nextKey++,
     name: "",
     strategy: "failover",
     targets: [newTarget(credential)],
@@ -64,55 +63,42 @@ export function newModel(credential = ""): ModelDraft {
 }
 
 /** A model entry from one of the kind's `suggested_models`, pass-through to `credential`. */
-export function modelFromSuggestion(
+export const modelFromSuggestion = (
   suggestion: Schemas["SuggestedModel"],
   credential: string,
-): ModelDraft {
-  return {
-    key: nextKey++,
+): ModelEntry =>
+  toModelEntry({
     name: suggestion.name,
     strategy: "failover",
     targets: [
       { ...newTarget(credential), model: "*", format: suggestion.format },
     ],
-  };
-}
+  });
 
-export function toModelsDraft(
-  config: Pick<Schemas["ConfigPayload"], "models">,
-): ModelDraft[] {
-  return (config.models ?? []).map((m) => ({
+export const toModelDraft = (m: ModelEntry): ModelDraft => ({
+  name: m.name,
+  strategy: m.strategy ?? "failover",
+  targets: m.targets.map((t) => ({
     key: nextKey++,
-    name: m.name,
-    strategy: m.strategy ?? "failover",
-    targets: m.targets.map((t) => ({
-      key: nextKey++,
-      credential: t.credential,
-      model: t.model,
-      thinkingLevel: t.thinking_level || UNSET_LEVEL,
-      thinkingForce: t.thinking_force ?? false,
-      format: t.format ?? "",
-    })),
-  }));
-}
+    credential: t.credential,
+    model: t.model,
+    thinkingLevel: t.thinking_level || UNSET_LEVEL,
+    thinkingForce: t.thinking_force ?? false,
+    format: t.format ?? "",
+  })),
+});
 
-export function toModelsSection(draft: ModelDraft[]): ModelsSection {
-  return {
-    models: draft.map((m) => ({
-      name: m.name.trim(),
-      strategy: m.strategy,
-      targets: m.targets.map((t) => ({
-        credential: t.credential,
-        model: t.model.trim(),
-        thinking_level:
-          t.thinkingLevel === UNSET_LEVEL ? null : t.thinkingLevel,
-        thinking_force:
-          t.thinkingLevel === UNSET_LEVEL ? false : t.thinkingForce,
-        format: t.format === "" ? null : t.format,
-      })),
-    })),
-  };
-}
+export const toModelEntry = (m: ModelDraft): ModelEntry => ({
+  name: m.name.trim(),
+  strategy: m.strategy,
+  targets: m.targets.map((t) => ({
+    credential: t.credential,
+    model: t.model.trim(),
+    thinking_level: t.thinkingLevel === UNSET_LEVEL ? null : t.thinkingLevel,
+    thinking_force: t.thinkingLevel === UNSET_LEVEL ? false : t.thinkingForce,
+    format: t.format === "" ? null : t.format,
+  })),
+});
 
 export function moveItem<T>(items: T[], index: number, delta: -1 | 1): T[] {
   const target = index + delta;
@@ -167,62 +153,64 @@ export function withCredential(
   };
 }
 
+export type TargetErrors = Partial<
+  Record<"credential" | "model" | "thinkingLevel", string>
+>;
+export type ModelErrors = {
+  name?: string;
+  /** About the list of targets as a whole. */
+  targets?: string;
+  /** Index-aligned with the draft's targets. */
+  byTarget: TargetErrors[];
+};
+
+export const hasErrors = (e: ModelErrors) =>
+  e.name !== undefined ||
+  e.targets !== undefined ||
+  e.byTarget.some((target) => Object.keys(target).length > 0);
+
+function nameError(name: string, taken: readonly string[]) {
+  if (name === "") return t("Name is required");
+  if (/\s/.test(name)) return t("Name must not contain spaces");
+  if (taken.includes(name)) return t("Name is already used");
+  return undefined;
+}
+
+function targetErrors(target: TargetDraft, context: ModelContext) {
+  const errors: TargetErrors = {};
+  const credential = context.credentials.find(
+    (c) => c.name === target.credential,
+  );
+  if (target.credential === "") errors.credential = t("Choose a credential");
+  else if (!credential) errors.credential = t("This credential does not exist");
+  else if (credentialMode(credential) === "disabled")
+    errors.credential = t("This credential is disabled");
+  if (target.model.trim() === "")
+    errors.model = t("Enter an upstream model, or *");
+  if (
+    credential &&
+    target.thinkingLevel !== UNSET_LEVEL &&
+    !levelsFor(kindOf(context, target.credential)).includes(
+      target.thinkingLevel,
+    )
+  )
+    errors.thinkingLevel = t("This credential does not offer this level");
+  return errors;
+}
+
 /**
- * Per-model error messages (index-aligned). Convenience checks mirroring
- * the daemon's `validate_model_list`; the daemon stays the authority.
+ * Convenience checks mirroring the daemon's `validate_model_list`; the daemon
+ * stays the authority. `taken` holds the names of the other models.
  */
-export function validateModels(
-  draft: ModelDraft[],
+export function validateModel(
+  draft: ModelDraft,
+  taken: readonly string[],
   context: ModelContext,
-): (string | undefined)[] {
-  const names = draft.map((m) => m.name.trim());
-  return draft.map((m, i) => {
-    const name = names[i];
-    if (name === "") return t("Name is required");
-    if (/\s/.test(name)) return t("Name must not contain spaces");
-    if (names.indexOf(name) !== i) return t("Name is already used");
-    if (m.targets.length === 0) return t("Add at least one target");
-    for (const [index, target] of m.targets.entries()) {
-      const at = t("Target {n}", { n: index + 1 });
-      if (target.credential === "")
-        return t("{at}: choose a credential", { at });
-      const credential = context.credentials.find(
-        (c) => c.name === target.credential,
-      );
-      if (!credential) {
-        return t("{at}: credential '{credential}' does not exist", {
-          at,
-          credential: target.credential,
-        });
-      }
-      if (credentialMode(credential) === "disabled") {
-        return t("{at}: credential '{credential}' is disabled", {
-          at,
-          credential: target.credential,
-        });
-      }
-      if (target.model.trim() === "") {
-        return t(
-          "{at}: enter an upstream model (or * to pass the client's through)",
-          { at },
-        );
-      }
-      if (
-        target.thinkingLevel !== UNSET_LEVEL &&
-        !levelsFor(kindOf(context, target.credential)).includes(
-          target.thinkingLevel,
-        )
-      ) {
-        return t(
-          "{at}: thinking level '{thinkingLevel}' is not offered by '{credential}'",
-          {
-            at,
-            thinkingLevel: target.thinkingLevel,
-            credential: target.credential,
-          },
-        );
-      }
-    }
-    return undefined;
-  });
+): ModelErrors {
+  return {
+    name: nameError(draft.name.trim(), taken),
+    targets:
+      draft.targets.length === 0 ? t("Add at least one target") : undefined,
+    byTarget: draft.targets.map((target) => targetErrors(target, context)),
+  };
 }

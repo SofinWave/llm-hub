@@ -31,7 +31,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Table,
   TableBody,
@@ -44,6 +43,9 @@ import { useSectionDraft } from "@/components/useSectionDraft";
 import { t } from "@/i18n";
 import { describePermission } from "@/lib/permissions";
 import { PermissionList, UserList } from "./accessLists";
+import { FieldHelpProvider } from "./accounts/FieldHelpPanel";
+import { Field } from "./accounts/fields";
+import { ROLE_HELP } from "./formHelp";
 
 /** The role the server refuses to change or delete. */
 const ADMIN_ROLE = "admin";
@@ -67,30 +69,33 @@ function CreateRoleDialog({ onClose }: { onClose: () => void }) {
           {t("Users with this role get these permissions.")}
         </DialogDescription>
       </DialogHeader>
-      <form className="space-y-4" onSubmit={submit}>
-        <div className="space-y-2">
-          <Label htmlFor="role-name">{t("Name")}</Label>
-          <Input
-            id="role-name"
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
+      <FieldHelpProvider>
+        <form className="space-y-4" onSubmit={submit}>
+          <Field label={t("Name")} help={ROLE_HELP.name}>
+            {(id) => (
+              <Input
+                id={id}
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            )}
+          </Field>
+          <PermissionPicker
+            options={catalogue.data ?? []}
+            value={permissions}
+            onChange={setPermissions}
           />
-        </div>
-        <PermissionPicker
-          options={catalogue.data ?? []}
-          value={permissions}
-          onChange={setPermissions}
-        />
-        {create.error && (
-          <ErrorBanner error={create.error} title={t("Not saved")} />
-        )}
-        <DialogFooter>
-          <Button type="submit" disabled={create.isPending || !name.trim()}>
-            {t("Save")}
-          </Button>
-        </DialogFooter>
-      </form>
+          {create.error && (
+            <ErrorBanner error={create.error} title={t("Not saved")} />
+          )}
+          <DialogFooter>
+            <Button type="submit" disabled={create.isPending || !name.trim()}>
+              {t("Save")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </FieldHelpProvider>
     </DialogContent>
   );
 }
