@@ -677,5 +677,18 @@
   "Result": "Kết quả",
   "Duration": "Thời lượng",
   "Download {file} and unzip it.": "Tải {file} về rồi giải nén.",
-  "In Chrome open {page}, turn on Developer mode, choose {button} and pick the {folder} folder. Keep the folder: Chrome runs the extension from it.": "Trong Chrome mở {page}, bật Developer mode, bấm {button} rồi chọn thư mục {folder}. Đừng xóa thư mục này: Chrome chạy extension từ đó."
+  "In Chrome open {page}, turn on Developer mode, choose {button} and pick the {folder} folder. Keep the folder: Chrome runs the extension from it.": "Trong Chrome mở {page}, bật Developer mode, bấm {button} rồi chọn thư mục {folder}. Đừng xóa thư mục này: Chrome chạy extension từ đó.",
+  "Billed this month": "Provider tính tháng này",
+  "Through this hub (estimated)": "Qua hub (ước tính)",
+  "Difference": "Chênh lệch",
+  "A large difference means the account is also used outside this hub, or the hub's prices are off.": "Chênh lệch lớn nghĩa là tài khoản còn được dùng ngoài hub, hoặc bảng giá của hub chưa đúng.",
+  "Billed": "Provider tính",
+  "Through hub": "Qua hub",
+  "Provider's account": "Tài khoản ở provider",
+  "The provider suspended this account: {reason}": "Provider đã khóa tài khoản này: {reason}",
+  "Balance left": "Số dư còn lại",
+  "Spending limit": "Giới hạn chi",
+  "To see this month's cost per model, use a key that has the {permission} permission at the provider.": "Để xem chi phí tháng này theo model, dùng key có quyền {permission} ở provider.",
+  "Could not read this month's cost: {error}": "Không đọc được chi phí tháng này: {error}",
+  "What providers charge themselves is under {link}.": "Số tiền chính provider tính nằm ở trang {link}."
 }

@@ -413,6 +413,31 @@ impl RequestLogReadPort for PgRequestLog {
             .collect())
     }
 
+    async fn upstream_costs(
+        &self,
+        provider: &str,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<(String, f64)>, ProxyError> {
+        let rows = sqlx::query!(
+            r#"SELECT COALESCE(upstream_model, model) AS "model!",
+                      SUM(cost_usd)::float8 AS "cost_usd!"
+               FROM requests
+               WHERE provider = $1
+                 AND started_at BETWEEN to_timestamp($2::float8 / 1000)
+                                    AND to_timestamp($3::float8 / 1000)
+                 AND cost_usd IS NOT NULL
+               GROUP BY 1
+               ORDER BY 2 DESC"#,
+            provider,
+            ms(from_ms),
+            ms(to_ms),
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|r| (r.model, r.cost_usd)).collect())
+    }
+
     async fn monthly_cost(&self, provider: &str) -> Result<f64, ProxyError> {
         let cost = sqlx::query_scalar!(
             r#"SELECT COALESCE(SUM(cost_usd), 0)::float8 AS "cost!"

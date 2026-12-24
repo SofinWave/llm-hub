@@ -67,4 +67,12 @@ pub trait RequestLogReadPort: Send + Sync {
 
     /// Total cost in USD for a provider over the last 30 days.
     async fn monthly_cost(&self, provider: &str) -> Result<f64, ProxyError>;
+    /// What this provider's requests cost by our prices, per model as the
+    /// provider names it. Counts every request with a cost, finished or not.
+    async fn upstream_costs(
+        &self,
+        provider: &str,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<(String, f64)>, ProxyError>;
 }

@@ -3,8 +3,8 @@
 //! (`LiveProvider::reload`) call the same code.
 
 use super::account_usage::{
-    AnthropicAccountUsage, CodexAccountUsage, DeepSeekAccountUsage, KimiAccountUsage,
-    MinimaxAccountUsage, OpencodeGoAccountUsage, ZaiAccountUsage,
+    AnthropicAccountUsage, CodexAccountUsage, DeepInfraAccountUsage, DeepSeekAccountUsage,
+    KimiAccountUsage, MinimaxAccountUsage, OpencodeGoAccountUsage, ZaiAccountUsage,
 };
 use super::minimax_stream;
 use super::routing::{TargetSettings, TargetSpec};
@@ -278,6 +278,10 @@ pub fn build_account_usage(
                     let token = resolve_auth_token(&p.auth);
                     Arc::new(DeepSeekAccountUsage::new(p.name.clone(), token))
                 }
+                ProviderKind::Compatible(entry) if entry.slug == "deepinfra" => {
+                    let token = resolve_auth_token(&p.auth);
+                    Arc::new(DeepInfraAccountUsage::new(p.name.clone(), token))
+                }
                 ProviderKind::OpenAi | ProviderKind::Muse | ProviderKind::Compatible(_) => {
                     Arc::new(super::account_usage::noop::NoopAccountUsage)
                 }
@@ -334,7 +338,7 @@ pub struct LiveAccountUsage {
 }
 
 struct CachedAdapters {
-    names: Vec<String>,
+    built_for: Vec<(String, String)>,
     map: HashMap<String, Arc<dyn AccountUsagePort>>,
 }
 
@@ -343,7 +347,7 @@ impl LiveAccountUsage {
         Self {
             config,
             cache: Mutex::new(CachedAdapters {
-                names: Vec::new(),
+                built_for: Vec::new(),
                 map: HashMap::new(),
             }),
         }
@@ -354,22 +358,30 @@ impl AccountUsageRegistry for LiveAccountUsage {
     fn adapters(&self) -> HashMap<String, Arc<dyn AccountUsagePort>> {
         // Key on the *monitored* provider set so changing a provider's `mode`
         // rebuilds the map (disabled providers are excluded from the account
-        // tab).
-        let names = {
+        // tab), and on static keys so a replaced key is used at once.
+        let built_for = {
             let cfg = self.config.read().expect("config rwlock poisoned");
-            let mut n: Vec<String> = cfg
+            let mut n: Vec<(String, String)> = cfg
                 .credentials
                 .iter()
                 .filter(|p| p.mode.is_monitored())
-                .map(|p| p.name.clone())
+                .map(|p| {
+                    let key = match &p.auth {
+                        AuthConfig::ApiKey { value } | AuthConfig::Bearer { value } => {
+                            value.clone()
+                        }
+                        _ => String::new(),
+                    };
+                    (p.name.clone(), key)
+                })
                 .collect();
             n.sort();
             n
         };
         let mut cache = self.cache.lock().expect("account usage cache poisoned");
-        if cache.names != names {
+        if cache.built_for != built_for {
             cache.map = build_account_usage(self.config.clone());
-            cache.names = names;
+            cache.built_for = built_for;
         }
         cache.map.clone()
     }
@@ -643,6 +655,28 @@ mod tests {
             live.adapters().contains_key("claude"),
             "monitor mode exists to keep watching the account, so the adapter must stay"
         );
+    }
+
+    #[test]
+    fn live_account_usage_uses_a_replaced_key_at_once() {
+        let key = |value: &str| AuthConfig::ApiKey {
+            value: value.to_string(),
+        };
+        let deepinfra = ProviderKind::parse("deepinfra").unwrap();
+        let config = Arc::new(std::sync::RwLock::new(empty_config()));
+        config.write().unwrap().credentials.push(credential_of(
+            "di",
+            deepinfra,
+            key("old"),
+            None,
+            None,
+        ));
+        let live = LiveAccountUsage::new(config.clone());
+        let first = live.adapters()["di"].clone();
+        assert!(Arc::ptr_eq(&first, &live.adapters()["di"]));
+
+        config.write().unwrap().credentials[0].auth = key("new");
+        assert!(!Arc::ptr_eq(&first, &live.adapters()["di"]));
     }
 
     #[test]

@@ -324,6 +324,7 @@ fn payload_to_usage(provider: String, p: UsagePayload) -> ProviderAccountUsage {
         plan: None,
         windows,
         model_usage: None,
+        billing: None,
     }
 }
 

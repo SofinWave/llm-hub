@@ -125,6 +125,20 @@ fn render_provider(lines: &mut Vec<ratatui::text::Line>, p: &hub_api::ProviderAc
         render_window(lines, window);
     }
 
+    if let Some(b) = &p.billing {
+        if let Some(balance) = b.balance_usd {
+            lines.push(ratatui::text::Line::raw(format!(
+                "│  Balance left:  ${balance:.2}"
+            )));
+        }
+        if let Some(period) = &b.period {
+            lines.push(ratatui::text::Line::raw(format!(
+                "│  Billed this month:  ${:.2}",
+                period.billed_usd
+            )));
+        }
+    }
+
     // Separator: data below comes from proxy request log (estimated).
     let has_proxy_data = p.monthly_cost_usd.is_some()
         || p.model_usage
@@ -310,6 +324,7 @@ mod tests {
             model_usage: None,
             error_message: None,
             monthly_cost_usd: None,
+            billing: None,
         }
     }
 

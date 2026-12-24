@@ -81,6 +81,15 @@ describe("Usage screen", () => {
     expect(queries[0].get("to")).toMatch(/^\d+$/);
   });
 
+  it("leads to what the providers charge", async () => {
+    setup(summary);
+    await screen.findByTestId("daily-chart");
+    const main = within(screen.getByRole("main"));
+    expect(
+      main.getByRole("link", { name: "Balances & limits" }),
+    ).toHaveAttribute("href", "/admin/balances");
+  });
+
   it("sorts models by cost (default) and by tokens", async () => {
     const { user } = setup(summary);
     await screen.findByText("pricey-small");

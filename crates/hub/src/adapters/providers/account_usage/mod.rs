@@ -2,6 +2,7 @@
 
 pub mod anthropic;
 pub mod codex;
+pub mod deepinfra;
 pub mod deepseek;
 pub mod kimi;
 pub mod minimax;
@@ -11,6 +12,7 @@ pub mod zai;
 
 pub use anthropic::AnthropicAccountUsage;
 pub use codex::CodexAccountUsage;
+pub use deepinfra::DeepInfraAccountUsage;
 pub use deepseek::DeepSeekAccountUsage;
 pub use kimi::KimiAccountUsage;
 pub use minimax::MinimaxAccountUsage;

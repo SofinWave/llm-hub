@@ -219,6 +219,7 @@ fn provider_usage_from_headers(
         plan: None,
         windows,
         model_usage: None,
+        billing: None,
     })
 }
 
@@ -588,6 +589,7 @@ mod tests {
             plan: None,
             windows: vec![],
             model_usage: None,
+            billing: None,
         };
         assert!(!is_retriable(&ProbeOutcome::Success(usage)));
     }

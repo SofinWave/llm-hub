@@ -359,6 +359,23 @@ impl RequestLogReadPort for InMemoryRequestLog {
         Ok(rows)
     }
 
+    async fn upstream_costs(
+        &self,
+        provider: &str,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<(String, f64)>, ProxyError> {
+        let mut by_model: BTreeMap<String, f64> = BTreeMap::new();
+        for r in self
+            .completed_in(from_ms, to_ms, &RequestScope::default())
+            .iter()
+            .filter(|r| r.provider == provider)
+        {
+            let model = r.upstream_model.as_ref().unwrap_or(&r.model);
+            *by_model.entry(model.clone()).or_default() += r.cost_usd.unwrap_or(0.0);
+        }
+        Ok(by_model.into_iter().collect())
+    }
     async fn monthly_cost(&self, provider: &str) -> Result<f64, ProxyError> {
         let now = chrono::Utc::now().timestamp_millis();
         Ok(self

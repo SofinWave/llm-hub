@@ -12,7 +12,8 @@ use hub::application::errors::ProxyError;
 use hub::application::ports::{AccountUsagePort, ModelBreakdownRow, RequestLogReadPort};
 use hub::application::use_cases::admin::GetAccountUsage;
 use hub::domain::account_usage::{
-    AccountUsageStatus, ModelUsageSnapshot, ProviderAccountUsage, UsageWindow,
+    AccountBilling, AccountUsageStatus, BilledModel, BilledPeriod, ModelUsageSnapshot,
+    ProviderAccountUsage, UsageWindow,
 };
 use hub_api::AccountUsageResponse;
 use tower::ServiceExt;
@@ -37,6 +38,7 @@ impl AccountUsagePort for StubUsage {
 #[derive(Default)]
 struct StubRead {
     rows: Vec<ModelBreakdownRow>,
+    upstream: Vec<(String, f64)>,
     monthly_cost: f64,
 }
 #[async_trait::async_trait]
@@ -102,6 +104,14 @@ impl RequestLogReadPort for StubRead {
             })
             .collect())
     }
+    async fn upstream_costs(
+        &self,
+        _: &str,
+        _: i64,
+        _: i64,
+    ) -> Result<Vec<(String, f64)>, ProxyError> {
+        Ok(self.upstream.clone())
+    }
     async fn monthly_cost(&self, _: &str) -> Result<f64, ProxyError> {
         Ok(self.monthly_cost)
     }
@@ -133,6 +143,7 @@ async fn account_usage_endpoint_returns_merged_providers() {
             period_end_ms: 1_746_292_800_000,
             model_breakdown: vec![],
         }),
+        billing: None,
     };
 
     let mut map = HashMap::new();
@@ -230,6 +241,7 @@ async fn the_request_log_fills_in_model_usage_and_monthly_cost() {
         plan: None,
         windows: vec![],
         model_usage: None,
+        billing: None,
     };
     let mut map = HashMap::new();
     map.insert(
@@ -247,6 +259,7 @@ async fn the_request_log_fills_in_model_usage_and_monthly_cost() {
     let read = StubRead {
         rows: vec![row("a", 100, 2), row("b", 50, 1)],
         monthly_cost: 12.5,
+        ..Default::default()
     };
 
     let out = GetAccountUsage::new(Arc::new(map), Arc::new(read))
@@ -258,4 +271,60 @@ async fn the_request_log_fills_in_model_usage_and_monthly_cost() {
     assert_eq!((models.total_tokens, models.total_calls), (150, 3));
     assert_eq!(models.model_breakdown[1].model, "b");
     assert_eq!(models.model_breakdown[1].cost_usd, 0.5);
+}
+
+/// The provider's bill and our own log are matched by the provider's model
+/// names; a model only one of them knows is kept.
+#[tokio::test]
+async fn a_bill_is_set_against_what_went_through_the_hub() {
+    let billed = |model: &str, cost_usd| BilledModel {
+        model: model.into(),
+        cost_usd,
+    };
+    let usage = ProviderAccountUsage {
+        provider: "di".to_string(),
+        status: AccountUsageStatus::Available,
+        plan: None,
+        windows: vec![],
+        model_usage: None,
+        billing: Some(AccountBilling {
+            balance_usd: Some(4.74),
+            period: Some(BilledPeriod {
+                from_ms: 1_000,
+                total_usd: 6.0,
+                models: vec![billed("Qwen/Qwen3", 4.0), billed("elsewhere", 2.0)],
+            }),
+            ..Default::default()
+        }),
+    };
+    let map = HashMap::from([(
+        "di".to_string(),
+        Arc::new(StubUsage {
+            result: Some(Ok(usage)),
+        }) as Arc<dyn AccountUsagePort>,
+    )]);
+    let read = StubRead {
+        upstream: vec![("qwen/qwen3".into(), 3.5), ("just-now".into(), 0.25)],
+        ..Default::default()
+    };
+    let out = GetAccountUsage::new(Arc::new(map), Arc::new(read))
+        .execute()
+        .await;
+    let billing = out.providers[0].billing.as_ref().unwrap();
+    assert_eq!(billing.balance_usd, Some(4.74));
+    let period = billing.period.as_ref().unwrap();
+    assert_eq!((period.billed_usd, period.hub_usd), (6.0, Some(3.75)));
+    let models: Vec<_> = period
+        .models
+        .iter()
+        .map(|m| (m.model.as_str(), m.billed_usd, m.hub_usd))
+        .collect();
+    assert_eq!(
+        models,
+        [
+            ("Qwen/Qwen3", Some(4.0), Some(3.5)),
+            ("elsewhere", Some(2.0), None),
+            ("just-now", None, Some(0.25)),
+        ]
+    );
 }

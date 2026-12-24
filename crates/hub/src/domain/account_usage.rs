@@ -8,6 +8,35 @@ pub struct ProviderAccountUsage {
     pub plan: Option<String>,
     pub windows: Vec<UsageWindow>,
     pub model_usage: Option<ModelUsageSnapshot>,
+    pub billing: Option<AccountBilling>,
+}
+
+/// Money on a pay-as-you-go account, as the provider itself counts it.
+#[derive(Debug, Clone, Default)]
+pub struct AccountBilling {
+    /// What is left to spend; negative when money is owed.
+    pub balance_usd: Option<f64>,
+    pub spend_limit_usd: Option<f64>,
+    /// Why the provider suspended the account, if it did.
+    pub suspend_reason: Option<String>,
+    pub period: Option<BilledPeriod>,
+    /// The permission the key lacks to read `period`.
+    pub missing_permission: Option<String>,
+    pub period_error: Option<String>,
+}
+
+/// Cost since the start of the provider's current billing period.
+#[derive(Debug, Clone)]
+pub struct BilledPeriod {
+    pub from_ms: i64,
+    pub total_usd: f64,
+    pub models: Vec<BilledModel>,
+}
+
+#[derive(Debug, Clone)]
+pub struct BilledModel {
+    pub model: String,
+    pub cost_usd: f64,
 }
 
 /// Whether the adapter could retrieve usage data.

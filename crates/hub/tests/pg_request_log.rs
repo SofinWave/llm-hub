@@ -434,6 +434,26 @@ async fn model_breakdown_and_monthly_cost(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn upstream_costs_use_the_providers_model_names(pool: PgPool) {
+    let now = chrono::Utc::now().timestamp_millis();
+    seed_completed(&pool, "a", now - 1_000, "di", "smart", 1, 1, 0, 0, 1.5).await;
+    seed_completed(&pool, "b", now - 2_000, "di", "Qwen/Q", 1, 1, 0, 0, 0.5).await;
+    seed_completed(&pool, "c", now - 3_000, "di", "other", 1, 1, 0, 0, 0.25).await;
+    seed_completed(&pool, "old", now - 90_000, "di", "other", 1, 1, 0, 0, 9.0).await;
+    seed_completed(&pool, "y", now - 1_000, "zai", "Qwen/Q", 1, 1, 0, 0, 9.0).await;
+    sqlx::query("UPDATE requests SET upstream_model = 'Qwen/Q', status = 'aborted' WHERE id = 'a'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let costs = repo(&pool)
+        .upstream_costs("di", now - 60_000, now)
+        .await
+        .unwrap();
+    assert_eq!(costs, [("Qwen/Q".to_string(), 2.0), ("other".into(), 0.25)]);
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn nul_bytes_in_text_are_stored_replaced(pool: PgPool) {
     // Postgres text cannot hold NUL; an upstream error body or a client's
     // model name may contain one, and the row must still be written.
