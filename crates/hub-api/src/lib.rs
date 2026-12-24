@@ -157,6 +157,25 @@ pub struct SettingsPayload {
     pub router: Option<RouterSettingsPayload>,
 }
 
+/// `GET /api/admin/models/route?model=…`: what a request for that model name
+/// would use. No targets means the hub would refuse it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ModelRoutePayload {
+    /// Name of the matching model entry. Absent when nothing matches, or when
+    /// `credential/model` names the credential itself.
+    pub model: Option<String>,
+    pub strategy: Option<RoutingStrategyPayload>,
+    /// In list order; credentials in monitor mode are left out.
+    pub targets: Vec<ModelRouteTargetPayload>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ModelRouteTargetPayload {
+    pub credential: String,
+    /// The model name sent to the provider.
+    pub model: String,
+}
+
 // ---- Credential kinds ----
 
 /// `GET /api/admin/credential-kinds` — one entry per credential kind, in the

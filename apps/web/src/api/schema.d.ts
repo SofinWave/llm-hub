@@ -244,6 +244,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/models/route": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["find_route_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/oauth/anthropic/complete": {
         parameters: {
             query?: never;
@@ -1212,6 +1228,25 @@ export interface components {
             name: string;
             strategy?: components["schemas"]["RoutingStrategyPayload"];
             targets: components["schemas"]["ModelTargetPayload"][];
+        };
+        /**
+         * @description `GET /api/admin/models/route?model=…`: what a request for that model name
+         *     would use. No targets means the hub would refuse it.
+         */
+        ModelRoutePayload: {
+            /**
+             * @description Name of the matching model entry. Absent when nothing matches, or when
+             *     `credential/model` names the credential itself.
+             */
+            model?: string | null;
+            strategy?: null | components["schemas"]["RoutingStrategyPayload"];
+            /** @description In list order; credentials in monitor mode are left out. */
+            targets: components["schemas"]["ModelRouteTargetPayload"][];
+        };
+        ModelRouteTargetPayload: {
+            credential: string;
+            /** @description The model name sent to the provider. */
+            model: string;
         };
         /**
          * @description One target of a model entry: the credential, the upstream model sent to
@@ -2234,6 +2269,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    find_route_handler: {
+        parameters: {
+            query: {
+                /** @description The model name a client would ask for. */
+                model: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What would serve that model name; nothing is sent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelRoutePayload"];
                 };
             };
         };

@@ -10,8 +10,8 @@ use super::builder::{BuildError, build_from_config};
 use crate::application::config_gate::ConfigGate;
 use crate::application::errors::ProxyError;
 use crate::application::ports::{
-    FormatSupport, Provider, QuotaPort, QuotaSeedRow, RequestLogReadPort, UpstreamResponse,
-    UsageParser,
+    FormatSupport, Provider, QuotaPort, QuotaSeedRow, RequestLogReadPort, RouteMatch,
+    UpstreamResponse, UsageParser,
 };
 use crate::config::{Config, QuotaRule};
 use crate::domain::UsageRecord;
@@ -112,6 +112,10 @@ impl Provider for LiveProvider {
 
     fn supported_formats(&self) -> FormatSupport {
         self.current().supported_formats()
+    }
+
+    fn find_route(&self, model: &str) -> Option<RouteMatch> {
+        self.current().find_route(model)
     }
 
     fn pricing_prefix(&self, credential: &str) -> Option<&'static str> {

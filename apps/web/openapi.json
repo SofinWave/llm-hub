@@ -663,6 +663,37 @@
         }
       }
     },
+    "/api/admin/models/route": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "find_route_handler",
+        "parameters": [
+          {
+            "name": "model",
+            "in": "query",
+            "description": "The model name a client would ask for.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What would serve that model name; nothing is sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelRoutePayload"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/oauth/anthropic/complete": {
       "post": {
         "tags": [
@@ -3081,6 +3112,55 @@
             "items": {
               "$ref": "#/components/schemas/ModelTargetPayload"
             }
+          }
+        }
+      },
+      "ModelRoutePayload": {
+        "type": "object",
+        "description": "`GET /api/admin/models/route?model=…`: what a request for that model name\nwould use. No targets means the hub would refuse it.",
+        "required": [
+          "targets"
+        ],
+        "properties": {
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name of the matching model entry. Absent when nothing matches, or when\n`credential/model` names the credential itself."
+          },
+          "strategy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RoutingStrategyPayload"
+              }
+            ]
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelRouteTargetPayload"
+            },
+            "description": "In list order; credentials in monitor mode are left out."
+          }
+        }
+      },
+      "ModelRouteTargetPayload": {
+        "type": "object",
+        "required": [
+          "credential",
+          "model"
+        ],
+        "properties": {
+          "credential": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string",
+            "description": "The model name sent to the provider."
           }
         }
       },

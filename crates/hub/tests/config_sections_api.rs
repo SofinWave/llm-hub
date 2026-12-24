@@ -51,6 +51,7 @@ async fn start() -> String {
             live.clone(),
             http.clone(),
         )),
+        find_route: Arc::new(hub::application::use_cases::FindRoute::new(live.clone())),
         get_credential_kinds: Arc::new(GetCredentialKinds::new()),
         patch_config: Arc::new(PatchConfig::new(
             cfg.clone(),
@@ -635,4 +636,52 @@ async fn catalog_credentials_can_be_added_and_need_a_url() {
         .map(|c| (c.name.as_str(), c.kind.as_str()))
         .collect();
     assert_eq!(names, [("base", "anthropic"), ("groq-1", "groq")]);
+}
+
+#[tokio::test]
+async fn model_route_says_what_would_serve_a_name() {
+    let base = start().await;
+    let client = reqwest::Client::new();
+    let r = client
+        .put(format!("{base}/api/admin/models"))
+        .json(&json!({"models": [
+            {"name": "smart", "strategy": "round_robin", "targets": [
+                {"credential": "base", "model": "claude-a"},
+                {"credential": "base", "model": "claude-b"},
+            ]},
+            {"name": "claude-*", "targets": [{"credential": "base", "model": "*"}]},
+        ]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+
+    let find = async |model: &str| -> serde_json::Value {
+        client
+            .get(format!("{base}/api/admin/models/route"))
+            .query(&[("model", model)])
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    };
+    let to = |model: &str| json!({"credential": "base", "model": model});
+    assert_eq!(
+        find("smart").await,
+        json!({"model": "smart", "strategy": "round_robin", "targets": [to("claude-a"), to("claude-b")]})
+    );
+    assert_eq!(
+        find("claude-x").await,
+        json!({"model": "claude-*", "strategy": "failover", "targets": [to("claude-x")]})
+    );
+    // Names the credential itself, past the model list.
+    assert_eq!(
+        find("base/other").await,
+        json!({"model": null, "strategy": null, "targets": [to("other")]})
+    );
+    for unserved in ["gpt-5", "typo/other"] {
+        assert_eq!(find(unserved).await["targets"], json!([]), "{unserved}");
+    }
 }

@@ -67,6 +67,20 @@ export function useCredentialKinds() {
   });
 }
 
+/** Where a request for `model` would go. Under `config`, so a save asks again. */
+export function useModelRoute(model: string) {
+  return useQuery({
+    queryKey: [...queryKeys.config, "route", model],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/admin/models/route", {
+          params: { query: { model } },
+        }),
+      ),
+    enabled: model !== "",
+  });
+}
+
 /**
  * Base for every config-writing mutation hook: refetches `["config"]` after
  * a successful save. Screen hooks wrap it, e.g.

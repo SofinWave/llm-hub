@@ -3,6 +3,7 @@
 pub mod admin;
 pub mod collected_usage;
 pub mod credential_kinds;
+pub mod find_route;
 pub mod handle_messages;
 pub mod list_models;
 pub mod muse_video;
@@ -14,6 +15,7 @@ pub use admin::{
 };
 pub use collected_usage::CollectedUsage;
 pub use credential_kinds::GetCredentialKinds;
+pub use find_route::FindRoute;
 pub use handle_messages::{
     CountTokensInput, CountTokensOutput, HandleMessages, HandleMessagesInput, HandleMessagesOutput,
 };

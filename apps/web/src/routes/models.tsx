@@ -1,13 +1,7 @@
-import {
-  ArrowDown,
-  ArrowUp,
-  Boxes,
-  LayoutTemplate,
-  Plus,
-  X,
-} from "lucide-react";
+import { ArrowDown, ArrowUp, Boxes, ChevronRight, Plus, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useConfig, useCredentialKinds, useUpdateModels } from "@/api/queries";
+import { CopyButton } from "@/components/CopyButton";
 import { CredentialPicker } from "@/components/CredentialPicker";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ListEmpty } from "@/components/ListEmpty";
@@ -39,8 +33,11 @@ import { CheckboxField, Field, SelectField } from "./accounts/fields";
 import { EntryDialog } from "./EntryDialog";
 import { MODEL_HELP } from "./formHelp";
 import {
+  describeModel,
+  exampleRequest,
   FORMATS,
   hasErrors,
+  isWildcard,
   levelsFor,
   type ModelContext,
   type ModelDraft,
@@ -54,17 +51,20 @@ import {
   selectableCredentials,
   type TargetDraft,
   type TargetErrors,
+  targetLabel,
   toModelDraft,
   toModelEntry,
   UNSET_LEVEL,
   validateModel,
   withCredential,
 } from "./modelsModel";
+import { PurposeList } from "./PurposeList";
+import { RouteCheck } from "./RouteCheck";
 
 export function ModelsScreen() {
   const config = useConfig();
   const kindsQuery = useCredentialKinds();
-  const [templateOpen, setTemplateOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
   const models = useMemo(
     () => (config.data?.models ?? []).map((m) => toModelEntry(toModelDraft(m))),
     [config.data],
@@ -86,20 +86,14 @@ export function ModelsScreen() {
       <PageHeader
         title={t("Models")}
         description={t(
-          "The names clients can ask for, and which credentials serve them. Changes apply on save.",
+          "An app sends the hub a model name. This list decides which account and which real model answer it. Changes apply on save.",
         )}
         actions={
           config.data && (
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setTemplateOpen(true)}>
-                <LayoutTemplate aria-hidden />
-                {t("Add from template")}
-              </Button>
-              <Button onClick={() => editor.add()}>
-                <Plus aria-hidden />
-                {t("Add model")}
-              </Button>
-            </div>
+            <Button onClick={() => setAdding(true)}>
+              <Plus aria-hidden />
+              {t("Add model")}
+            </Button>
           )
         }
       />
@@ -116,25 +110,34 @@ export function ModelsScreen() {
       {config.isPending && !loadError && <PageSkeleton />}
 
       {config.data && models.length === 0 && (
-        <ListEmpty
-          icon={Boxes}
-          title={t("No models yet")}
-          description={t(
-            "Give clients a model name, like “smart” or “minimax-*”, and serve it from one or more credentials.",
-          )}
-        />
+        <div className="grid gap-4">
+          <ListEmpty
+            icon={Boxes}
+            title={t("No models yet")}
+            description={t(
+              "Until you add one, apps can only ask for a credential directly, like “my-claude/claude-opus-5-6”. What do you need?",
+            )}
+          />
+          <PurposeList
+            credentials={selectableCredentials(context.credentials)}
+            onPick={editor.add}
+          />
+        </div>
       )}
       {models.length > 0 && (
-        <ModelsTable models={models} onOpen={editor.open} />
+        <div className="grid gap-4">
+          <RouteCheck />
+          <ModelsTable models={models} onOpen={editor.open} />
+        </div>
       )}
 
-      <TemplateDialog
-        open={templateOpen}
-        onOpenChange={setTemplateOpen}
+      <AddModelDialog
+        open={adding}
+        onOpenChange={setAdding}
         context={context}
         taken={models.map((m) => m.name)}
         onPick={(model) => {
-          setTemplateOpen(false);
+          setAdding(false);
           editor.add(model);
         }}
       />
@@ -159,7 +162,7 @@ export function ModelsScreen() {
   );
 }
 
-type TemplateDialogProps = {
+type AddModelDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   context: ModelContext;
@@ -168,17 +171,17 @@ type TemplateDialogProps = {
   onPick: (model: ModelEntry) => void;
 };
 
-/** Offers each usable credential's kind `suggested_models` as ready-made entries. */
-function TemplateDialog({
+/** Asks what the model is for, then offers what the credentials' kinds suggest. */
+function AddModelDialog({
   open,
   onOpenChange,
   context,
   taken,
   onPick,
-}: TemplateDialogProps) {
-  const usable = new Set(selectableCredentials(context.credentials));
+}: AddModelDialogProps) {
+  const usable = selectableCredentials(context.credentials);
   const offers = context.credentials
-    .filter((c) => usable.has(c.name))
+    .filter((c) => usable.includes(c.name))
     .flatMap((c) =>
       (context.kinds.find((k) => k.kind === c.kind)?.suggested_models ?? [])
         .filter((s) => !taken.includes(s.name))
@@ -186,41 +189,38 @@ function TemplateDialog({
     );
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{t("Add from template")}</DialogTitle>
+          <DialogTitle>{t("What do you need?")}</DialogTitle>
           <DialogDescription>
-            {t(
-              "Suggested models for your credentials. Each passes the client's model name through to one credential, with the wire format that kind needs.",
-            )}
+            {t("Pick the closest one. You can change everything afterwards.")}
           </DialogDescription>
         </DialogHeader>
-        {offers.length === 0 ? (
-          <p className="text-muted-foreground text-sm">
-            {t(
-              "No suggestions for your credentials, or they are already added.",
-            )}
-          </p>
-        ) : (
-          <ul className="grid gap-2">
-            {offers.map(({ credential, suggestion }) => (
-              <li key={`${credential}/${suggestion.name}`}>
-                <Button
-                  variant="outline"
-                  className="w-full justify-start font-normal"
-                  onClick={() =>
-                    onPick(modelFromSuggestion(suggestion, credential))
-                  }
-                >
-                  <span className="font-mono">{suggestion.name}</span>
-                  <span className="text-muted-foreground">
-                    {t("via {credential}", { credential })} ·{" "}
-                    {suggestion.format}
-                  </span>
-                </Button>
-              </li>
-            ))}
-          </ul>
+        <PurposeList credentials={usable} onPick={onPick} />
+        {offers.length > 0 && (
+          <section className="grid gap-2">
+            <h3 className="font-medium text-sm">
+              {t("Ready-made for your credentials")}
+            </h3>
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {offers.map(({ credential, suggestion }) => (
+                <li key={`${credential}/${suggestion.name}`}>
+                  <Button
+                    variant="outline"
+                    className="w-full justify-start font-normal"
+                    onClick={() =>
+                      onPick(modelFromSuggestion(suggestion, credential))
+                    }
+                  >
+                    <span className="font-mono">{suggestion.name}</span>
+                    <span className="truncate text-muted-foreground">
+                      {t("via {credential}", { credential })}
+                    </span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
       </DialogContent>
     </Dialog>
@@ -240,15 +240,16 @@ function ModelsTable({
         <TableHeader>
           <TableRow>
             <TableHead>{t("Model name")}</TableHead>
-            <TableHead>{t("Strategy")}</TableHead>
+            <TableHead>{t("With several targets")}</TableHead>
             <TableHead>{t("Targets")}</TableHead>
+            <TableHead className="sr-only">{t("Copy")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {models.map((model) => (
             <TableRow
               key={model.name}
-              className="cursor-pointer"
+              className="h-12 cursor-pointer"
               onClick={() => onOpen(model)}
             >
               <TableCell>
@@ -271,6 +272,18 @@ function ModelsTable({
               <TableCell>
                 <TargetNames targets={model.targets} />
               </TableCell>
+              {/* Copying must not open the row. */}
+              <TableCell
+                className="text-right"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {!isWildcard(model.name) && (
+                  <CopyButton
+                    value={model.name}
+                    label={t("Copy {label}", { label: model.name })}
+                  />
+                )}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -281,14 +294,12 @@ function ModelsTable({
 
 /** The first target, and how many follow, so that every row is one line. */
 function TargetNames({ targets }: { targets: ModelEntry["targets"] }) {
-  const name = (target: ModelEntry["targets"][number]) =>
-    `${target.credential} → ${target.model === "*" ? t("same name") : target.model}`;
   const [first, ...others] = targets;
   return (
     <span className="flex items-center gap-2 whitespace-nowrap">
-      {first && name(first)}
+      {first && targetLabel(first)}
       {others.length > 0 && (
-        <Badge variant="outline" title={targets.map(name).join("\n")}>
+        <Badge variant="outline" title={targets.map(targetLabel).join("\n")}>
           {t("and {n} more", { n: others.length })}
         </Badge>
       )}
@@ -324,6 +335,7 @@ function ModelDialog({
   );
   const [showErrors, setShowErrors] = useState(false);
   const errors = showErrors ? validateModel(draft, taken, context) : null;
+  const summary = describeModel(draft);
   const setTargets = (targets: TargetDraft[]) =>
     setDraft((d) => ({ ...d, targets }));
 
@@ -377,15 +389,17 @@ function ModelDialog({
             />
           )}
         </Field>
-        <SelectField
-          label={t("Strategy")}
-          help={MODEL_HELP.strategy}
-          value={draft.strategy}
-          options={STRATEGIES}
-          onChange={(strategy) =>
-            setDraft((d) => ({ ...d, strategy: strategy as Strategy }))
-          }
-        />
+        {draft.targets.length > 1 && (
+          <SelectField
+            label={t("With several targets")}
+            help={MODEL_HELP.strategy}
+            value={draft.strategy}
+            options={STRATEGIES}
+            onChange={(strategy) =>
+              setDraft((d) => ({ ...d, strategy: strategy as Strategy }))
+            }
+          />
+        )}
       </div>
       <ol className="grid gap-3">
         {draft.targets.map((target, i) => (
@@ -418,7 +432,31 @@ function ModelDialog({
         <Plus aria-hidden />
         {t("Add target")}
       </Button>
+      {summary && (
+        <p role="status" className="rounded-lg bg-muted p-3 text-sm">
+          {summary}
+        </p>
+      )}
+      {original && <HowToCall name={original.name} />}
     </EntryDialog>
+  );
+}
+
+/** For the name as saved: an app cannot use an edit that is not saved yet. */
+function HowToCall({ name }: { name: string }) {
+  const command = exampleRequest(window.location.origin, name);
+  return (
+    <details>
+      <summary className="cursor-pointer font-medium text-sm">
+        {t("Call it from an app")}
+      </summary>
+      <div className="mt-2 grid justify-items-start gap-2">
+        <pre className="max-w-full overflow-x-auto rounded-lg border p-3 font-mono text-xs">
+          {command}
+        </pre>
+        <CopyButton value={command} label={t("Copy the example request")} />
+      </div>
+    </details>
   );
 }
 
@@ -459,6 +497,13 @@ function TargetFields({
   if (!levelOptions.includes(target.thinkingLevel)) {
     levelOptions.push(target.thinkingLevel);
   }
+  const [advanced, setAdvanced] = useState(false);
+  // An error in there must be seen.
+  const showAdvanced = advanced || errors.thinkingLevel !== undefined;
+  const chosen = [
+    FORMATS.find((f) => f.value !== "" && f.value === target.format)?.label,
+    hasLevel ? target.thinkingLevel : undefined,
+  ].filter((v) => v !== undefined);
   return (
     <li>
       <fieldset
@@ -519,7 +564,7 @@ function TargetFields({
             )}
           </Field>
           <Field
-            label={t("Upstream model")}
+            label={t("Model at the provider")}
             help={MODEL_HELP.model}
             error={errors.model}
           >
@@ -527,7 +572,7 @@ function TargetFields({
               <Input
                 id={id}
                 className="font-mono"
-                placeholder={t("glm-5, or * for the client's")}
+                placeholder={t("glm-5, or * for the same name")}
                 value={target.model}
                 aria-describedby={describedBy}
                 aria-invalid={errors.model ? true : undefined}
@@ -535,50 +580,75 @@ function TargetFields({
               />
             )}
           </Field>
-          <SelectField
-            label={t("Format")}
-            help={MODEL_HELP.format}
-            value={target.format}
-            options={FORMATS}
-            onChange={(format) => onChange({ ...target, format })}
-          />
-          {(levels.length > 0 || hasLevel) && (
-            <Field
-              label={t("Thinking level")}
-              help={MODEL_HELP.thinkingLevel}
-              error={errors.thinkingLevel}
-            >
-              {(id, describedBy) => (
-                <OptionSelect
-                  id={id}
-                  describedBy={describedBy}
-                  value={target.thinkingLevel}
-                  options={levelOptions.map((v) => ({
-                    value: v,
-                    label: v === UNSET_LEVEL ? t("Unset") : v,
-                  }))}
-                  onChange={(thinkingLevel) =>
-                    onChange({
-                      ...target,
-                      thinkingLevel,
-                      thinkingForce:
-                        thinkingLevel === UNSET_LEVEL
-                          ? false
-                          : target.thinkingForce,
-                    })
-                  }
-                />
-              )}
-            </Field>
-          )}
         </div>
-        {hasLevel && (
-          <CheckboxField
-            label={t("Override the client's setting")}
-            help={MODEL_HELP.thinkingForce}
-            checked={target.thinkingForce}
-            onChange={(thinkingForce) => onChange({ ...target, thinkingForce })}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="-ml-2 w-fit"
+          aria-expanded={showAdvanced}
+          onClick={() => setAdvanced(!showAdvanced)}
+        >
+          <ChevronRight
+            aria-hidden
+            className={showAdvanced ? "rotate-90" : undefined}
           />
+          {t("Advanced")}
+          {chosen.length > 0 && (
+            <span className="text-muted-foreground">{chosen.join(", ")}</span>
+          )}
+        </Button>
+        {showAdvanced && (
+          <>
+            <div className="grid items-start gap-3 sm:grid-cols-2">
+              <SelectField
+                label={t("Format")}
+                help={MODEL_HELP.format}
+                value={target.format}
+                options={FORMATS}
+                onChange={(format) => onChange({ ...target, format })}
+              />
+              {(levels.length > 0 || hasLevel) && (
+                <Field
+                  label={t("Thinking level")}
+                  help={MODEL_HELP.thinkingLevel}
+                  error={errors.thinkingLevel}
+                >
+                  {(id, describedBy) => (
+                    <OptionSelect
+                      id={id}
+                      describedBy={describedBy}
+                      value={target.thinkingLevel}
+                      options={levelOptions.map((v) => ({
+                        value: v,
+                        label: v === UNSET_LEVEL ? t("Unset") : v,
+                      }))}
+                      onChange={(thinkingLevel) =>
+                        onChange({
+                          ...target,
+                          thinkingLevel,
+                          thinkingForce:
+                            thinkingLevel === UNSET_LEVEL
+                              ? false
+                              : target.thinkingForce,
+                        })
+                      }
+                    />
+                  )}
+                </Field>
+              )}
+            </div>
+            {hasLevel && (
+              <CheckboxField
+                label={t("Override the client's setting")}
+                help={MODEL_HELP.thinkingForce}
+                checked={target.thinkingForce}
+                onChange={(thinkingForce) =>
+                  onChange({ ...target, thinkingForce })
+                }
+              />
+            )}
+          </>
         )}
       </fieldset>
     </li>

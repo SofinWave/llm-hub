@@ -20,7 +20,8 @@ use crate::adapters::translation::stream_wrap;
 use crate::adapters::translation::{anthropic_to_openai, openai_to_anthropic};
 use crate::application::errors::ProxyError;
 use crate::application::ports::{
-    ApiFormat, Direction, FormatSupport, Provider, QuotaPort, UpstreamResponse, UsageParser,
+    ApiFormat, Direction, FormatSupport, Provider, QuotaPort, RouteMatch, RouteRule, RouteTarget,
+    UpstreamResponse, UsageParser,
 };
 use crate::config::{RoutingStrategy, WireFormat};
 use crate::domain::UsageRecord;
@@ -71,6 +72,8 @@ fn annotate(mut resp: UpstreamResponse, provider: &str, model: &str) -> Upstream
 // ── Route ──────────────────────────────────────────────────────────────────────
 
 struct Route {
+    /// The model name as written in the model list.
+    name: String,
     matcher: GlobMatcher,
     strategy: RoutingStrategy,
     /// Ordered pool of targets: index 0 is tried first under failover.
@@ -261,6 +264,17 @@ fn rewrite_model_in_body(body: &[u8], new_model: &str) -> Result<Vec<u8>, String
     serde_json::to_vec(&value).map_err(|e| format!("json serialize: {e}"))
 }
 
+/// What serves a requested model name.
+enum Resolved<'a> {
+    Model(&'a Route),
+    /// `credential/model` goes straight to the named credential.
+    Credential {
+        namespace: &'a str,
+        provider: &'a Arc<dyn Provider>,
+        bare_model: &'a str,
+    },
+}
+
 pub struct RoutingProvider {
     /// Wildcard model names, in list order.
     wildcards: Vec<Route>,
@@ -300,6 +314,39 @@ impl RoutingProvider {
         let (namespace, bare_model) = split_namespace(model)?;
         let provider = self.leaves.get(namespace)?;
         Some((namespace, provider, bare_model))
+    }
+
+    /// What serves `model`: exact name, then `credential/model`, then wildcards
+    /// in list order.
+    fn resolve<'a>(&'a self, model: &'a str) -> Result<Resolved<'a>, ProxyError> {
+        // Exact names match first, so a model name may contain `/` or shadow
+        // a wildcard.
+        if let Some(route) = self.exact.get(model) {
+            return Ok(Resolved::Model(route));
+        }
+        if let Some((namespace, provider, bare_model)) = self.resolve_provider(model) {
+            return Ok(Resolved::Credential {
+                namespace,
+                provider,
+                bare_model,
+            });
+        }
+        if let Some((namespace, _)) = split_namespace(model) {
+            // Not a credential: a wildcard that itself names a prefix
+            // (e.g. `openrouter/*`) may still serve it. A bare `*` does
+            // not, so a mistyped credential stays an error.
+            return self
+                .wildcards
+                .iter()
+                .find(|r| r.matcher.glob().glob().contains('/') && r.matcher.is_match(model))
+                .map(Resolved::Model)
+                .ok_or_else(|| {
+                    ProxyError::BadRequest(format!("unknown provider namespace '{namespace}'"))
+                });
+        }
+        self.select(model).map(Resolved::Model).ok_or_else(|| {
+            ProxyError::BadRequest(format!("no model entry matches model '{model}'"))
+        })
     }
 
     /// The settings `credential/bare_model` inherits: those of the first
@@ -402,6 +449,7 @@ impl RoutingProviderBuilder {
         self.exact.insert(
             name.to_string(),
             Route {
+                name: name.to_string(),
                 matcher,
                 strategy,
                 pool,
@@ -421,6 +469,7 @@ impl RoutingProviderBuilder {
         let matcher = Glob::new(pattern)?.compile_matcher();
         let pool = self.pool(targets);
         self.wildcards.push(Route {
+            name: pattern.to_string(),
             matcher,
             strategy,
             pool,
@@ -497,6 +546,36 @@ impl Provider for RoutingProvider {
 
     fn pricing_prefix(&self, credential: &str) -> Option<&'static str> {
         self.leaves.get(credential)?.pricing_prefix(credential)
+    }
+
+    fn find_route(&self, model: &str) -> Option<RouteMatch> {
+        Some(match self.resolve(model).ok()? {
+            Resolved::Model(route) => RouteMatch {
+                rule: RouteRule::Model {
+                    name: route.name.clone(),
+                    strategy: route.strategy,
+                },
+                targets: route
+                    .pool
+                    .iter()
+                    .map(|e| RouteTarget {
+                        credential: e.id.clone(),
+                        model: e.model.clone().unwrap_or_else(|| model.to_string()),
+                    })
+                    .collect(),
+            },
+            Resolved::Credential {
+                namespace,
+                bare_model,
+                ..
+            } => RouteMatch {
+                rule: RouteRule::Credential,
+                targets: vec![RouteTarget {
+                    credential: namespace.to_string(),
+                    model: bare_model.to_string(),
+                }],
+            },
+        })
     }
 
     fn parse_model(&self, body: &[u8]) -> Result<String, String> {
@@ -595,69 +674,46 @@ impl RoutingProvider {
     ) -> Result<UpstreamResponse, ProxyError> {
         let model = messages_protocol::parse_model(&body).map_err(ProxyError::BadRequest)?;
 
-        // Exact names match first, so a model name may contain `/` or shadow
-        // a wildcard.
-        if let Some(route) = self.exact.get(&model) {
-            return self
-                .dispatch(route, &model, path, headers, body, streaming, client_format)
-                .await;
-        }
-
-        // Namespace routing: `provider/model` goes straight to the named provider.
-        if let Some((namespace, _)) = split_namespace(&model) {
-            let Some((namespace, provider, bare_model)) = self.resolve_provider(&model) else {
-                // Not a credential: a wildcard that itself names a prefix
-                // (e.g. `openrouter/*`) may still serve it. A bare `*` does
-                // not, so a mistyped credential stays an error.
-                if let Some(route) = self
-                    .wildcards
-                    .iter()
-                    .find(|r| r.matcher.glob().glob().contains('/') && r.matcher.is_match(&model))
-                {
-                    return self
-                        .dispatch(route, &model, path, headers, body, streaming, client_format)
-                        .await;
-                }
-                return Err(ProxyError::BadRequest(format!(
-                    "unknown provider namespace '{namespace}'"
-                )));
-            };
-            self.check_quota(namespace)?;
-            let rewritten = Bytes::from(
-                rewrite_model_in_body(&body, bare_model).map_err(ProxyError::BadRequest)?,
-            );
-            let permit = self.semaphores[namespace]
-                .clone()
-                .try_acquire_owned()
-                .map_err(|_| concurrency_limited(namespace))?;
-            let settings = self.inherited_settings(namespace, bare_model);
-            let plan = Self::prepare(
-                provider.as_ref(),
-                &settings,
-                client_format,
-                path,
-                &rewritten,
-            )?;
-            let direction = plan.direction;
-            tracing::debug!(
-                target: "routing",
-                model = %model,
-                provider = namespace,
-                bare_model = %bare_model,
-                direction = direction.as_label().unwrap_or("passthrough"),
-                native_path = plan.path,
-                "namespace route"
-            );
-            let raw = self
-                .send(namespace, provider.as_ref(), plan, headers, streaming)
-                .await?;
-            let resp = Self::translate_upstream_response(raw, direction);
-            return Ok(hold_permit(annotate(resp, namespace, bare_model), permit));
-        }
-
-        let route = self.select(&model).ok_or_else(|| {
-            ProxyError::BadRequest(format!("no model entry matches model '{model}'"))
-        })?;
+        let route = match self.resolve(&model)? {
+            Resolved::Model(route) => route,
+            Resolved::Credential {
+                namespace,
+                provider,
+                bare_model,
+            } => {
+                self.check_quota(namespace)?;
+                let rewritten = Bytes::from(
+                    rewrite_model_in_body(&body, bare_model).map_err(ProxyError::BadRequest)?,
+                );
+                let permit = self.semaphores[namespace]
+                    .clone()
+                    .try_acquire_owned()
+                    .map_err(|_| concurrency_limited(namespace))?;
+                let settings = self.inherited_settings(namespace, bare_model);
+                let plan = Self::prepare(
+                    provider.as_ref(),
+                    &settings,
+                    client_format,
+                    path,
+                    &rewritten,
+                )?;
+                let direction = plan.direction;
+                tracing::debug!(
+                    target: "routing",
+                    model = %model,
+                    provider = namespace,
+                    bare_model = %bare_model,
+                    direction = direction.as_label().unwrap_or("passthrough"),
+                    native_path = plan.path,
+                    "namespace route"
+                );
+                let raw = self
+                    .send(namespace, provider.as_ref(), plan, headers, streaming)
+                    .await?;
+                let resp = Self::translate_upstream_response(raw, direction);
+                return Ok(hold_permit(annotate(resp, namespace, bare_model), permit));
+            }
+        };
         self.dispatch(route, &model, path, headers, body, streaming, client_format)
             .await
     }
