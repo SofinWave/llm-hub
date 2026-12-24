@@ -14,26 +14,65 @@ const word = (value: string) =>
 export type ConnectTool = {
   id: string;
   label: string;
-  /** Where the config goes. Without it, `run` holds everything. */
+  /** Where the config goes. Without it, `env` holds everything. */
   file?: string;
   config?: (origin: string, model: string) => string;
-  run: (origin: string, model: string) => string;
+  /** Settings the tool reads from its environment, besides the key. */
+  env?: (origin: string, model: string) => Record<string, string>;
+  /** The variable the tool reads its key from, when it is not LLM_HUB_API_KEY. */
+  keyEnv?: string;
+  command: (model: string) => string;
+  /** Its name in the mise registry. */
+  mise: string;
   note?: string;
 };
+
+/** What to set in a terminal before opening the tool. */
+export function terminalVariables(
+  tool: ConnectTool,
+  origin: string,
+  model: string,
+): string {
+  if (!tool.keyEnv) return KEY_COMMAND;
+  const env = Object.entries(tool.env?.(origin, model) ?? {}).map(
+    ([name, value]) => `export ${name}=${word(value)}`,
+  );
+  return [...env, `export ${tool.keyEnv}=$${KEY_ENV}`].join("\n");
+}
+
+/** A mise.toml that installs the tool and points it at the hub. */
+export function miseConfig(
+  tool: ConnectTool,
+  origin: string,
+  model: string,
+): string {
+  const lines = ["[tools]", `${tool.mise} = "latest"`];
+  const env = Object.entries(tool.env?.(origin, model) ?? {});
+  if (tool.keyEnv) env.push([tool.keyEnv, `{{env.${KEY_ENV}}}`]);
+  if (env.length > 0) {
+    lines.push("", "[env]");
+    for (const [name, value] of env)
+      lines.push(`${name} = ${JSON.stringify(value)}`);
+  }
+  return lines.join("\n");
+}
+
+export const miseCommand = (tool: ConnectTool, model: string) =>
+  `mise trust && mise install\nmise exec -- ${tool.command(model)}`;
 
 export const CONNECT_TOOLS: readonly ConnectTool[] = [
   {
     id: "claude-code",
     label: "Claude Code",
-    run: (origin, model) =>
-      [
-        `ANTHROPIC_BASE_URL=${origin}`,
-        `ANTHROPIC_AUTH_TOKEN=$${KEY_ENV}`,
-        `ANTHROPIC_MODEL=${word(model)}`,
-        `ANTHROPIC_DEFAULT_HAIKU_MODEL=${word(model)}`,
-        "CLAUDE_CODE_MAX_CONTEXT_TOKENS=200000",
-        "claude",
-      ].join(" \\\n  "),
+    env: (origin, model) => ({
+      ANTHROPIC_BASE_URL: origin,
+      ANTHROPIC_MODEL: model,
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
+      CLAUDE_CODE_MAX_CONTEXT_TOKENS: "200000",
+    }),
+    keyEnv: "ANTHROPIC_AUTH_TOKEN",
+    command: () => "claude",
+    mise: "claude",
     note: t(
       "Claude Code cannot tell how much text a model with your own name can read. Set CLAUDE_CODE_MAX_CONTEXT_TOKENS to what the real model takes.",
     ),
@@ -51,9 +90,25 @@ name = "llm-hub"
 base_url = "${origin}/v1"
 env_key = "${KEY_ENV}"
 wire_api = "responses"`,
-    run: () => "codex",
+    command: () => "codex",
+    mise: "codex",
     note: t(
       "Use a model name of your own, like “smart”. For names Codex knows, such as gpt-5.6-luna, it speaks a protocol the hub does not support yet. Codex's web search does not work through the hub.",
+    ),
+  },
+  {
+    id: "antigravity",
+    label: "Antigravity",
+    env: (origin, model) => ({
+      AGY_LLM_GATEWAY_URL: origin,
+      AGY_LLM_GATEWAY_WIRE_PROTOCOL: "openai",
+      AGY_LLM_GATEWAY_MODELS: model,
+    }),
+    keyEnv: "AGY_LLM_GATEWAY_API_KEY",
+    command: () => "agy",
+    mise: "antigravity-cli",
+    note: t(
+      "This is for Antigravity's terminal app, agy, version 1.2.15 or later. While these are set, it uses the hub and not your Google account.",
     ),
   },
   {
@@ -72,11 +127,13 @@ wire_api = "responses"`,
           },
         },
       }),
-    run: (_, model) => `opencode -m ${word(`llm-hub/${model}`)}`,
+    command: (model) => `opencode -m ${word(`llm-hub/${model}`)}`,
+    mise: "opencode",
+    note: t("Choose the model with /models."),
   },
   {
     id: "pi",
-    label: "pi",
+    label: "Pi.dev",
     file: "~/.pi/agent/models.json",
     config: (origin, model) =>
       pretty({
@@ -89,7 +146,10 @@ wire_api = "responses"`,
           },
         },
       }),
-    run: (_, model) => `pi --provider llm-hub --model ${word(model)}`,
-    note: t("Set contextWindow and maxTokens to what the real model takes."),
+    command: (model) => `pi --provider llm-hub --model ${word(model)}`,
+    mise: "pi",
+    note: t(
+      "Choose the model with /model. Set contextWindow and maxTokens to what the real model takes.",
+    ),
   },
 ];

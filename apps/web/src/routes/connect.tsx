@@ -1,15 +1,23 @@
 import { useSearch } from "@tanstack/react-router";
+import { Package, SquareTerminal } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useMyModels } from "@/api/queries";
-import { ChoiceGroup } from "@/components/common/ChoiceGroup";
 import { CopyBlock } from "@/components/common/CopyBlock";
 import { KeysLink } from "@/components/KeysLink";
 import { PageHeader } from "@/components/PageHeader";
 import { SectionCard } from "@/components/SectionCard";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { rich, t } from "@/i18n";
 import { Field, SelectField } from "./accounts/fields";
-import { CONNECT_TOOLS, KEY_COMMAND } from "./connectTools";
+import {
+  CONNECT_TOOLS,
+  type ConnectTool,
+  KEY_COMMAND,
+  miseCommand,
+  miseConfig,
+  terminalVariables,
+} from "./connectTools";
 import { exampleRequest, isWildcard } from "./modelsModel";
 
 const OTHER = "other";
@@ -50,19 +58,21 @@ function Guide({
   const choice = picked ?? linked ?? names[0] ?? TYPED;
   const model = (choice === TYPED ? typed.trim() : choice) || "smart";
   const tool = CONNECT_TOOLS.find((c) => c.id === toolId);
-  const label = tool?.label ?? "curl";
   return (
-    <>
+    <Tabs value={toolId} onValueChange={setToolId} className="gap-6">
       <SectionCard title={t("1. Choose the tool and the model")}>
-        <ChoiceGroup
-          label={t("Tool")}
-          options={[
-            ...CONNECT_TOOLS.map((c) => ({ value: c.id, label: c.label })),
-            { value: OTHER, label: t("Another tool") },
-          ]}
-          value={toolId}
-          onChange={setToolId}
-        />
+        <TabsList
+          aria-label={t("Tool")}
+          className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto"
+        >
+          {[...CONNECT_TOOLS, { id: OTHER, label: t("Another tool") }].map(
+            ({ id, label }) => (
+              <TabsTrigger key={id} value={id} className="h-7 flex-none px-3">
+                {label}
+              </TabsTrigger>
+            ),
+          )}
+        </TabsList>
         <div className="grid items-start gap-3 sm:grid-cols-2">
           {names.length > 0 && (
             <SelectField
@@ -108,39 +118,108 @@ function Guide({
       </SectionCard>
 
       <SectionCard title={t("3. Set it up and run it")}>
-        {tool?.config && (
-          <>
-            <p className="text-sm">
-              {rich(
-                "Add this to {file}. If the file has settings already, keep them and add these.",
-                { file: <code>{tool.file}</code> },
-              )}
-            </p>
-            <CopyBlock
-              label={t("Config for {app}", { app: label })}
-              value={tool.config(origin, model)}
-            />
-          </>
+        <TabsContent value={toolId} className="space-y-3">
+          {tool ? (
+            <ToolSetup tool={tool} origin={origin} model={model} />
+          ) : (
+            <>
+              <Addresses origin={origin} />
+              <p className="text-sm">
+                {t("Try the key and the model in a terminal:")}
+              </p>
+              <CopyBlock
+                label={t("Command for {app}", { app: "curl" })}
+                value={exampleRequest(origin, model, "$LLM_HUB_API_KEY")}
+              />
+            </>
+          )}
+        </TabsContent>
+      </SectionCard>
+    </Tabs>
+  );
+}
+
+function ToolSetup({
+  tool,
+  origin,
+  model,
+}: {
+  tool: ConnectTool;
+  origin: string;
+  model: string;
+}) {
+  const app = tool.label;
+  const config = tool.config && (
+    <>
+      <p>
+        {rich(
+          "Add this to {file}. If the file has settings already, keep them and add these.",
+          { file: <code>{tool.file}</code> },
         )}
-        {!tool && <Addresses origin={origin} />}
-        <p className="text-sm">
-          {tool
-            ? t("Then run this in a terminal:")
-            : t("Try the key and the model in a terminal:")}
+      </p>
+      <CopyBlock
+        label={t("Config for {app}", { app })}
+        value={tool.config(origin, model)}
+      />
+    </>
+  );
+  const note = tool.note && (
+    <p className="text-muted-foreground">{tool.note}</p>
+  );
+  return (
+    <Tabs defaultValue="terminal" className="gap-4">
+      <TabsList aria-label={t("How to set it up")}>
+        <TabsTrigger value="terminal" className="px-2 sm:px-3">
+          <SquareTerminal aria-hidden className="max-sm:hidden" />
+          {t("Run now in a terminal")}
+        </TabsTrigger>
+        <TabsTrigger value="mise" className="px-2 sm:px-3">
+          <Package aria-hidden className="max-sm:hidden" />
+          {t("Set up with mise.dev")}
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent value="terminal" className="space-y-3">
+        {config}
+        <p>{t("Set this in the terminal, then open {app} there:", { app })}</p>
+        <CopyBlock
+          label={t("Variables for {app}", { app })}
+          value={terminalVariables(tool, origin, model)}
+        />
+        {note}
+      </TabsContent>
+      <TabsContent value="mise" className="space-y-3">
+        {config}
+        <p>
+          {rich(
+            "With {mise} installed, put this in {file} in your project. It installs {app} and applies only in that folder.",
+            {
+              mise: (
+                <a
+                  className="underline underline-offset-4"
+                  href="https://mise.jdx.dev/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  mise
+                </a>
+              ),
+              file: <code>mise.toml</code>,
+              app,
+            },
+          )}
         </p>
         <CopyBlock
-          label={t("Command for {app}", { app: label })}
-          value={
-            tool
-              ? tool.run(origin, model)
-              : exampleRequest(origin, model, "$LLM_HUB_API_KEY")
-          }
+          label={t("mise.toml for {app}", { app })}
+          value={miseConfig(tool, origin, model)}
         />
-        {tool?.note && (
-          <p className="text-muted-foreground text-sm">{tool.note}</p>
-        )}
-      </SectionCard>
-    </>
+        <p>{t("Then run this in the project folder:")}</p>
+        <CopyBlock
+          label={t("Command for {app}", { app })}
+          value={miseCommand(tool, model)}
+        />
+        {note}
+      </TabsContent>
+    </Tabs>
   );
 }
 

@@ -10,6 +10,7 @@
     <link rel="alternate" hreflang="vi" href="/vi/" />
     <link rel="stylesheet" href="/site/style.css" />
     <script src="/site/copy.js" type="module"></script>
+    <script src="/site/tabs.js" type="module"></script>
   </head>
   <body data-copy="Copy" data-copied="Copied">
     <header class="wrap">
@@ -73,12 +74,40 @@
 
       <section id="connect">
         <h2>Connect a tool</h2>
-        <p><a href="/app/">Sign in</a> with the account your admin gave you and create a key under <strong>Keys</strong>. Use it in your tool, with a name from <strong>Models</strong>:</p>
-        <div class="cmd"><pre>ANTHROPIC_BASE_URL=https://llm-hub.kingnnt.org \
+        <p><a href="/app/">Sign in</a> with the account your admin gave you and create a key under <strong>Keys</strong>. Use it in your tool, with a name from <strong>Models</strong> in place of <code>smart</code>:</p>
+        <div class="tabs" data-label="Tool">
+          <div class="tab">
+            <h3>Claude Code</h3>
+            <p>Run this in a terminal:</p>
+            <div class="cmd"><pre>ANTHROPIC_BASE_URL=https://llm-hub.kingnnt.org \
   ANTHROPIC_AUTH_TOKEN=sk-hub-... \
   ANTHROPIC_MODEL=smart claude</pre></div>
-        <p>For pi, add this to <code>~/.pi/agent/models.json</code>, with the key in <code>LLM_HUB_API_KEY</code>:</p>
-        <div class="cmd"><pre>{
+          </div>
+          <div class="tab">
+            <h3>Codex</h3>
+            <p>Add this to <code>~/.codex/config.toml</code>, put the key in <code>LLM_HUB_API_KEY</code>, then run <code>codex</code>:</p>
+            <div class="cmd"><pre>model = "smart"
+model_provider = "llm-hub"
+
+[model_providers.llm-hub]
+name = "llm-hub"
+base_url = "https://llm-hub.kingnnt.org/v1"
+env_key = "LLM_HUB_API_KEY"
+wire_api = "responses"</pre></div>
+          </div>
+          <div class="tab">
+            <h3>Antigravity</h3>
+            <p>For Antigravity’s terminal app, <code>agy</code> 1.2.15 or later, run this:</p>
+            <div class="cmd"><pre>AGY_LLM_GATEWAY_URL=https://llm-hub.kingnnt.org \
+  AGY_LLM_GATEWAY_API_KEY=sk-hub-... \
+  AGY_LLM_GATEWAY_WIRE_PROTOCOL=openai \
+  AGY_LLM_GATEWAY_MODELS=smart agy</pre></div>
+          </div>
+          <div class="tab">
+            <h3>Other</h3>
+            <p>OpenAI-compatible tools take <code>https://llm-hub.kingnnt.org/v1</code> as the base URL, and Anthropic-compatible ones <code>https://llm-hub.kingnnt.org</code>, with the same key.</p>
+            <p>For Pi.dev, add this to <code>~/.pi/agent/models.json</code>, with the key in <code>LLM_HUB_API_KEY</code>:</p>
+            <div class="cmd"><pre>{
   "providers": {
     "llm-hub": {
       "baseUrl": "https://llm-hub.kingnnt.org",
@@ -88,7 +117,9 @@
     }
   }
 }</pre></div>
-        <p>OpenAI-compatible tools take <code>https://llm-hub.kingnnt.org/v1</code> as the base URL and the same key. For Codex, OpenCode and others, <strong>Connect a tool</strong> in the web UI gives you the config with your address and model filled in.</p>
+          </div>
+        </div>
+        <p><strong>Connect a tool</strong> in the web UI gives you these with your address and model filled in, plus OpenCode and a setup with mise.</p>
       </section>
 
       <section id="collector">
