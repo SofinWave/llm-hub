@@ -20,7 +20,9 @@ pub use muse_bridge::{
     BridgeStatus, InputImage, MuseBridgeSettings, RenderFailure, RenderedVideo, SavedVideo,
     TabState, VideoBridge, VideoFiles, VideoSpec,
 };
-pub use provider::{ApiFormat, Direction, FormatSupport, Provider};
+pub use provider::{
+    ApiFormat, Direction, FormatSupport, Provider, RouteMatch, RouteRule, RouteTarget,
+};
 pub use quota::QuotaPort;
 pub use request_log::{RequestLogPort, RequestLogWriter};
 pub use request_log_read::{

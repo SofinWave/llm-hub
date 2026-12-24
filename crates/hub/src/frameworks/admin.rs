@@ -33,6 +33,7 @@ pub struct AdminState {
     pub update_config: Arc<UpdateConfig>,
     pub patch_config: Arc<PatchConfig>,
     pub get_credential_kinds: Arc<GetCredentialKinds>,
+    pub find_route: Arc<crate::application::use_cases::FindRoute>,
     pub test_credential: Arc<TestCredential>,
     pub start_oauth: Arc<StartAnthropicOAuth>,
     pub complete_oauth: Arc<CompleteAnthropicOAuth>,
@@ -84,7 +85,8 @@ pub fn build_admin_router(state: AdminState) -> Router {
     let credentials_read = with_permissions(
         Router::new()
             .route("/api/admin/config", get(get_config_handler))
-            .route("/api/admin/credential-kinds", get(credential_kinds_handler)),
+            .route("/api/admin/credential-kinds", get(credential_kinds_handler))
+            .route("/api/admin/models/route", get(find_route_handler)),
         &["credentials.read"],
     );
     let credentials_write = with_permissions(
@@ -181,6 +183,29 @@ async fn status_handler(State(s): State<AdminState>) -> Result<Json<StatusRespon
 )]
 async fn credential_kinds_handler(State(s): State<AdminState>) -> Json<CredentialKindsResponse> {
     Json(s.get_credential_kinds.execute())
+}
+
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+struct FindRouteQuery {
+    /// The model name a client would ask for.
+    model: String,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/admin/models/route",
+    params(FindRouteQuery),
+    responses(
+        (status = 200, description = "What would serve that model name; nothing is sent", body = hub_api::ModelRoutePayload),
+    ),
+    tag = "Admin"
+)]
+async fn find_route_handler(
+    State(s): State<AdminState>,
+    Query(q): Query<FindRouteQuery>,
+) -> Json<hub_api::ModelRoutePayload> {
+    Json(s.find_route.execute(q.model.trim()))
 }
 
 #[utoipa::path(

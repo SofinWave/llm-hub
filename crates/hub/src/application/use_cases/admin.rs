@@ -1285,7 +1285,9 @@ fn payload_to_config(p: ConfigPayload) -> Result<Config, ProxyError> {
     })
 }
 
-fn strategy_to_payload(s: crate::config::RoutingStrategy) -> hub_api::RoutingStrategyPayload {
+pub(super) fn strategy_to_payload(
+    s: crate::config::RoutingStrategy,
+) -> hub_api::RoutingStrategyPayload {
     match s {
         crate::config::RoutingStrategy::Failover => hub_api::RoutingStrategyPayload::Failover,
         crate::config::RoutingStrategy::RoundRobin => hub_api::RoutingStrategyPayload::RoundRobin,

@@ -146,6 +146,7 @@ fn dummy_admin_state(repo: Arc<InMemoryRequestLog>) -> hub::frameworks::AdminSta
             live.clone(),
             http.clone(),
         )),
+        find_route: Arc::new(hub::application::use_cases::FindRoute::new(live.clone())),
         get_credential_kinds: Arc::new(hub::application::use_cases::GetCredentialKinds::new()),
         patch_config: Arc::new(hub::application::use_cases::PatchConfig::new(
             cfg.clone(),

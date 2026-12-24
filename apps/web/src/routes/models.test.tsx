@@ -74,6 +74,20 @@ const dialog = () => within(screen.getByRole("dialog"));
 const save = () => dialog().getByRole("button", { name: "Save" });
 const target = (n: number) =>
   within(dialog().getByRole("group", { name: `Target ${n}` }));
+const startModel = async (
+  user: ReturnType<typeof userEvent.setup>,
+  purpose: RegExp = /Give a model your own name/,
+) => {
+  await user.click(await screen.findByRole("button", { name: "Add model" }));
+  await user.click(dialog().getByRole("button", { name: purpose }));
+};
+const openAdvanced = async (
+  user: ReturnType<typeof userEvent.setup>,
+  ...targets: number[]
+) => {
+  for (const n of targets)
+    await user.click(target(n).getByRole("button", { name: /^Advanced/ }));
+};
 const openModel = async (
   user: ReturnType<typeof userEvent.setup>,
   name: string,
@@ -83,15 +97,16 @@ describe("Models screen", () => {
   it("lists existing models with per-target thinking and format", async () => {
     const { user } = setup(withModel);
     const row = await screen.findByRole("row", {
-      name: /^smart Round robin main-anthropic → claude-sonnet-4/,
+      name: /^smart Round robin main-anthropic \(claude-sonnet-4\)/,
     });
     expect(within(row).getByText("and 1 more")).toHaveAttribute(
       "title",
-      "main-anthropic → claude-sonnet-4\nzai-coder → glm-5",
+      "main-anthropic (claude-sonnet-4)\nzai-coder (glm-5)",
     );
     await openModel(user, "smart");
+    await openAdvanced(user, 1, 2);
     expect(dialog().getByLabelText("Model name")).toHaveValue("smart");
-    expect(dialog().getByLabelText("Strategy")).toHaveTextContent(
+    expect(dialog().getByLabelText("With several targets")).toHaveTextContent(
       "Round robin",
     );
     expect(target(1).getByLabelText("Credential")).toHaveTextContent(
@@ -106,7 +121,9 @@ describe("Models screen", () => {
     expect(target(2).getByLabelText("Credential")).toHaveTextContent(
       "zai-coder",
     );
-    expect(target(2).getByLabelText("Upstream model")).toHaveValue("glm-5");
+    expect(target(2).getByLabelText("Model at the provider")).toHaveValue(
+      "glm-5",
+    );
     expect(target(2).getByLabelText("Format")).toHaveTextContent("OpenAI chat");
   });
 
@@ -174,14 +191,18 @@ describe("Models screen", () => {
     const { user, bodies } = setup({ ...withModel, models: [] });
     await screen.findByText(/No models yet/);
 
-    await user.click(screen.getByRole("button", { name: "Add model" }));
+    await startModel(user);
     await user.type(dialog().getByLabelText("Model name"), "fast");
     await chooseOption(
       user,
       target(1).getByLabelText("Credential"),
       "zai-coder",
     );
-    await user.type(target(1).getByLabelText("Upstream model"), "glm-4.5-air");
+    await user.type(
+      target(1).getByLabelText("Model at the provider"),
+      "glm-4.5-air",
+    );
+    await openAdvanced(user, 1);
     await chooseOption(user, target(1).getByLabelText("Format"), "OpenAI chat");
     await user.click(screen.getByRole("button", { name: "Add target" }));
     await chooseOption(
@@ -190,9 +211,10 @@ describe("Models screen", () => {
       "main-anthropic",
     );
     await user.type(
-      target(2).getByLabelText("Upstream model"),
+      target(2).getByLabelText("Model at the provider"),
       "claude-haiku-4",
     );
+    await openAdvanced(user, 2);
     await chooseOption(
       user,
       target(2).getByLabelText("Thinking level"),
@@ -232,7 +254,8 @@ describe("Models screen", () => {
   it("offers only the thinking levels of the credential's kind and hides the select when it has none", async () => {
     const { user } = setup({ ...withModel, models: [] });
     await screen.findByText(/No models yet/);
-    await user.click(screen.getByRole("button", { name: "Add model" }));
+    await startModel(user);
+    await openAdvanced(user, 1);
 
     await chooseOption(
       user,
@@ -255,6 +278,7 @@ describe("Models screen", () => {
   it("shows the force checkbox only once a level is chosen, and resets a level the new kind lacks", async () => {
     const { user, bodies } = setup(withModel);
     await openModel(user, "smart");
+    await openAdvanced(user, 1, 2);
     // Target 2 (z.ai) has no level yet: no force checkbox.
     expect(
       target(2).queryByLabelText("Override the client's setting"),
@@ -277,7 +301,7 @@ describe("Models screen", () => {
   it("offers existing credentials but not disabled ones", async () => {
     const { user } = setup({ ...withModel, models: [] });
     await screen.findByText(/No models yet/);
-    await user.click(screen.getByRole("button", { name: "Add model" }));
+    await startModel(user);
     await user.click(target(1).getByLabelText("Credential"));
     expect(await screen.findByText("go-main")).toBeInTheDocument();
     expect(screen.getByText("zai-coder")).toBeInTheDocument();
@@ -288,16 +312,17 @@ describe("Models screen", () => {
     const { user, bodies } = setup({ ...withModel, models: [] });
     await screen.findByText(/No models yet/);
 
-    await user.click(screen.getByRole("button", { name: "Add from template" }));
+    await user.click(screen.getByRole("button", { name: "Add model" }));
     const dialog = within(await screen.findByRole("dialog"));
     // Only opencode_go suggests models in the fixture.
-    expect(dialog.getByRole("button", { name: /gpt-\*/ })).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: /^gpt-/ })).toBeInTheDocument();
     expect(dialog.queryByText(/main-anthropic/)).not.toBeInTheDocument();
-    await user.click(dialog.getByRole("button", { name: /minimax-\*/ }));
+    await user.click(dialog.getByRole("button", { name: /^minimax-/ }));
 
     expect(await screen.findByLabelText("Model name")).toHaveValue("minimax-*");
     expect(target(1).getByLabelText("Credential")).toHaveTextContent("go-main");
-    expect(target(1).getByLabelText("Upstream model")).toHaveValue("*");
+    expect(target(1).getByLabelText("Model at the provider")).toHaveValue("*");
+    await openAdvanced(user, 1);
     expect(target(1).getByLabelText("Format")).toHaveTextContent("Anthropic");
 
     await user.click(save());
@@ -330,25 +355,25 @@ describe("Models screen", () => {
       ],
     });
     await screen.findByRole("button", { name: "minimax-*" });
-    await user.click(screen.getByRole("button", { name: "Add from template" }));
+    await user.click(screen.getByRole("button", { name: "Add model" }));
     const dialog = within(await screen.findByRole("dialog"));
     expect(
-      dialog.queryByRole("button", { name: /minimax-\*/ }),
+      dialog.queryByRole("button", { name: /^minimax-/ }),
     ).not.toBeInTheDocument();
-    expect(dialog.getByRole("button", { name: /gpt-\*/ })).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: /^gpt-/ })).toBeInTheDocument();
   });
 
   it("accepts a wildcard name with a pass-through target", async () => {
     const { user, bodies } = setup({ ...withModel, models: [] });
     await screen.findByText(/No models yet/);
-    await user.click(screen.getByRole("button", { name: "Add model" }));
+    await startModel(user);
     await user.type(dialog().getByLabelText("Model name"), "claude-*");
     await chooseOption(
       user,
       target(1).getByLabelText("Credential"),
       "main-anthropic",
     );
-    await user.type(target(1).getByLabelText("Upstream model"), "*");
+    await user.type(target(1).getByLabelText("Model at the provider"), "*");
     await user.click(save());
 
     await waitFor(() => expect(bodies).toHaveLength(1));
@@ -421,9 +446,9 @@ describe("Models screen", () => {
   it("blocks a duplicate model name with a message", async () => {
     const { user, bodies } = setup(withModel);
     await screen.findByRole("button", { name: "smart" });
-    await user.click(screen.getByRole("button", { name: "Add model" }));
+    await startModel(user);
     await user.type(dialog().getByLabelText("Model name"), "smart");
-    await user.type(target(1).getByLabelText("Upstream model"), "m");
+    await user.type(target(1).getByLabelText("Model at the provider"), "m");
     await user.click(save());
     expect(await screen.findByText("Name is already used")).toBeVisible();
     expect(bodies).toHaveLength(0);
@@ -449,9 +474,9 @@ describe("Models screen", () => {
   it("rejects a target without an upstream model", async () => {
     const { user, bodies } = setup(withModel);
     await openModel(user, "smart");
-    await user.clear(target(2).getByLabelText("Upstream model"));
+    await user.clear(target(2).getByLabelText("Model at the provider"));
     await user.click(save());
-    expect(await screen.findByText(/Enter an upstream model/)).toBeVisible();
+    expect(await screen.findByText(/Enter the provider's model/)).toBeVisible();
     expect(bodies).toHaveLength(0);
   });
 
@@ -549,7 +574,11 @@ describe("Models screen", () => {
   it("saves a changed strategy and target order", async () => {
     const { user, bodies } = setup(withModel);
     await openModel(user, "smart");
-    await chooseOption(user, dialog().getByLabelText("Strategy"), "Failover");
+    await chooseOption(
+      user,
+      dialog().getByLabelText("With several targets"),
+      "Failover",
+    );
     await user.click(
       screen.getByRole("button", { name: "Move target 1 down" }),
     );
@@ -568,6 +597,7 @@ describe("Models screen", () => {
   it("drops the override together with the thinking level", async () => {
     const { user, bodies } = setup(withModel);
     await openModel(user, "smart");
+    await openAdvanced(user, 1);
     await chooseOption(
       user,
       target(1).getByLabelText("Thinking level"),
@@ -587,10 +617,105 @@ describe("Models screen", () => {
       credentials: [disabledCredential],
       models: [],
     });
-    await user.click(await screen.findByRole("button", { name: "Add model" }));
+    await startModel(user);
     await user.type(dialog().getByLabelText("Model name"), "smart");
     await user.click(save());
     expect(await screen.findByText("Choose a credential")).toBeInTheDocument();
     expect(bodies).toHaveLength(0);
+  });
+
+  it("starts from what the model is for", async () => {
+    const { user, bodies } = setup({ ...withModel, models: [] });
+    // The empty list offers the same choices.
+    await user.click(
+      await screen.findByRole("button", { name: /Share the load/ }),
+    );
+    expect(dialog().getByLabelText("With several targets")).toHaveTextContent(
+      "Round robin",
+    );
+    await user.type(dialog().getByLabelText("Model name"), "fast");
+    expect(dialog().queryByRole("status")).toBeNull();
+    await user.type(target(1).getByLabelText("Model at the provider"), "a");
+    await user.type(target(2).getByLabelText("Model at the provider"), "b");
+    expect(dialog().getByRole("status")).toHaveTextContent(
+      "An app asks for fast. The hub takes turns between main-anthropic (a), zai-coder (b).",
+    );
+    await user.click(save());
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0].models[0]).toMatchObject({
+      name: "fast",
+      strategy: "round_robin",
+      targets: [
+        { credential: "main-anthropic", model: "a" },
+        { credential: "zai-coder", model: "b" },
+      ],
+    });
+  });
+
+  it("asks how to choose a target only when there are several", async () => {
+    const { user } = setup(withModel);
+    await startModel(user, /Open a whole family/);
+    expect(target(1).getByLabelText("Model at the provider")).toHaveValue("*");
+    expect(dialog().queryByLabelText("With several targets")).toBeNull();
+    await user.click(dialog().getByRole("button", { name: "Add target" }));
+    expect(dialog().getByLabelText("With several targets")).toBeInTheDocument();
+  });
+
+  it("shows how to call a saved model", async () => {
+    const { user } = setup(withModel);
+    expect(
+      await screen.findByRole("button", { name: "Copy smart" }),
+    ).toBeInTheDocument();
+    await openModel(user, "smart");
+    expect(dialog().getByText(/^curl /)).toHaveTextContent(
+      `${window.location.origin}/v1/messages`,
+    );
+    expect(dialog().getByText(/^curl /)).toHaveTextContent('"model":"smart"');
+  });
+
+  it.each([
+    [
+      "smart",
+      {
+        model: "smart",
+        strategy: "failover",
+        targets: [
+          { credential: "a", model: "x" },
+          { credential: "b", model: "y" },
+        ],
+      },
+      "smart matches the entry smart. The hub sends it to a (x). If that is down or over its quota, it tries b (y).",
+    ],
+    [
+      "a/x",
+      {
+        model: null,
+        strategy: null,
+        targets: [{ credential: "a", model: "x" }],
+      },
+      "a/x names a credential, so the list below is not used. The hub sends it to a (x).",
+    ],
+    [
+      "nope",
+      { model: null, strategy: null, targets: [] },
+      "Nothing serves nope, so the hub refuses the request.",
+    ],
+  ] as const)("asks the hub where %s goes", async (name, route, answer) => {
+    const user = userEvent.setup();
+    const asked: (string | null)[] = [];
+    renderApp("/admin/models", {
+      "GET /api/admin/credential-kinds": () => json(kinds),
+      "GET /api/admin/config": () => json<ConfigPayload>(withModel),
+      "GET /api/admin/models/route": (req) => {
+        asked.push(new URL(req.url).searchParams.get("model"));
+        return json(route);
+      },
+    });
+    await user.type(
+      await screen.findByLabelText("Where does a model name go?"),
+      `${name}{Enter}`,
+    );
+    expect(await screen.findByText(answer)).toBeInTheDocument();
+    expect(asked).toEqual([name]);
   });
 });

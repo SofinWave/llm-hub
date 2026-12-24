@@ -126,21 +126,21 @@ export const MODEL_HELP = {
     ],
   },
   strategy: {
-    title: t("Strategy"),
+    title: t("With several targets"),
     description: [t("How a request picks one of the targets.")],
     options: [
       {
         value: "failover",
         label: t("Failover"),
         description: t(
-          "Always starts with the first target, and goes to the next when one fails or is over its quota.",
+          "Always starts with the first target. Goes to the next when one is unreachable, answers with a server error (5xx), or is over its limit on the Quota screen. When the provider itself says “too many requests” (429), the app gets that answer.",
         ),
       },
       {
         value: "round_robin",
         label: t("Round robin"),
         description: t(
-          "Spreads requests over the targets, and rests one for a while after it fails. With sticky sessions on, a conversation keeps its target.",
+          "Requests take turns. A target that fails or answers “too many requests” (429) rests for a while, and the next one takes over. With sticky sessions on, a conversation keeps its target.",
         ),
       },
     ],
@@ -152,7 +152,7 @@ export const MODEL_HELP = {
     ],
   },
   model: {
-    title: t("Upstream model"),
+    title: t("Model at the provider"),
     description: [
       t("The name the provider knows the model by, such as glm-5."),
       t(

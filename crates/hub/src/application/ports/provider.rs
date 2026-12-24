@@ -2,6 +2,7 @@
 
 use crate::application::errors::ProxyError;
 use crate::application::ports::{UpstreamResponse, UsageParser};
+use crate::config::RoutingStrategy;
 use crate::domain::UsageRecord;
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -91,8 +92,40 @@ impl FormatSupport {
     }
 }
 
+/// What serves a requested model name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RouteMatch {
+    pub rule: RouteRule,
+    /// In the order of the model list.
+    pub targets: Vec<RouteTarget>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RouteRule {
+    /// An entry of the model list, by its name as written there.
+    Model {
+        name: String,
+        strategy: RoutingStrategy,
+    },
+    /// The client asked for `credential/model`.
+    Credential,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RouteTarget {
+    pub credential: String,
+    pub model: String,
+}
+
 #[async_trait]
 pub trait Provider: Send + Sync {
+    /// Which rule and targets a request for `model` would use right now,
+    /// without sending anything. Only a router knows; others say `None`.
+    fn find_route(&self, model: &str) -> Option<RouteMatch> {
+        let _ = model;
+        None
+    }
+
     fn name(&self) -> &str;
 
     /// Which wire formats this provider can serve natively. Used by the

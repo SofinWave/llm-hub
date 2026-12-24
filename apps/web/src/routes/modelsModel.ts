@@ -186,7 +186,7 @@ function targetErrors(target: TargetDraft, context: ModelContext) {
   else if (credentialMode(credential) === "disabled")
     errors.credential = t("This credential is disabled");
   if (target.model.trim() === "")
-    errors.model = t("Enter an upstream model, or *");
+    errors.model = t("Enter the provider's model, or *");
   if (
     credential &&
     target.thinkingLevel !== UNSET_LEVEL &&
@@ -213,4 +213,58 @@ export function validateModel(
       draft.targets.length === 0 ? t("Add at least one target") : undefined,
     byTarget: draft.targets.map((target) => targetErrors(target, context)),
   };
+}
+
+/** Mirrors the hub's `is_wildcard_model_name`. */
+export const isWildcard = (name: string) => /[*?[{]/.test(name);
+
+type Destination = { credential: string; model: string };
+
+/** `claude-main (glm-5)` */
+export const targetLabel = ({ credential, model }: Destination) =>
+  `${credential} (${model === "*" ? t("same name") : model})`;
+
+/** What the hub does with a request, in words. */
+export function describeTargets(
+  strategy: Strategy,
+  targets: readonly Destination[],
+): string {
+  const [first, ...others] = targets.map(targetLabel);
+  if (others.length === 0)
+    return t("The hub sends it to {target}.", { target: first });
+  if (strategy === "round_robin")
+    return t(
+      "The hub takes turns between {targets}. One that fails or hits its rate limit rests for a while.",
+      { targets: [first, ...others].join(", ") },
+    );
+  return t(
+    "The hub sends it to {target}. If that is down or over its quota, it tries {others}.",
+    { target: first, others: others.join(", ") },
+  );
+}
+
+/** The draft in words, or null while it lacks a name or a target. */
+export function describeModel(draft: ModelDraft): string | null {
+  const name = draft.name.trim();
+  const targets = draft.targets
+    .map((t) => ({ credential: t.credential, model: t.model.trim() }))
+    .filter((t) => t.credential !== "" && t.model !== "");
+  if (name === "" || targets.length === 0) return null;
+  const asked = isWildcard(name)
+    ? t("An app asks for any name matching {name}.", { name })
+    : t("An app asks for {name}.", { name });
+  return `${asked} ${describeTargets(draft.strategy, targets)}`;
+}
+
+/** A request an app could send for the model, to paste into a terminal. */
+export function exampleRequest(origin: string, name: string): string {
+  const body = JSON.stringify({
+    model: isWildcard(name) ? "MODEL_NAME" : name,
+    max_tokens: 100,
+    messages: [{ role: "user", content: "Hi" }],
+  }).replaceAll("'", "'\\''");
+  return `curl ${origin}/v1/messages \\
+  -H "x-api-key: YOUR_KEY" \\
+  -H "content-type: application/json" \\
+  -d '${body}'`;
 }

@@ -298,6 +298,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             )
             .container_managed(managed_by_container),
         ),
+        find_route: Arc::new(hub::application::use_cases::FindRoute::new(live.clone())),
         get_credential_kinds: Arc::new(GetCredentialKinds::new()),
         patch_config: Arc::new(
             PatchConfig::new(

@@ -191,6 +191,7 @@ async fn start_full(
             live.clone(),
             http.clone(),
         )),
+        find_route: Arc::new(hub::application::use_cases::FindRoute::new(live.clone())),
         get_credential_kinds: Arc::new(GetCredentialKinds::new()),
         patch_config: Arc::new(PatchConfig::new(
             cfg.clone(),
