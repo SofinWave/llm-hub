@@ -153,6 +153,7 @@
   "Import failed": "Nhập thất bại",
   "Importing…": "Đang nhập…",
   "I've run codex login — import token": "Tôi đã chạy codex login — nhập token",
+  "Test": "Kiểm tra",
   "Test {name}": "Kiểm tra {name}",
   "Sends one small request through this credential.": "Gửi một request nhỏ qua credential này.",
   "Testing…": "Đang kiểm tra…",

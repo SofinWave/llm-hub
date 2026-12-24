@@ -1,4 +1,4 @@
-import { FlaskConical, Pencil, Plus, Server, Trash2 } from "lucide-react";
+import { FlaskConical, Plus, Server, Trash2 } from "lucide-react";
 import { useState } from "react";
 import {
   useConfig,
@@ -74,6 +74,12 @@ export function AccountsScreen() {
     formTarget?.mode === "edit"
       ? credentials.find((p) => p.name === formTarget.name)
       : undefined;
+  // The form reads the kinds once, when it opens.
+  const formReady =
+    formTarget?.mode === "edit"
+      ? editing !== undefined && !kindsQuery.isPending
+      : kinds.length > 0;
+  const loginFlow = editing && kindOf(editing)?.login_flow;
   const formMutation = formTarget?.mode === "edit" ? update : create;
 
   const openForm = (target: Exclude<FormTarget, null>) => {
@@ -120,7 +126,12 @@ export function AccountsScreen() {
 
   const confirmDelete = () => {
     if (deleteTarget === null) return;
-    remove.mutate(deleteTarget, { onSuccess: () => setDeleteTarget(null) });
+    remove.mutate(deleteTarget, {
+      onSuccess: () => {
+        setDeleteTarget(null);
+        setFormTarget(null);
+      },
+    });
   };
 
   const loadError = config.error ?? kindsQuery.error;
@@ -177,7 +188,6 @@ export function AccountsScreen() {
                 <TableHead>{t("Mode")}</TableHead>
                 <TableHead>{t("Auth")}</TableHead>
                 <TableHead>{t("Last test")}</TableHead>
-                <TableHead className="text-right">{t("Actions")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -189,12 +199,7 @@ export function AccountsScreen() {
                   lastTest={lastTests[p.name]}
                   modeBusy={setMode.isPending}
                   onMode={(mode) => changeMode(p, mode)}
-                  onEdit={() => openForm({ mode: "edit", name: p.name })}
-                  onTest={() => setTestTarget(p.name)}
-                  onDelete={() => {
-                    remove.reset();
-                    setDeleteTarget(p.name);
-                  }}
+                  onOpen={() => openForm({ mode: "edit", name: p.name })}
                 />
               ))}
             </TableBody>
@@ -206,7 +211,7 @@ export function AccountsScreen() {
         open={formTarget !== null}
         onOpenChange={(open) => !open && setFormTarget(null)}
       >
-        {formTarget && kinds.length > 0 && (
+        {formTarget && formReady && (
           <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
             <DialogHeader>
               <DialogTitle>
@@ -218,8 +223,38 @@ export function AccountsScreen() {
                 {t("Fields follow the selected kind. Changes apply on save.")}
               </DialogDescription>
             </DialogHeader>
+            {editing && (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-label={t("Test {name}", { name: editing.name })}
+                  onClick={() => setTestTarget(editing.name)}
+                >
+                  <FlaskConical aria-hidden />
+                  {t("Test")}
+                </Button>
+                {loginFlow && (
+                  <SignInAction credential={editing} loginFlow={loginFlow} />
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="text-destructive"
+                  aria-label={t("Delete {name}", { name: editing.name })}
+                  onClick={() => {
+                    remove.reset();
+                    setDeleteTarget(editing.name);
+                  }}
+                >
+                  <Trash2 aria-hidden />
+                  {t("Delete")}
+                </Button>
+              </div>
+            )}
             <AccountForm
-              key={formTarget.mode === "edit" ? formTarget.name : "new"}
+              // Signing in can store another auth type; start over from it.
+              key={editing ? `${editing.name} ${editing.auth.type}` : "new"}
               kinds={kinds}
               credentialNames={credentials.map((p) => p.name)}
               stored={editing}
@@ -273,9 +308,7 @@ type AccountRowProps = {
   lastTest: TestAccountResponse | undefined;
   modeBusy: boolean;
   onMode: (mode: CredentialMode) => void;
-  onEdit: () => void;
-  onTest: () => void;
-  onDelete: () => void;
+  onOpen: () => void;
 };
 
 function AccountRow({
@@ -284,20 +317,29 @@ function AccountRow({
   lastTest,
   modeBusy,
   onMode,
-  onEdit,
-  onTest,
-  onDelete,
+  onOpen,
 }: AccountRowProps) {
   return (
-    <TableRow>
-      <TableCell className="font-medium">{p.name}</TableCell>
+    <TableRow className="cursor-pointer" onClick={onOpen}>
+      <TableCell>
+        {/* Lets the keyboard open the row; its click bubbles there. */}
+        <button
+          type="button"
+          className="font-medium underline-offset-4 hover:underline"
+        >
+          {p.name}
+        </button>
+      </TableCell>
       <TableCell>
         <span className="flex items-center gap-2">
           <ProviderLogo kind={p.kind} label={kind?.label ?? p.kind} />
           {kind?.label ?? p.kind}
         </span>
       </TableCell>
-      <TableCell>
+      <TableCell
+        className="cursor-default"
+        onClick={(e) => e.stopPropagation()}
+      >
         <OptionSelect
           size="sm"
           className="w-32"
@@ -311,7 +353,13 @@ function AccountRow({
           onChange={(m) => onMode(m as CredentialMode)}
         />
       </TableCell>
-      <TableCell>
+      <TableCell
+        onClick={(e) => {
+          // Revealing, copying or selecting the secret is not opening the row.
+          if ((e.target as Element).closest("button, code"))
+            e.stopPropagation();
+        }}
+      >
         <AuthSummary credential={p} />
       </TableCell>
       <TableCell>
@@ -322,31 +370,6 @@ function AccountRow({
         ) : (
           <span className="text-muted-foreground">—</span>
         )}
-      </TableCell>
-      <TableCell>
-        <div className="flex justify-end gap-1">
-          <Button size="sm" variant="ghost" onClick={onTest}>
-            <FlaskConical aria-hidden />
-            <span className="sr-only">
-              {t("Test {name}", { name: p.name })}
-            </span>
-          </Button>
-          {kind?.login_flow && (
-            <SignInAction credential={p} loginFlow={kind.login_flow} />
-          )}
-          <Button size="sm" variant="ghost" onClick={onEdit}>
-            <Pencil aria-hidden />
-            <span className="sr-only">
-              {t("Edit {name}", { name: p.name })}
-            </span>
-          </Button>
-          <Button size="sm" variant="ghost" onClick={onDelete}>
-            <Trash2 aria-hidden />
-            <span className="sr-only">
-              {t("Delete {name}", { name: p.name })}
-            </span>
-          </Button>
-        </div>
       </TableCell>
     </TableRow>
   );

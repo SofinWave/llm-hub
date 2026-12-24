@@ -96,6 +96,7 @@ function CreateRoleDialog({ onClose }: { onClose: () => void }) {
 }
 
 export function RolesScreen() {
+  const navigate = useNavigate();
   const roles = useRoles();
   const users = useUsers();
   const [creating, setCreating] = useState(false);
@@ -128,12 +129,22 @@ export function RolesScreen() {
             </TableHeader>
             <TableBody>
               {roles.data.map((role) => (
-                <TableRow key={role.id}>
+                <TableRow
+                  key={role.id}
+                  className="cursor-pointer"
+                  onClick={() =>
+                    void navigate({
+                      to: "/settings/roles/$roleId",
+                      params: { roleId: String(role.id) },
+                    })
+                  }
+                >
                   <TableCell>
                     <Link
                       to="/settings/roles/$roleId"
                       params={{ roleId: String(role.id) }}
                       className="font-medium underline-offset-4 hover:underline"
+                      onClick={(e) => e.stopPropagation()}
                     >
                       {role.name}
                     </Link>

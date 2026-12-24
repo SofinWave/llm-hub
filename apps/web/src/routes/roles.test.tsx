@@ -87,6 +87,15 @@ describe("Roles screen", () => {
     expect(screen.getByRole("link", { name: "Users" })).toBeInTheDocument();
   });
 
+  it("opens a role from anywhere on its row", async () => {
+    const { user, router } = setup("roles");
+    const row = await screen.findByRole("row", { name: /^viewer/ });
+    await user.click(within(row).getByRole("cell", { name: "1" }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/settings/roles/2"),
+    );
+  });
+
   it("creates a role", async () => {
     const { user, sent } = setup("roles");
     await user.click(await screen.findByRole("button", { name: "Add role" }));
