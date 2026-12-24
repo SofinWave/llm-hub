@@ -161,6 +161,10 @@ for page in index.html vi/index.html; do
 done
 commands() { awk '/<pre>/{p=1} p; /<\/pre>/{p=0}' "$ROOT/apps/site/$1"; }
 assert "both languages give the same commands" "$(commands vi/index.html)" "$(commands index.html)"
+for page in index.html vi/index.html; do
+    assert "$page has a tab for each tool" "$(grep -c '<div class="tab">' "$ROOT/apps/site/$page")" "4"
+    assert "$page loads the tabs script" "$(grep -c 'src="/site/tabs.js"' "$ROOT/apps/site/$page")" "1"
+done
 
 assert "the deploy kit carries the version it is tagged with" \
     "$(grep -c 'KIT_VERSION=\${{ steps.kit.outputs.version }}' "$REL")" "1"

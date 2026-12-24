@@ -10,6 +10,7 @@
     <link rel="alternate" hreflang="vi" href="/vi/" />
     <link rel="stylesheet" href="/site/style.css" />
     <script src="/site/copy.js" type="module"></script>
+    <script src="/site/tabs.js" type="module"></script>
   </head>
   <body data-copy="Chép" data-copied="Đã chép">
     <header class="wrap">
@@ -73,12 +74,40 @@
 
       <section id="connect">
         <h2>Kết nối công cụ</h2>
-        <p><a href="/app/">Đăng nhập</a> bằng tài khoản quản trị viên cấp cho bạn rồi tạo key ở mục <strong>Key</strong>. Dùng key đó trong công cụ của bạn, với tên lấy từ mục <strong>Model</strong>:</p>
-        <div class="cmd"><pre>ANTHROPIC_BASE_URL=https://llm-hub.kingnnt.org \
+        <p><a href="/app/">Đăng nhập</a> bằng tài khoản quản trị viên cấp cho bạn rồi tạo key ở mục <strong>Key</strong>. Dùng key đó trong công cụ của bạn, và thay <code>smart</code> bằng tên lấy từ mục <strong>Model</strong>:</p>
+        <div class="tabs" data-label="Công cụ">
+          <div class="tab">
+            <h3>Claude Code</h3>
+            <p>Chạy lệnh này trong terminal:</p>
+            <div class="cmd"><pre>ANTHROPIC_BASE_URL=https://llm-hub.kingnnt.org \
   ANTHROPIC_AUTH_TOKEN=sk-hub-... \
   ANTHROPIC_MODEL=smart claude</pre></div>
-        <p>Với pi, thêm đoạn này vào <code>~/.pi/agent/models.json</code>, đặt key trong biến <code>LLM_HUB_API_KEY</code>:</p>
-        <div class="cmd"><pre>{
+          </div>
+          <div class="tab">
+            <h3>Codex</h3>
+            <p>Thêm đoạn này vào <code>~/.codex/config.toml</code>, đặt key trong biến <code>LLM_HUB_API_KEY</code> rồi chạy <code>codex</code>:</p>
+            <div class="cmd"><pre>model = "smart"
+model_provider = "llm-hub"
+
+[model_providers.llm-hub]
+name = "llm-hub"
+base_url = "https://llm-hub.kingnnt.org/v1"
+env_key = "LLM_HUB_API_KEY"
+wire_api = "responses"</pre></div>
+          </div>
+          <div class="tab">
+            <h3>Antigravity</h3>
+            <p>Với Antigravity bản terminal (<code>agy</code> từ 1.2.15), chạy lệnh này:</p>
+            <div class="cmd"><pre>AGY_LLM_GATEWAY_URL=https://llm-hub.kingnnt.org \
+  AGY_LLM_GATEWAY_API_KEY=sk-hub-... \
+  AGY_LLM_GATEWAY_WIRE_PROTOCOL=openai \
+  AGY_LLM_GATEWAY_MODELS=smart agy</pre></div>
+          </div>
+          <div class="tab">
+            <h3>Khác</h3>
+            <p>Công cụ tương thích OpenAI dùng base URL <code>https://llm-hub.kingnnt.org/v1</code>, công cụ tương thích Anthropic dùng <code>https://llm-hub.kingnnt.org</code>, với cùng key đó.</p>
+            <p>Với Pi.dev, thêm đoạn này vào <code>~/.pi/agent/models.json</code>, đặt key trong biến <code>LLM_HUB_API_KEY</code>:</p>
+            <div class="cmd"><pre>{
   "providers": {
     "llm-hub": {
       "baseUrl": "https://llm-hub.kingnnt.org",
@@ -88,7 +117,9 @@
     }
   }
 }</pre></div>
-        <p>Công cụ tương thích OpenAI dùng base URL <code>https://llm-hub.kingnnt.org/v1</code> và cùng key đó. Với Codex, OpenCode và công cụ khác, mục <strong>Kết nối công cụ</strong> trong giao diện web cho sẵn cấu hình đã điền địa chỉ và model của bạn.</p>
+          </div>
+        </div>
+        <p>Mục <strong>Kết nối công cụ</strong> trong giao diện web cho sẵn các cấu hình này với địa chỉ và model của bạn, kèm OpenCode và cách cài với mise.</p>
       </section>
 
       <section id="collector">

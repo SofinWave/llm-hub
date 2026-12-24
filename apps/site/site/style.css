@@ -88,6 +88,21 @@ section > p { margin-top: .75rem; color: var(--muted); max-width: 42rem; }
   .cmd:has(button) pre { padding-right: 1.125rem; }
 }
 
+/* One tool after another until tabs.js turns them into tabs. */
+.tabs { margin-top: 2rem; display: grid; gap: 2rem; }
+.tabs > * { min-width: 0; }
+.tabs h3 { font-size: 1.0625rem; }
+.tabs p { margin-top: .875rem; color: var(--muted); max-width: 42rem; }
+.tabs p code { color: var(--text); overflow-wrap: anywhere; }
+.tabs + p { margin-top: 1.5rem; }
+.tabs:has([role=tablist]) { gap: .5rem; }
+/* The look of the web UI's tabs (shadcn). */
+.tabs [role=tablist] { display: flex; flex-wrap: wrap; gap: .125rem; width: fit-content; max-width: 100%; padding: .25rem; border-radius: .625rem; background: light-dark(#f0f0f0, #262626); }
+.tabs [role=tab] { padding: .3125rem .875rem; border: 1px solid transparent; border-radius: .5rem; background: none; color: var(--muted); font: 500 .9375rem/1.5 Geist, system-ui, sans-serif; cursor: pointer; }
+.tabs [role=tab]:hover { color: var(--text); }
+.tabs [role=tab][aria-selected=true] { background: light-dark(#fff, #3a3a3a); border-color: light-dark(transparent, #4a4a4a); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+@media (max-width: 40rem) { .tabs [role=tab] { padding-inline: .5rem; font-size: .875rem; } }
+
 .files { width: 100%; margin-top: 2rem; border-collapse: collapse; }
 .files th { text-align: left; font-weight: 500; color: var(--muted); font-size: .875rem; }
 .files th, .files td { padding: .75rem 1rem .75rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
