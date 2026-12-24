@@ -300,7 +300,7 @@ fn payload_to_usage(provider: String, p: UsagePayload) -> ProviderAccountUsage {
         // fall back to dividing used by limit.
         let pct = eu
             .utilization
-            .unwrap_or_else(|| match (eu.used_credits, eu.monthly_limit) {
+            .unwrap_or(match (eu.used_credits, eu.monthly_limit) {
                 (Some(used), Some(limit)) if limit > 0.0 => (used / limit) * 100.0,
                 _ => 0.0,
             });
