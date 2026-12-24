@@ -1,7 +1,7 @@
 # llm-hub on a server, from prebuilt images. Used two ways:
 # - on our VPS, inside the deploy kit (deploy/vps, `mise run vps:deploy`);
 # - anywhere else, together with compose.standalone.yml and a .env
-#   (llm-hub-server.tar.gz on each release).
+#   (scripts/pack-server.sh).
 # See docs/deploy-vps.md.
 name: llm-hub
 

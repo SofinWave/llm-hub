@@ -15,7 +15,7 @@
     <header class="wrap">
       <a class="name" href="/vi/">llm-hub</a>
       <nav aria-label="Chính">
-        <a href="#server">Server</a>
+        <a href="#connect">Kết nối</a>
         <a href="#collector">Collector</a>
         <a href="#downloads">Tải về</a>
         <a href="https://github.com/SofinWave/llm-hub">GitHub</a>
@@ -28,9 +28,9 @@
       <div class="hero">
         <div>
           <h1>Một địa chỉ cho mọi model bạn dùng để code</h1>
-          <p>llm-hub là cổng LLM bạn tự cài. Trỏ Claude Code, Codex hoặc công cụ tương thích OpenAI vào đó; hub chọn tài khoản, chuyển sang tài khoản khác khi bị giới hạn, và ghi lại chi phí từng request.</p>
+          <p>llm-hub là cổng LLM cho các công cụ lập trình. Trỏ Claude Code, Codex hoặc công cụ tương thích OpenAI vào đó; hub chọn tài khoản, chuyển sang tài khoản khác khi bị giới hạn, và ghi lại chi phí từng request.</p>
           <div class="actions">
-            <a class="button main" href="#server">Cài server</a>
+            <a class="button main" href="#connect">Kết nối công cụ</a>
             <a class="button" href="#collector">Tải collector</a>
           </div>
         </div>
@@ -68,61 +68,32 @@
             <dt>Theo dõi token và chi phí</dt>
             <dd>Mỗi request được ghi lại số token và giá, theo model, tài khoản và key.</dd>
           </div>
-          <div>
-            <dt>Chạy trên server của bạn</dt>
-            <dd>Key, cấu hình và log nằm trong Postgres của chính bạn.</dd>
-          </div>
         </dl>
       </section>
 
-      <section id="server">
-        <h2>Cài server</h2>
-        <p>Bạn cần Docker có plugin Compose. Bộ cài gồm hub, Postgres, giao diện web và sao lưu database hằng ngày.</p>
-        <ol class="steps">
-          <li><div>
-            <h3>Tải các file compose</h3>
-            <div class="cmd"><pre>curl -fsSL https://llm-hub.kingnnt.org/download/latest/llm-hub-server.tar.gz | tar -xz
-cd llm-hub-server
-cp .env.example .env &amp;&amp; chmod 600 .env</pre></div>
-          </div></li>
-          <li><div>
-            <h3>Điền ba giá trị trong <code>.env</code></h3>
-            <ul>
-              <li><code>LLM_HUB_MASTER_KEY</code>: mã hóa key của nhà cung cấp. Hãy cất một bản ở nơi an toàn. Tạo bằng <code>openssl rand -base64 32</code></li>
-              <li><code>POSTGRES_PASSWORD</code>: tạo bằng <code>openssl rand -hex 24</code></li>
-              <li><code>LLM_HUB_ADMIN_PASSWORD</code>: ít nhất 8 ký tự, dùng cho lần đăng nhập đầu tiên</li>
-            </ul>
-          </div></li>
-          <li><div>
-            <h3>Khởi động</h3>
-            <div class="cmd"><pre>docker compose up -d</pre></div>
-            <p>Mở <a href="http://127.0.0.1:8787/app/">http://127.0.0.1:8787/app/</a> và đăng nhập bằng tài khoản <code>admin</code>. Cổng này chỉ mở trên chính máy đó; muốn truy cập từ nơi khác, hãy đặt một reverse proxy HTTPS phía trước. Nếu Safari không giữ đăng nhập qua HTTP, hãy dùng Chrome hoặc Firefox.</p>
-          </div></li>
-          <li><div>
-            <h3>Kết nối công cụ</h3>
-            <p>Trong giao diện web, thêm credential và model, rồi tạo key ở mục <strong>Keys</strong>. Dùng key đó trong công cụ của bạn:</p>
-            <div class="cmd"><pre>ANTHROPIC_BASE_URL=http://127.0.0.1:8787 \
+      <section id="connect">
+        <h2>Kết nối công cụ</h2>
+        <p><a href="/app/">Đăng nhập</a> bằng tài khoản quản trị viên cấp cho bạn rồi tạo key ở mục <strong>Key</strong>. Dùng key đó trong công cụ của bạn, với tên lấy từ mục <strong>Model</strong>:</p>
+        <div class="cmd"><pre>ANTHROPIC_BASE_URL=https://llm-hub.kingnnt.org \
   ANTHROPIC_AUTH_TOKEN=sk-hub-... \
   ANTHROPIC_MODEL=smart claude</pre></div>
-            <p>Với pi, thêm đoạn này vào <code>~/.pi/agent/models.json</code>, đặt key trong biến <code>LLM_HUB_API_KEY</code>:</p>
-            <div class="cmd"><pre>{
+        <p>Với pi, thêm đoạn này vào <code>~/.pi/agent/models.json</code>, đặt key trong biến <code>LLM_HUB_API_KEY</code>:</p>
+        <div class="cmd"><pre>{
   "providers": {
     "llm-hub": {
-      "baseUrl": "http://127.0.0.1:8787",
+      "baseUrl": "https://llm-hub.kingnnt.org",
       "api": "anthropic-messages",
       "apiKey": "$LLM_HUB_API_KEY",
       "models": [{ "id": "smart" }]
     }
   }
 }</pre></div>
-            <p>Công cụ tương thích OpenAI dùng base URL <code>http://127.0.0.1:8787/v1</code> và cùng key đó. Với Codex, OpenCode và công cụ khác, mục <strong>Kết nối công cụ</strong> trong giao diện web cho sẵn cấu hình đã điền địa chỉ và model của bạn.</p>
-          </div></li>
-        </ol>
+        <p>Công cụ tương thích OpenAI dùng base URL <code>https://llm-hub.kingnnt.org/v1</code> và cùng key đó. Với Codex, OpenCode và công cụ khác, mục <strong>Kết nối công cụ</strong> trong giao diện web cho sẵn cấu hình đã điền địa chỉ và model của bạn.</p>
       </section>
 
       <section id="collector">
         <h2>Gom usage từ các máy của bạn</h2>
-        <p>Có những request không đi qua hub. Collector đọc dữ liệu mà Claude Code, Codex và OpenCode ghi trên máy rồi gửi model, số token và thư mục project của từng tin nhắn về server. Nội dung prompt và câu trả lời không bao giờ được gửi đi.</p>
+        <p>Có những request không đi qua hub. Collector đọc dữ liệu mà Claude Code, Codex và OpenCode ghi trên máy rồi gửi model, số token và thư mục project của từng tin nhắn về hub. Nội dung prompt và câu trả lời không bao giờ được gửi đi.</p>
         <ol class="steps">
           <li><div>
             <h3>Tạo key cho collector</h3>
@@ -137,7 +108,7 @@ cp .env.example .env &amp;&amp; chmod 600 .env</pre></div>
             <h3>Chạy một lần, rồi đặt lịch</h3>
             <div class="cmd"><pre>~/.local/bin/llm-hub-collector
 ~/.local/bin/collector-schedule.sh install</pre></div>
-            <p>Lần chạy đầu sẽ hỏi URL server, key và tên máy. Sau đó collector tự chạy mỗi 15 phút.</p>
+            <p>Lần chạy đầu sẽ hỏi URL của hub (<code>https://llm-hub.kingnnt.org</code>), key và tên máy. Sau đó collector tự chạy mỗi 15 phút.</p>
           </div></li>
         </ol>
       </section>
@@ -148,7 +119,6 @@ cp .env.example .env &amp;&amp; chmod 600 .env</pre></div>
         <table class="files">
           <thead><tr><th scope="col">Dành cho</th><th scope="col">File</th></tr></thead>
           <tbody>
-            <tr><td>Server (Docker Compose)</td><td><a class="mono" href="https://llm-hub.kingnnt.org/download/latest/llm-hub-server.tar.gz">llm-hub-server.tar.gz</a></td></tr>
             <tr><td>Collector, macOS chip Apple</td><td><a class="mono" href="https://llm-hub.kingnnt.org/download/latest/llm-hub-collector-macos-arm64.tar.gz">llm-hub-collector-macos-arm64.tar.gz</a></td></tr>
             <tr><td>Collector, macOS chip Intel</td><td><a class="mono" href="https://llm-hub.kingnnt.org/download/latest/llm-hub-collector-macos-x64.tar.gz">llm-hub-collector-macos-x64.tar.gz</a></td></tr>
             <tr><td>Collector, Linux x64</td><td><a class="mono" href="https://llm-hub.kingnnt.org/download/latest/llm-hub-collector-linux-x64.tar.gz">llm-hub-collector-linux-x64.tar.gz</a></td></tr>

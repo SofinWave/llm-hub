@@ -187,14 +187,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
           pattern: collector_*
           merge-multiple: true
-      - name: Pack the server's compose files
-        run: scripts/pack-server.sh "$GITHUB_REF_NAME" dist
+      # Only the collector is offered for download; the server is not.
       - name: Create the GitHub release
         working-directory: dist
         env:

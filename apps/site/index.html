@@ -15,7 +15,7 @@
     <header class="wrap">
       <a class="name" href="/">llm-hub</a>
       <nav aria-label="Main">
-        <a href="#server">Server</a>
+        <a href="#connect">Connect</a>
         <a href="#collector">Collector</a>
         <a href="#downloads">Downloads</a>
         <a href="https://github.com/SofinWave/llm-hub">GitHub</a>
@@ -28,9 +28,9 @@
       <div class="hero">
         <div>
           <h1>One address for every model you code with</h1>
-          <p>llm-hub is a gateway you host yourself. Point Claude Code, Codex or any OpenAI-compatible tool at it, and it picks the account, moves on when one is rate limited, and records what each request cost.</p>
+          <p>llm-hub is a gateway for coding tools. Point Claude Code, Codex or any OpenAI-compatible tool at it, and it picks the account, moves on when one is rate limited, and records what each request cost.</p>
           <div class="actions">
-            <a class="button main" href="#server">Install the server</a>
+            <a class="button main" href="#connect">Connect a tool</a>
             <a class="button" href="#collector">Get the collector</a>
           </div>
         </div>
@@ -68,61 +68,32 @@
             <dt>Tracks tokens and cost</dt>
             <dd>Every request is logged with its tokens and price, by model, account and key.</dd>
           </div>
-          <div>
-            <dt>Runs on your server</dt>
-            <dd>Your keys, config and logs live in your own Postgres database.</dd>
-          </div>
         </dl>
       </section>
 
-      <section id="server">
-        <h2>Install the server</h2>
-        <p>You need Docker with the Compose plugin. The stack is the hub, Postgres, the web UI and a daily database backup.</p>
-        <ol class="steps">
-          <li><div>
-            <h3>Download the compose files</h3>
-            <div class="cmd"><pre>curl -fsSL https://llm-hub.kingnnt.org/download/latest/llm-hub-server.tar.gz | tar -xz
-cd llm-hub-server
-cp .env.example .env &amp;&amp; chmod 600 .env</pre></div>
-          </div></li>
-          <li><div>
-            <h3>Fill in three values in <code>.env</code></h3>
-            <ul>
-              <li><code>LLM_HUB_MASTER_KEY</code>: encrypts your provider keys. Keep a copy somewhere safe. Generate it with <code>openssl rand -base64 32</code></li>
-              <li><code>POSTGRES_PASSWORD</code>: generate it with <code>openssl rand -hex 24</code></li>
-              <li><code>LLM_HUB_ADMIN_PASSWORD</code>: at least 8 characters, for the first sign-in</li>
-            </ul>
-          </div></li>
-          <li><div>
-            <h3>Start it</h3>
-            <div class="cmd"><pre>docker compose up -d</pre></div>
-            <p>Open <a href="http://127.0.0.1:8787/app/">http://127.0.0.1:8787/app/</a> and sign in as <code>admin</code>. The port is open on this machine only; put an HTTPS reverse proxy in front to reach it from elsewhere. If sign-in does not stick over plain HTTP in Safari, use Chrome or Firefox.</p>
-          </div></li>
-          <li><div>
-            <h3>Connect a tool</h3>
-            <p>In the web UI, add a credential and a model, then create a key under <strong>Keys</strong>. Use that key in your tool:</p>
-            <div class="cmd"><pre>ANTHROPIC_BASE_URL=http://127.0.0.1:8787 \
+      <section id="connect">
+        <h2>Connect a tool</h2>
+        <p><a href="/app/">Sign in</a> with the account your admin gave you and create a key under <strong>Keys</strong>. Use it in your tool, with a name from <strong>Models</strong>:</p>
+        <div class="cmd"><pre>ANTHROPIC_BASE_URL=https://llm-hub.kingnnt.org \
   ANTHROPIC_AUTH_TOKEN=sk-hub-... \
   ANTHROPIC_MODEL=smart claude</pre></div>
-            <p>For pi, add this to <code>~/.pi/agent/models.json</code>, with the key in <code>LLM_HUB_API_KEY</code>:</p>
-            <div class="cmd"><pre>{
+        <p>For pi, add this to <code>~/.pi/agent/models.json</code>, with the key in <code>LLM_HUB_API_KEY</code>:</p>
+        <div class="cmd"><pre>{
   "providers": {
     "llm-hub": {
-      "baseUrl": "http://127.0.0.1:8787",
+      "baseUrl": "https://llm-hub.kingnnt.org",
       "api": "anthropic-messages",
       "apiKey": "$LLM_HUB_API_KEY",
       "models": [{ "id": "smart" }]
     }
   }
 }</pre></div>
-            <p>OpenAI-compatible tools take <code>http://127.0.0.1:8787/v1</code> as the base URL and the same key. For Codex, OpenCode and others, <strong>Connect a tool</strong> in the web UI gives you the config with your address and model filled in.</p>
-          </div></li>
-        </ol>
+        <p>OpenAI-compatible tools take <code>https://llm-hub.kingnnt.org/v1</code> as the base URL and the same key. For Codex, OpenCode and others, <strong>Connect a tool</strong> in the web UI gives you the config with your address and model filled in.</p>
       </section>
 
       <section id="collector">
         <h2>Collect usage from your machines</h2>
-        <p>Some usage never passes through the hub. The collector reads what Claude Code, Codex and OpenCode record on a machine and sends the model, token counts and project folder of each message to your server. It never sends prompts or responses.</p>
+        <p>Some usage never passes through the hub. The collector reads what Claude Code, Codex and OpenCode record on a machine and sends the model, token counts and project folder of each message to the hub. It never sends prompts or responses.</p>
         <ol class="steps">
           <li><div>
             <h3>Create a key for it</h3>
@@ -137,7 +108,7 @@ cp .env.example .env &amp;&amp; chmod 600 .env</pre></div>
             <h3>Run it once, then schedule it</h3>
             <div class="cmd"><pre>~/.local/bin/llm-hub-collector
 ~/.local/bin/collector-schedule.sh install</pre></div>
-            <p>The first run asks for your server’s URL, the key and a name for the machine. After that it runs every 15 minutes.</p>
+            <p>The first run asks for the hub’s URL (<code>https://llm-hub.kingnnt.org</code>), the key and a name for the machine. After that it runs every 15 minutes.</p>
           </div></li>
         </ol>
       </section>
@@ -148,7 +119,6 @@ cp .env.example .env &amp;&amp; chmod 600 .env</pre></div>
         <table class="files">
           <thead><tr><th scope="col">For</th><th scope="col">File</th></tr></thead>
           <tbody>
-            <tr><td>Server (Docker Compose)</td><td><a class="mono" href="https://llm-hub.kingnnt.org/download/latest/llm-hub-server.tar.gz">llm-hub-server.tar.gz</a></td></tr>
             <tr><td>Collector, macOS on Apple silicon</td><td><a class="mono" href="https://llm-hub.kingnnt.org/download/latest/llm-hub-collector-macos-arm64.tar.gz">llm-hub-collector-macos-arm64.tar.gz</a></td></tr>
             <tr><td>Collector, macOS on Intel</td><td><a class="mono" href="https://llm-hub.kingnnt.org/download/latest/llm-hub-collector-macos-x64.tar.gz">llm-hub-collector-macos-x64.tar.gz</a></td></tr>
             <tr><td>Collector, Linux x64</td><td><a class="mono" href="https://llm-hub.kingnnt.org/download/latest/llm-hub-collector-linux-x64.tar.gz">llm-hub-collector-linux-x64.tar.gz</a></td></tr>
