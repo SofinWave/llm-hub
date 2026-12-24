@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { components } from "@/api/schema";
 import { json } from "@/test/fakeFetch";
 import { adminMe, renderApp } from "@/test/renderApp";
@@ -97,6 +97,23 @@ describe("Extension screen", () => {
     expect(
       screen.getByText(/Open Chrome with the LLM Hub extension/),
     ).toBeInTheDocument();
+  });
+
+  it("offers the extension the web image carries", async () => {
+    vi.stubEnv("PROD", true);
+    try {
+      setup();
+      const link = await screen.findByRole("link", {
+        name: "llm-hub-extension.zip",
+      });
+      expect(link).toHaveAttribute(
+        "href",
+        `${import.meta.env.BASE_URL}llm-hub-extension.zip`,
+      );
+      expect(screen.queryByText("bun install && bun run build")).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("leads to the page where keys are made", async () => {

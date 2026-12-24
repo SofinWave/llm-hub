@@ -675,5 +675,7 @@
   "No calls yet.": "Chưa có lượt gọi nào.",
   "User": "Người dùng",
   "Result": "Kết quả",
-  "Duration": "Thời lượng"
+  "Duration": "Thời lượng",
+  "Download {file} and unzip it.": "Tải {file} về rồi giải nén.",
+  "In Chrome open {page}, turn on Developer mode, choose {button} and pick the {folder} folder. Keep the folder: Chrome runs the extension from it.": "Trong Chrome mở {page}, bật Developer mode, bấm {button} rồi chọn thư mục {folder}. Đừng xóa thư mục này: Chrome chạy extension từ đó."
 }

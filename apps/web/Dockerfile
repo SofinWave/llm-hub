@@ -26,11 +26,28 @@ RUN bun install --frozen-lockfile
 COPY apps/web/ ./
 RUN bun run build
 
+# ---- extension ----------------------------------------------------
+# The Chrome extension as a zip holding one folder, for the Extension page.
+FROM oven/bun:1 AS extension
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends zip \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+
+COPY apps/extension/package.json apps/extension/bun.lock ./
+RUN bun install --frozen-lockfile
+
+COPY apps/extension/ ./
+RUN bun run build \
+    && mv dist llm-hub-extension \
+    && zip -qr /llm-hub-extension.zip llm-hub-extension
+
 # ---- runner -------------------------------------------------------
 # This IS the `caddy` service in the base compose: it serves the built UI
 # from /srv/admin and the homepage from /srv/site, and reverse-proxies everything else to `proxy:8787`.
 FROM caddy:2-alpine AS runner
 
 COPY --from=builder /app/dist /srv/admin
+COPY --from=extension /llm-hub-extension.zip /srv/admin/
 COPY apps/site/ /srv/site/
 COPY .docker/caddy/ /etc/caddy/

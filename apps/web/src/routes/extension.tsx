@@ -89,18 +89,47 @@ function ConnectSection() {
       action={<KeysLink />}
     >
       <ol className="list-decimal space-y-1 pl-5 text-sm">
-        <li>
-          {rich(
-            "Run {command} in {folder}, then in Chrome open {page}, turn on Developer mode, choose {button} and pick {output}.",
-            {
-              command: <code>bun install &amp;&amp; bun run build</code>,
-              folder: <code>apps/extension</code>,
-              page: <code>chrome://extensions</code>,
-              button: <em>Load unpacked</em>,
-              output: <code>apps/extension/dist</code>,
-            },
-          )}
-        </li>
+        {/* The web image carries the zip; the dev server has none. */}
+        {import.meta.env.PROD ? (
+          <>
+            <li>
+              {rich("Download {file} and unzip it.", {
+                file: (
+                  <a
+                    className="underline"
+                    href={`${import.meta.env.BASE_URL}llm-hub-extension.zip`}
+                    download
+                  >
+                    llm-hub-extension.zip
+                  </a>
+                ),
+              })}
+            </li>
+            <li>
+              {rich(
+                "In Chrome open {page}, turn on Developer mode, choose {button} and pick the {folder} folder. Keep the folder: Chrome runs the extension from it.",
+                {
+                  page: <code>chrome://extensions</code>,
+                  button: <em>Load unpacked</em>,
+                  folder: <code>llm-hub-extension</code>,
+                },
+              )}
+            </li>
+          </>
+        ) : (
+          <li>
+            {rich(
+              "Run {command} in {folder}, then in Chrome open {page}, turn on Developer mode, choose {button} and pick {output}.",
+              {
+                command: <code>bun install &amp;&amp; bun run build</code>,
+                folder: <code>apps/extension</code>,
+                page: <code>chrome://extensions</code>,
+                button: <em>Load unpacked</em>,
+                output: <code>apps/extension/dist</code>,
+              },
+            )}
+          </li>
+        )}
         <li>
           {rich(
             "In the extension's settings, set the hub URL to {url} and paste a key that has the {permission} permission.",
