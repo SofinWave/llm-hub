@@ -9,6 +9,7 @@ import {
 } from "@/api/queries";
 import type { components } from "@/api/schema";
 import { ErrorBanner } from "@/components/ErrorBanner";
+import { notifySaved } from "@/components/notify";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { CheckList, PermissionPicker } from "@/components/PermissionPicker";
@@ -85,108 +86,92 @@ function PasswordField({
   );
 }
 
-type UserTarget =
-  | { mode: "create" }
-  | { mode: "access"; user: User }
-  | { mode: "password"; user: User }
-  | null;
+type AccessOptions = { roleNames: string[]; catalogue: string[] };
 
-function UserDialog({
-  target,
-  onClose,
+function AccessFields({
   roleNames,
   catalogue,
-}: {
-  target: Exclude<UserTarget, null>;
-  onClose: () => void;
-  roleNames: string[];
-  catalogue: string[];
+  roles,
+  onRoles,
+  permissions,
+  onPermissions,
+}: AccessOptions & {
+  roles: string[];
+  onRoles: (next: string[]) => void;
+  permissions: string[];
+  onPermissions: (next: string[]) => void;
 }) {
+  return (
+    <>
+      <CheckList
+        legend={t("Roles")}
+        options={roleNames}
+        value={roles}
+        onChange={onRoles}
+      />
+      <PermissionPicker
+        options={catalogue}
+        value={permissions}
+        onChange={onPermissions}
+      />
+    </>
+  );
+}
+
+function CreateUserDialog({
+  onClose,
+  ...options
+}: AccessOptions & { onClose: () => void }) {
   const create = useCreateUser();
-  const update = useUpdateUser();
-  const existing = target.mode === "create" ? null : target.user;
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [roles, setRoles] = useState<string[]>(existing?.roles ?? []);
-  const [permissions, setPermissions] = useState<string[]>(
-    existing?.permissions ?? [],
-  );
-  const error = create.error ?? update.error;
-  const pending = create.isPending || update.isPending;
+  const [roles, setRoles] = useState<string[]>([]);
+  const [permissions, setPermissions] = useState<string[]>([]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const done = { onSuccess: onClose };
-    if (target.mode === "create") {
-      create.mutate(
-        { username: username.trim(), password, roles, permissions },
-        done,
-      );
-    } else if (target.mode === "password") {
-      update.mutate({ id: target.user.id, body: { password } }, done);
-    } else {
-      update.mutate({ id: target.user.id, body: { roles, permissions } }, done);
-    }
+    create.mutate(
+      { username: username.trim(), password, roles, permissions },
+      { onSuccess: onClose },
+    );
   };
-
-  const title =
-    target.mode === "create"
-      ? t("Add user")
-      : target.mode === "password"
-        ? t("Reset password for {username}", { username: target.user.username })
-        : t("Edit {username}", { username: target.user.username });
 
   return (
     <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
       <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
+        <DialogTitle>{t("Add user")}</DialogTitle>
         <DialogDescription>
-          {target.mode === "password"
-            ? t("The user signs in with the new password next time.")
-            : t("Roles and direct permissions add up.")}
+          {t("Roles and direct permissions add up.")}
         </DialogDescription>
       </DialogHeader>
       <form className="space-y-4" onSubmit={submit}>
-        {target.mode === "create" && (
-          <div className="space-y-2">
-            <Label htmlFor="user-name">{t("Username")}</Label>
-            <Input
-              id="user-name"
-              required
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-            />
-          </div>
-        )}
-        {target.mode !== "access" && (
-          <PasswordField
-            id="user-password"
-            label={target.mode === "create" ? t("Password") : t("New password")}
-            value={password}
-            onChange={setPassword}
+        <div className="space-y-2">
+          <Label htmlFor="user-name">{t("Username")}</Label>
+          <Input
+            id="user-name"
+            required
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
           />
+        </div>
+        <PasswordField
+          id="user-password"
+          label={t("Password")}
+          value={password}
+          onChange={setPassword}
+        />
+        <AccessFields
+          {...options}
+          roles={roles}
+          onRoles={setRoles}
+          permissions={permissions}
+          onPermissions={setPermissions}
+        />
+        {create.error && (
+          <ErrorBanner error={create.error} title={t("Not saved")} />
         )}
-        {target.mode !== "password" && (
-          <>
-            <CheckList
-              legend={t("Roles")}
-              options={roleNames}
-              value={roles}
-              onChange={setRoles}
-            />
-            <PermissionPicker
-              options={catalogue}
-              value={permissions}
-              onChange={setPermissions}
-            />
-          </>
-        )}
-        {error && <ErrorBanner error={error} title={t("Not saved")} />}
         <DialogFooter>
-          <Button
-            type="submit"
-            disabled={pending || (target.mode === "create" && !username.trim())}
-          >
+          <Button type="submit" disabled={create.isPending || !username.trim()}>
             {t("Save")}
           </Button>
         </DialogFooter>
@@ -195,16 +180,159 @@ function UserDialog({
   );
 }
 
-function UsersSection({
-  roleNames,
-  catalogue,
-}: {
-  roleNames: string[];
-  catalogue: string[];
-}) {
-  const { data, error, isPending, refetch } = useUsers();
+/** One user: what they are, what can be done to them, and their access. */
+function UserDialog({
+  user,
+  onClose,
+  ...options
+}: AccessOptions & { user: User; onClose: () => void }) {
+  const access = useUpdateUser();
+  const active = useUpdateUser();
+  const [roles, setRoles] = useState(user.roles);
+  const [permissions, setPermissions] = useState(user.permissions);
+  const [resetting, setResetting] = useState(false);
+
+  if (resetting)
+    return <ResetPassword user={user} onDone={() => setResetting(false)} />;
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    access.mutate(
+      { id: user.id, body: { roles, permissions } },
+      { onSuccess: onClose },
+    );
+  };
+
+  return (
+    <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogHeader>
+        <DialogTitle className="flex items-center gap-2">
+          {user.username}
+          <ActiveBadge user={user} />
+        </DialogTitle>
+        <DialogDescription>
+          {t("Roles and direct permissions add up.")}
+        </DialogDescription>
+      </DialogHeader>
+      <dl className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <dt className="text-muted-foreground">{t("Created")}</dt>
+          <dd>{formatDateTime(user.created_at_ms)}</dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground">{t("Last login")}</dt>
+          <dd>{lastLogin(user)}</dd>
+        </div>
+      </dl>
+      <div className="flex flex-wrap gap-2 border-b pb-4">
+        <Button size="sm" variant="outline" onClick={() => setResetting(true)}>
+          {t("Reset password")}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={active.isPending}
+          onClick={() =>
+            active.mutate({ id: user.id, body: { is_active: !user.is_active } })
+          }
+        >
+          {user.is_active ? t("Deactivate") : t("Activate")}
+        </Button>
+      </div>
+      {active.error && (
+        <ErrorBanner error={active.error} title={t("Not saved")} />
+      )}
+      <form className="space-y-4" onSubmit={submit}>
+        <AccessFields
+          {...options}
+          roles={roles}
+          onRoles={setRoles}
+          permissions={permissions}
+          onPermissions={setPermissions}
+        />
+        {access.error && (
+          <ErrorBanner error={access.error} title={t("Not saved")} />
+        )}
+        <DialogFooter>
+          <Button type="submit" disabled={access.isPending}>
+            {t("Save")}
+          </Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
+
+/** Takes the detail's place in the dialog, and gives it back when done. */
+function ResetPassword({ user, onDone }: { user: User; onDone: () => void }) {
   const update = useUpdateUser();
-  const [target, setTarget] = useState<UserTarget>(null);
+  const [password, setPassword] = useState("");
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    update.mutate(
+      { id: user.id, body: { password } },
+      {
+        onSuccess: () => {
+          notifySaved(t("Password"));
+          onDone();
+        },
+      },
+    );
+  };
+
+  return (
+    <DialogContent className="sm:max-w-lg">
+      <DialogHeader>
+        <DialogTitle>
+          {t("Reset password for {username}", { username: user.username })}
+        </DialogTitle>
+        <DialogDescription>
+          {t("The user signs in with the new password next time.")}
+        </DialogDescription>
+      </DialogHeader>
+      <form className="space-y-4" onSubmit={submit}>
+        <PasswordField
+          id="user-password"
+          label={t("New password")}
+          value={password}
+          onChange={setPassword}
+        />
+        {update.error && (
+          <ErrorBanner error={update.error} title={t("Not saved")} />
+        )}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onDone}>
+            {t("Cancel")}
+          </Button>
+          <Button type="submit" disabled={update.isPending}>
+            {t("Save")}
+          </Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
+
+function ActiveBadge({ user }: { user: User }) {
+  return (
+    <Badge variant={user.is_active ? "secondary" : "outline"}>
+      {user.is_active ? t("Active") : t("Inactive")}
+    </Badge>
+  );
+}
+
+const lastLogin = (user: User) =>
+  user.last_login_at_ms == null
+    ? t("Never signed in")
+    : formatDateTime(user.last_login_at_ms);
+
+function UsersSection(options: AccessOptions) {
+  const { data, error, isPending, refetch } = useUsers();
+  const [creating, setCreating] = useState(false);
+  const [openId, setOpenId] = useState<number | null>(null);
+  // Read from the list, so the open dialog follows a change of status.
+  const opened = data?.find((u) => u.id === openId);
 
   return (
     <div className="space-y-4">
@@ -212,16 +340,13 @@ function UsersSection({
         title={t("Users")}
         description={t("Who can sign in, and what they can do.")}
         actions={
-          <Button size="sm" onClick={() => setTarget({ mode: "create" })}>
+          <Button size="sm" onClick={() => setCreating(true)}>
             <Plus aria-hidden />
             {t("Add user")}
           </Button>
         }
       />
       {error && <ErrorBanner error={error} onRetry={() => void refetch()} />}
-      {update.error && (
-        <ErrorBanner error={update.error} title={t("Not saved")} />
-      )}
       {isPending && !error && <PageSkeleton rows={1} />}
       {data && (
         <Card className="py-0">
@@ -233,19 +358,26 @@ function UsersSection({
                 <TableHead>{t("Roles")}</TableHead>
                 <TableHead>{t("Permissions")}</TableHead>
                 <TableHead>{t("Last login")}</TableHead>
-                <TableHead>
-                  <span className="sr-only">{t("Actions")}</span>
-                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {data.map((u) => (
-                <TableRow key={u.id}>
-                  <TableCell className="font-medium">{u.username}</TableCell>
+                <TableRow
+                  key={u.id}
+                  className="cursor-pointer"
+                  onClick={() => setOpenId(u.id)}
+                >
                   <TableCell>
-                    <Badge variant={u.is_active ? "secondary" : "outline"}>
-                      {u.is_active ? t("Active") : t("Inactive")}
-                    </Badge>
+                    {/* For the keyboard; its click reaches the row. */}
+                    <button
+                      type="button"
+                      className="rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {u.username}
+                    </button>
+                  </TableCell>
+                  <TableCell>
+                    <ActiveBadge user={u} />
                   </TableCell>
                   <TableCell>
                     <Names names={u.roles} />
@@ -254,47 +386,7 @@ function UsersSection({
                     <Names names={u.permissions} />
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
-                    {u.last_login_at_ms == null
-                      ? t("Never signed in")
-                      : formatDateTime(u.last_login_at_ms)}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end gap-1">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setTarget({ mode: "access", user: u })}
-                        aria-label={t("Edit {username}", {
-                          username: u.username,
-                        })}
-                      >
-                        {t("Edit")}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setTarget({ mode: "password", user: u })}
-                        aria-label={t("Reset password for {username}", {
-                          username: u.username,
-                        })}
-                      >
-                        {t("Reset password")}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={update.isPending}
-                        aria-label={`${u.is_active ? t("Deactivate") : t("Activate")} ${u.username}`}
-                        onClick={() =>
-                          update.mutate({
-                            id: u.id,
-                            body: { is_active: !u.is_active },
-                          })
-                        }
-                      >
-                        {u.is_active ? t("Deactivate") : t("Activate")}
-                      </Button>
-                    </div>
+                    {lastLogin(u)}
                   </TableCell>
                 </TableRow>
               ))}
@@ -302,21 +394,21 @@ function UsersSection({
           </Table>
         </Card>
       )}
+      <Dialog open={creating} onOpenChange={setCreating}>
+        {creating && (
+          <CreateUserDialog {...options} onClose={() => setCreating(false)} />
+        )}
+      </Dialog>
       <Dialog
-        open={target !== null}
-        onOpenChange={(open) => !open && setTarget(null)}
+        open={opened !== undefined}
+        onOpenChange={(open) => !open && setOpenId(null)}
       >
-        {target && (
+        {opened && (
           <UserDialog
-            key={
-              target.mode === "create"
-                ? "new"
-                : `${target.mode}-${target.user.id}`
-            }
-            target={target}
-            onClose={() => setTarget(null)}
-            roleNames={roleNames}
-            catalogue={catalogue}
+            key={opened.id}
+            {...options}
+            user={opened}
+            onClose={() => setOpenId(null)}
           />
         )}
       </Dialog>
