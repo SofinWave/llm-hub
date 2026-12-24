@@ -202,7 +202,7 @@ pub async fn responses(
     let body_bytes = axum::body::to_bytes(body, BODY_LIMIT)
         .await
         .map_err(|e| ProxyError::BadRequest(format!("body read: {e}")))?;
-    let chat = responses_to_chat::translate_request(&body_bytes)?;
+    let (chat, tools) = responses_to_chat::translate_request(&body_bytes)?;
     let model = serde_json::from_slice::<serde_json::Value>(&body_bytes)
         .ok()
         .and_then(|v| v["model"].as_str().map(str::to_string))
@@ -232,7 +232,7 @@ pub async fn responses(
                 axum::http::header::CONTENT_TYPE,
                 axum::http::HeaderValue::from_static("application/json"),
             );
-            match responses_to_chat::translate_response(&body, &model) {
+            match responses_to_chat::translate_response(&body, &model, &tools) {
                 Ok(translated) => build_response(status, headers, Body::from(translated)),
                 // The upstream answered (and was billed, so the request log
                 // keeps it as completed) but its body isn't a chat completion:
@@ -264,7 +264,7 @@ pub async fn responses(
                     axum::http::header::CONTENT_TYPE,
                     axum::http::HeaderValue::from_static("text/event-stream"),
                 );
-                responses_to_chat::wrap_chat_stream_as_responses(teed, model)
+                responses_to_chat::wrap_chat_stream_as_responses(teed, model, tools)
             } else {
                 teed
             };
