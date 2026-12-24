@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { CircleCheck, TriangleAlert } from "lucide-react";
 import { type FormEvent, useId } from "react";
 import { LanguageCard, ThemeCard } from "@/components/AppearanceCards";
+import { PasswordInput } from "@/components/common/PasswordInput";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { PageHeader } from "@/components/PageHeader";
 import { SectionCard } from "@/components/SectionCard";
@@ -88,10 +89,9 @@ function Account({ status }: { status: CollectorStatus }) {
         </div>
         <div className="space-y-2">
           <Label htmlFor={`${id}-key`}>{t("Virtual key")}</Label>
-          <Input
+          <PasswordInput
             id={`${id}-key`}
             name="api_key"
-            type="password"
             autoComplete="off"
             required={!config}
             placeholder={

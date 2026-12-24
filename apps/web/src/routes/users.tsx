@@ -8,6 +8,7 @@ import {
   useUsers,
 } from "@/api/queries";
 import type { components } from "@/api/schema";
+import { PasswordInput } from "@/components/common/PasswordInput";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { notifySaved } from "@/components/notify";
 import { PageHeader } from "@/components/PageHeader";
@@ -70,9 +71,8 @@ function PasswordField({
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
-      <Input
+      <PasswordInput
         id={id}
-        type="password"
         autoComplete="new-password"
         minLength={MIN_PASSWORD}
         required

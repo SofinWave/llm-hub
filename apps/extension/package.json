@@ -1,7 +1,7 @@
 {
   "name": "llm-hub-extension",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "description": "LLM Hub browser extension (React + Vite + shadcn; load unpacked from dist/)",
   "scripts": {

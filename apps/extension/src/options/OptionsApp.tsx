@@ -1,3 +1,4 @@
+import { Eye, EyeOff } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,6 +16,7 @@ const DEFAULT_PROXY_URL = "http://127.0.0.1:8787";
 export function OptionsApp() {
   const [proxyUrl, setProxyUrl] = useState(DEFAULT_PROXY_URL);
   const [token, setToken] = useState("");
+  const [showToken, setShowToken] = useState(false);
   const [status, setStatus] = useState<{
     text: string;
     isError: boolean;
@@ -91,13 +93,29 @@ export function OptionsApp() {
 
             <div className="space-y-1.5">
               <Label htmlFor="token">Key</Label>
-              <Input
-                id="token"
-                type="password"
-                autoComplete="off"
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-              />
+              <div className="relative">
+                <Input
+                  id="token"
+                  type={showToken ? "text" : "password"}
+                  autoComplete="off"
+                  className="pr-9"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  className="absolute inset-y-0 right-1 my-auto text-muted-foreground"
+                  aria-label={
+                    showToken ? "Hide typed value" : "Show typed value"
+                  }
+                  aria-controls="token"
+                  onClick={() => setShowToken((s) => !s)}
+                >
+                  {showToken ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+                </Button>
+              </div>
               <p className="text-muted-foreground text-xs">
                 Create it in LLM Hub under Settings, Keys, with the
                 extension.connect permission.
