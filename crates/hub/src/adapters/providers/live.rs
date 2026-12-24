@@ -10,19 +10,28 @@ use super::builder::{BuildError, build_from_config};
 use crate::application::config_gate::ConfigGate;
 use crate::application::errors::ProxyError;
 use crate::application::ports::{
-    FormatSupport, Provider, QuotaPort, UpstreamResponse, UsageParser,
+    FormatSupport, Provider, QuotaPort, QuotaSeedRow, RequestLogReadPort, UpstreamResponse,
+    UsageParser,
 };
-use crate::config::Config;
+use crate::config::{Config, QuotaRule};
 use crate::domain::UsageRecord;
+use crate::domain::quota::QuotaConfig;
 use async_trait::async_trait;
 use axum::http::HeaderMap;
 use bytes::Bytes;
 use parking_lot::RwLock;
 use std::sync::Arc;
 
+/// Quota rules with the past requests their counters start from.
+pub struct PreparedQuota {
+    rules: Vec<QuotaConfig>,
+    history: Vec<QuotaSeedRow>,
+}
+
 pub struct LiveProvider {
     inner: RwLock<Arc<dyn Provider>>,
     quota: Arc<dyn QuotaPort>,
+    request_log: Option<Arc<dyn RequestLogReadPort>>,
     /// Every config writer reloads this provider, so it carries the gate
     /// that serializes them.
     config_gate: ConfigGate,
@@ -33,8 +42,38 @@ impl LiveProvider {
         Self {
             inner: RwLock::new(initial),
             quota,
+            request_log: None,
             config_gate: ConfigGate::new(),
         }
+    }
+
+    /// Where new quota rules find what was already used.
+    pub fn with_request_log(mut self, log: Arc<dyn RequestLogReadPort>) -> Self {
+        self.request_log = Some(log);
+        self
+    }
+
+    /// Everything about new quota rules that can fail, so a config writer can
+    /// do it before it saves.
+    pub async fn prepare_quota(&self, rules: &[QuotaRule]) -> Result<PreparedQuota, ProxyError> {
+        let rules = rules
+            .iter()
+            .map(|r| r.to_domain())
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| ProxyError::BadRequest(e.to_string()))?;
+        let longest = rules.iter().map(|r| r.window.duration_ms()).max();
+        let history = match (&self.request_log, longest) {
+            (Some(log), Some(ms)) => {
+                let now_ms = chrono::Utc::now().timestamp_millis();
+                log.quota_seed(now_ms.saturating_sub_unsigned(ms)).await?
+            }
+            _ => vec![],
+        };
+        Ok(PreparedQuota { rules, history })
+    }
+
+    pub fn set_quota(&self, quota: PreparedQuota) {
+        self.quota.set_rules(quota.rules, &quota.history);
     }
 
     /// Replace the active provider with `new`. Subsequent requests use it.

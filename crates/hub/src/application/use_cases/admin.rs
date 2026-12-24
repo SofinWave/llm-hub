@@ -269,11 +269,20 @@ async fn commit_gated(
     new_cfg
         .validate()
         .map_err(|e| ProxyError::BadRequest(format!("{e}")))?;
+    let quota_changed = config.read().expect("config rwlock poisoned").quota != new_cfg.quota;
+    let quota = if quota_changed {
+        Some(live.prepare_quota(&new_cfg.quota).await?)
+    } else {
+        None
+    };
     repo.save(&new_cfg)
         .await
         .map_err(|e| ProxyError::BadRequest(format!("{e}")))?;
     live.reload(&new_cfg, http.clone())
         .map_err(|e| ProxyError::BadRequest(format!("provider rebuild: {e}")))?;
+    if let Some(quota) = quota {
+        live.set_quota(quota);
+    }
     *config.write().expect("config rwlock poisoned") = new_cfg.clone();
     Ok(new_cfg)
 }
@@ -994,6 +1003,8 @@ fn snapshot_to_dto(s: crate::domain::quota::QuotaSnapshot) -> hub_api::QuotaStat
 
     let warn_pct = s.config.warn_pct;
     let mk = |used: u64, max: Option<u64>| {
+        // Enforcement ignores a limit of 0, so do not report it as reached.
+        let max = max.filter(|m| *m > 0);
         let pct = if let Some(m) = max {
             if m > 0 {
                 ((used as u128 * 100) / m as u128).min(100) as u8
@@ -2397,7 +2408,7 @@ mod tests {
             let quota_patch = ConfigPatch::Quota(QuotaSectionPayload {
                 quota: vec![hub_api::QuotaPayload {
                     provider: "a".into(),
-                    window: "1h".into(),
+                    window: "rolling:1h".into(),
                     max_requests: Some(5),
                     max_input_tokens: None,
                     max_output_tokens: None,
@@ -2732,7 +2743,7 @@ mod tests {
             uc.execute(ConfigPatch::Quota(QuotaSectionPayload {
                 quota: vec![QuotaPayload {
                     provider: "a".into(),
-                    window: "5h".into(),
+                    window: "rolling:5h".into(),
                     max_requests: Some(10),
                     max_input_tokens: None,
                     max_output_tokens: None,

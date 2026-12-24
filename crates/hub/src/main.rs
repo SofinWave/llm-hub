@@ -186,48 +186,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let port = cfg.port;
 
-    // Build quota adapter from config, then seed from historical request log.
-    let now_ms_u64 = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64;
-
-    let quota_configs = cfg
-        .quota
-        .iter()
-        .map(|r| r.to_domain())
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e: hub::config::ConfigError| {
-            std::io::Error::new(std::io::ErrorKind::InvalidInput, e.to_string())
-        })?;
-
-    let quota = Arc::new(InMemoryQuota::new(quota_configs));
-
-    let max_window_ms: u64 = cfg
-        .quota
-        .iter()
-        .filter_map(|r| {
-            hub::domain::quota::parse_window(&r.window)
-                .ok()
-                .map(|w| w.duration_ms())
-        })
-        .max()
-        .unwrap_or(0);
-
-    if max_window_ms > 0 {
-        let cutoff_ms = (now_ms_u64 as i64).saturating_sub(max_window_ms as i64);
-        let seed_rows = request_read
-            .quota_seed(cutoff_ms)
-            .await
-            .map_err(|e| std::io::Error::other(e.to_string()))?;
-        quota.seed(seed_rows);
-    }
-
     // Wire quota into the routing provider so pre-flight checks use leaf provider names.
-    let quota_port: Arc<dyn QuotaPort> = quota.clone();
+    let quota_port: Arc<dyn QuotaPort> = Arc::new(InMemoryQuota::new(vec![]));
     let initial_router = build_from_config(&cfg, http.clone(), quota_port.clone())?;
 
-    let live = Arc::new(LiveProvider::new(initial_router, quota_port.clone()));
+    let live = Arc::new(
+        LiveProvider::new(initial_router, quota_port.clone())
+            .with_request_log(request_read.clone()),
+    );
+    live.set_quota(live.prepare_quota(&cfg.quota).await?);
     let provider: Arc<dyn Provider> = live.clone();
 
     let cfg_lock = Arc::new(RwLock::new(cfg));
