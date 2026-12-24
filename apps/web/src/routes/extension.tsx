@@ -1,17 +1,12 @@
 import { useEffect, useState } from "react";
-import {
-  useMuseBridge,
-  useRotateMuseTokens,
-  useUpdateMuseSettings,
-} from "@/api/queries";
+import { useExtension, useUpdateMuseVideoSettings } from "@/api/queries";
 import type { components } from "@/api/schema";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { CopyButton } from "@/components/CopyButton";
+import { useCan } from "@/auth/session";
 import { ErrorBanner } from "@/components/ErrorBanner";
+import { KeysLink } from "@/components/KeysLink";
 import { notifySaved, notifySaveFailed } from "@/components/notify";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { SecretField } from "@/components/SecretField";
 import { SectionCard } from "@/components/SectionCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,7 +14,8 @@ import { Input } from "@/components/ui/input";
 import { rich, t } from "@/i18n";
 import { Field } from "./accounts/fields";
 
-type Info = components["schemas"]["MuseBridgeInfo"];
+type Info = components["schemas"]["ExtensionInfo"];
+type MuseVideo = components["schemas"]["MuseVideoInfo"];
 type Job = components["schemas"]["MuseVideoJobDto"];
 
 export const MIN_TIMEOUT_SECS = 60;
@@ -31,28 +27,6 @@ const TAB_LABELS: Record<string, string> = {
   missing: t("muse.ai tab not open yet (opens with the first video)"),
   signed_out: t("muse.ai is signed out — sign in to muse.ai in Chrome"),
 };
-
-/** The Claude Desktop `mcpServers` entry for this proxy. */
-export function claudeDesktopConfig(origin: string, token: string) {
-  return JSON.stringify(
-    {
-      mcpServers: {
-        muse: {
-          command: "npx",
-          args: [
-            "-y",
-            "mcp-remote",
-            `${origin}/mcp`,
-            "--header",
-            `Authorization: Bearer ${token}`,
-          ],
-        },
-      },
-    },
-    null,
-    2,
-  );
-}
 
 function timeoutError(value: string) {
   const v = value.trim();
@@ -68,7 +42,7 @@ function timeoutError(value: string) {
 function StatusSection({ info }: { info: Info }) {
   const s = info.status;
   return (
-    <SectionCard title={t("Bridge")}>
+    <SectionCard title={t("Status")}>
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant={s.connected ? "default" : "destructive"}>
           {s.connected ? t("Connected") : t("Not connected")}
@@ -87,7 +61,7 @@ function StatusSection({ info }: { info: Info }) {
       {!s.connected && (
         <p className="text-muted-foreground text-sm">
           {t(
-            "Open Chrome with the LLM Hub extension installed and its bridge token set.",
+            "Open Chrome with the LLM Hub extension installed and your key set.",
           )}
         </p>
       )}
@@ -105,55 +79,14 @@ function StatusSection({ info }: { info: Info }) {
   );
 }
 
-function ClaudeDesktopSection({ info }: { info: Info }) {
-  const origin = window.location.origin;
-  const masked = claudeDesktopConfig(origin, "<MCP token>");
+function ConnectSection() {
   return (
     <SectionCard
-      title={t("Claude Desktop")}
+      title={t("Connect your browser")}
       description={t(
-        "Add this to claude_desktop_config.json (Settings → Developer → Edit Config), then restart Claude Desktop. Needs Node.js for npx.",
+        "Your apps only ever use the browser connected with your own key.",
       )}
-    >
-      <div className="flex items-start gap-2">
-        <figure
-          aria-label={t("Claude Desktop config")}
-          className="m-0 min-w-0 flex-1"
-        >
-          <pre className="overflow-x-auto rounded-md bg-muted p-3 text-xs">
-            {masked}
-          </pre>
-        </figure>
-        <CopyButton
-          value={claudeDesktopConfig(origin, info.mcp_token)}
-          label={t("Copy Claude Desktop config")}
-        />
-      </div>
-      <Field label={t("MCP token")} hint={t("Copied into the config above.")}>
-        {() => <SecretField value={info.mcp_token} label={t("MCP token")} />}
-      </Field>
-    </SectionCard>
-  );
-}
-
-function ExtensionSection({ info }: { info: Info }) {
-  const rotate = useRotateMuseTokens();
-  const [confirming, setConfirming] = useState(false);
-  return (
-    <SectionCard
-      title={t("Chrome extension")}
-      action={
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            rotate.reset();
-            setConfirming(true);
-          }}
-        >
-          {t("Rotate tokens")}
-        </Button>
-      }
+      action={<KeysLink />}
     >
       <ol className="list-decimal space-y-1 pl-5 text-sm">
         <li>
@@ -170,47 +103,20 @@ function ExtensionSection({ info }: { info: Info }) {
         </li>
         <li>
           {rich(
-            "In the extension's settings, set the proxy URL to {url} and paste the bridge token.",
-            { url: <code>{window.location.origin}</code> },
-          )}
-        </li>
-        <li>
-          {t(
-            "Sign in to muse.ai in that Chrome. The extension opens its own muse.ai window and leaves your other tabs alone.",
+            "In the extension's settings, set the hub URL to {url} and paste a key that has the {permission} permission.",
+            {
+              url: <code>{window.location.origin}</code>,
+              permission: <code>extension.connect</code>,
+            },
           )}
         </li>
       </ol>
-      <Field label={t("Bridge token")}>
-        {() => (
-          <SecretField value={info.bridge_token} label={t("bridge token")} />
-        )}
-      </Field>
-      <ConfirmDialog
-        open={confirming}
-        onOpenChange={setConfirming}
-        title={t("Rotate both tokens?")}
-        description={t(
-          "The extension disconnects and Claude Desktop stops working until you paste the new bridge token into the extension and the new MCP config into Claude Desktop.",
-        )}
-        confirmLabel={t("Rotate")}
-        destructive
-        pending={rotate.isPending}
-        error={rotate.error}
-        onConfirm={() =>
-          rotate.mutate(undefined, {
-            onSuccess: () => {
-              setConfirming(false);
-              notifySaved(t("Tokens"));
-            },
-          })
-        }
-      />
     </SectionCard>
   );
 }
 
-function TimeoutSection({ info }: { info: Info }) {
-  const update = useUpdateMuseSettings();
+function TimeoutForm({ info }: { info: MuseVideo }) {
+  const update = useUpdateMuseVideoSettings();
   const [value, setValue] = useState(String(info.job_timeout_secs));
   const [showError, setShowError] = useState(false);
   useEffect(
@@ -234,12 +140,13 @@ function TimeoutSection({ info }: { info: Info }) {
     );
   };
   return (
-    <SectionCard
-      title={t("Job timeout")}
-      description={t(
-        "How long one video may render before it is cancelled. While muse.ai still shows it working, it gets half as long again once.",
-      )}
-    >
+    <div className="space-y-2">
+      <h3 className="font-medium text-sm">{t("Job timeout")}</h3>
+      <p className="text-muted-foreground text-sm">
+        {t(
+          "How long one video may render before it is cancelled. While muse.ai still shows it working, it gets half as long again once.",
+        )}
+      </p>
       <div className="flex items-end gap-2">
         <div className="w-48">
           <Field label={t("Timeout (seconds)")} error={error}>
@@ -266,7 +173,7 @@ function TimeoutSection({ info }: { info: Info }) {
       {update.error != null && (
         <ErrorBanner error={update.error} title={t("Not saved")} />
       )}
-    </SectionCard>
+    </div>
   );
 }
 
@@ -319,18 +226,19 @@ function JobRow({ job }: { job: Job }) {
   );
 }
 
-function RecentSection({ info }: { info: Info }) {
+function RecentVideos({ info }: { info: MuseVideo }) {
   return (
-    <SectionCard
-      title={t("Recent videos")}
-      description={rich(
-        "Saved in {videos}. Put first-frame images in {inputs}. The list is kept in memory and clears when the proxy restarts; the files stay.",
-        {
-          videos: <code>{info.videos_dir}</code>,
-          inputs: <code>{info.inputs_dir}</code>,
-        },
-      )}
-    >
+    <div className="space-y-2">
+      <h3 className="font-medium text-sm">{t("Recent videos")}</h3>
+      <p className="text-muted-foreground text-sm">
+        {rich(
+          "Saved on the hub in {videos}. Put first-frame images in {inputs}. The list is kept in memory and clears when the proxy restarts; the files stay.",
+          {
+            videos: <code>{info.videos_dir}</code>,
+            inputs: <code>{info.inputs_dir}</code>,
+          },
+        )}
+      </p>
       {info.recent.length === 0 ? (
         <p className="text-muted-foreground text-sm">
           {t("No videos since the proxy started.")}
@@ -342,31 +250,47 @@ function RecentSection({ info }: { info: Info }) {
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+function MuseVideoSection({ info }: { info: MuseVideo }) {
+  const canSet = useCan("settings.write");
+  return (
+    <SectionCard
+      title={t("Muse video")}
+      description={t(
+        "Makes videos with muse.ai. Sign in to muse.ai in that Chrome; the extension opens its own muse.ai window and leaves your other tabs alone.",
+      )}
+    >
+      {canSet && <TimeoutForm info={info} />}
+      <RecentVideos info={info} />
     </SectionCard>
   );
 }
 
-export function MuseScreen() {
-  const bridge = useMuseBridge();
+export function ExtensionScreen() {
+  const extension = useExtension();
   return (
     <div className="space-y-6">
       <PageHeader
-        title={t("Muse video")}
+        title={t("Extension")}
         description={t(
-          "Claude Desktop makes videos with muse.ai through MCP tools; the renders run in your signed-in Chrome via the LLM Hub extension.",
+          "Lets AI apps work through your own Chrome, where you are signed in.",
         )}
       />
-      {bridge.error != null && !bridge.data && (
-        <ErrorBanner error={bridge.error} onRetry={() => bridge.refetch()} />
+      {extension.error != null && !extension.data && (
+        <ErrorBanner
+          error={extension.error}
+          onRetry={() => extension.refetch()}
+        />
       )}
-      {!bridge.data && bridge.error == null && <PageSkeleton rows={4} />}
-      {bridge.data && (
+      {!extension.data && extension.error == null && <PageSkeleton rows={4} />}
+      {extension.data && (
         <>
-          <StatusSection info={bridge.data} />
-          <ClaudeDesktopSection info={bridge.data} />
-          <ExtensionSection info={bridge.data} />
-          <TimeoutSection info={bridge.data} />
-          <RecentSection info={bridge.data} />
+          <StatusSection info={extension.data} />
+          <ConnectSection />
+          <MuseVideoSection info={extension.data.muse_video} />
         </>
       )}
     </div>

@@ -15,6 +15,8 @@ pub const CATALOGUE: &[&str] = &[
     "models.read",
     "models.write",
     "settings.write",
+    "extension.connect",
+    "mcp.use",
     "keys.manage",
     "users.manage",
 ];
@@ -130,7 +132,7 @@ mod tests {
             vec!["keys.manage".to_string(), "usage.read".to_string()]
         );
         assert!(set(&["keys.manage"]).has("keys.manage"));
-        assert_eq!(CATALOGUE.len(), 11);
+        assert_eq!(CATALOGUE.len(), 13);
         assert!(CATALOGUE.contains(&"llm.invoke:*"));
         assert_eq!(INVOKE_PREFIX, "llm.invoke:");
     }

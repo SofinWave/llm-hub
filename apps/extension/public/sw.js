@@ -22,10 +22,9 @@ const settings = async () => {
   return { proxyUrl: proxyUrl || DEFAULT_PROXY, token: token || "" };
 };
 
-const wsUrl = (proxyUrl, token) => {
-  const u = new URL("/bridge/muse-web/ws", proxyUrl);
+const wsUrl = (proxyUrl) => {
+  const u = new URL("/bridge/extension/ws", proxyUrl);
   u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
-  u.searchParams.set("token", token);
   return u.toString();
 };
 
@@ -56,7 +55,8 @@ async function connect() {
   connecting = true;
   let sock;
   try {
-    sock = new WebSocket(wsUrl(proxyUrl, token));
+    // Offered as a subprotocol, the key stays out of logged URLs.
+    sock = new WebSocket(wsUrl(proxyUrl), ["llm-hub.v1", `key.${token}`]);
   } catch (e) {
     connecting = false;
     await setState({ connection: "error", error: String(e) });

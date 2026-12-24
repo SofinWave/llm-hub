@@ -61,6 +61,7 @@ pub struct StartVideo {
 }
 
 struct JobEntry {
+    user_id: i64,
     view: watch::Sender<JobView>,
     cancel: CancellationToken,
 }
@@ -69,6 +70,16 @@ struct JobEntry {
 struct Jobs {
     map: HashMap<String, JobEntry>,
     order: VecDeque<String>,
+}
+
+impl Jobs {
+    /// Someone else's job is as unknown as one that never existed.
+    fn of(&self, user_id: i64, job_id: &str) -> Result<&JobEntry, ProxyError> {
+        self.map
+            .get(job_id)
+            .filter(|e| e.user_id == user_id)
+            .ok_or_else(|| ProxyError::BadRequest(format!("unknown job {job_id:?}")))
+    }
 }
 
 pub struct MuseVideoJobs {
@@ -102,8 +113,12 @@ impl MuseVideoJobs {
         self.jobs.lock().expect("muse jobs lock")
     }
 
-    pub fn bridge_status(&self) -> BridgeStatus {
-        self.bridge.status()
+    pub fn bridge_status(&self, user_id: i64) -> BridgeStatus {
+        self.bridge.status(user_id)
+    }
+
+    pub fn video_owner(&self, file_name: &str) -> Option<i64> {
+        self.files.owner(file_name)
     }
 
     pub fn videos_dir(&self) -> PathBuf {
@@ -115,7 +130,11 @@ impl MuseVideoJobs {
     }
 
     /// Validate, load the first frame, and start rendering in the background.
-    pub async fn start(self: &Arc<Self>, req: StartVideo) -> Result<JobView, ProxyError> {
+    pub async fn start(
+        self: &Arc<Self>,
+        user_id: i64,
+        req: StartVideo,
+    ) -> Result<JobView, ProxyError> {
         let prompt = req.prompt.trim().to_string();
         if prompt.is_empty() {
             return Err(ProxyError::BadRequest("prompt must not be empty".into()));
@@ -142,7 +161,7 @@ impl MuseVideoJobs {
 
         let job_id = uuid::Uuid::new_v4().simple().to_string();
         let created_at_ms = chrono::Utc::now().timestamp_millis();
-        let busy = self.bridge.status().busy;
+        let busy = self.bridge.status(user_id).busy;
         let view = JobView {
             job_id: job_id.clone(),
             state: if busy {
@@ -166,12 +185,13 @@ impl MuseVideoJobs {
             jobs.map.insert(
                 job_id.clone(),
                 JobEntry {
+                    user_id,
                     view: view_tx.clone(),
                     cancel: cancel.clone(),
                 },
             );
             jobs.order.push_back(job_id.clone());
-            prune(&mut jobs, self.retain);
+            prune(&mut jobs, user_id, self.retain);
         }
 
         let spec = VideoSpec {
@@ -193,12 +213,12 @@ impl MuseVideoJobs {
                     });
                 }
             });
-            let result = this.bridge.render(spec, ptx, cancel).await;
+            let result = this.bridge.render(user_id, spec, ptx, cancel).await;
             relay.abort();
             let outcome = match result {
                 Ok(video) => this
                     .files
-                    .save(&job_id, created_at_ms, &video, &prompt)
+                    .save(user_id, &job_id, created_at_ms, &video, &prompt)
                     .map(|saved| (saved, video.reply_text))
                     .map_err(|e| ("internal".to_string(), e.to_string(), None)),
                 Err(f) => Err((f.code, f.message, f.reply_text)),
@@ -224,13 +244,15 @@ impl MuseVideoJobs {
     }
 
     /// Wait up to `wait` for the job to finish; return it as it stands.
-    pub async fn wait(&self, job_id: &str, wait: Duration) -> Result<JobView, ProxyError> {
+    pub async fn wait(
+        &self,
+        user_id: i64,
+        job_id: &str,
+        wait: Duration,
+    ) -> Result<JobView, ProxyError> {
         let mut rx = {
             let jobs = self.jobs();
-            let entry = jobs
-                .map
-                .get(job_id)
-                .ok_or_else(|| ProxyError::BadRequest(format!("unknown job {job_id:?}")))?;
+            let entry = jobs.of(user_id, job_id)?;
             entry.view.subscribe()
         };
         let _ = tokio::time::timeout(wait, rx.wait_for(|v| v.state.is_finished())).await;
@@ -238,24 +260,22 @@ impl MuseVideoJobs {
         Ok(view)
     }
 
-    /// Recent jobs, newest first.
-    pub fn list(&self, limit: usize) -> Vec<JobView> {
+    /// The user's recent jobs, newest first.
+    pub fn list(&self, user_id: i64, limit: usize) -> Vec<JobView> {
         let jobs = self.jobs();
         jobs.order
             .iter()
             .rev()
             .filter_map(|id| jobs.map.get(id))
+            .filter(|e| e.user_id == user_id)
             .take(limit)
             .map(|e| e.view.borrow().clone())
             .collect()
     }
 
-    pub fn cancel(&self, job_id: &str) -> Result<JobView, ProxyError> {
+    pub fn cancel(&self, user_id: i64, job_id: &str) -> Result<JobView, ProxyError> {
         let jobs = self.jobs();
-        let entry = jobs
-            .map
-            .get(job_id)
-            .ok_or_else(|| ProxyError::BadRequest(format!("unknown job {job_id:?}")))?;
+        let entry = jobs.of(user_id, job_id)?;
         entry.cancel.cancel();
         let view = entry.view.borrow().clone();
         Ok(view)
@@ -328,12 +348,13 @@ impl MuseVideoJobs {
     }
 }
 
-/// Keep every unfinished job and the newest `retain` finished ones.
-fn prune(jobs: &mut Jobs, retain: usize) {
+/// Keep the user's unfinished jobs and their newest `retain` finished ones.
+fn prune(jobs: &mut Jobs, user_id: i64, retain: usize) {
     let mut finished_seen = 0;
     let mut drop_ids = Vec::new();
     for id in jobs.order.iter().rev() {
         if let Some(e) = jobs.map.get(id)
+            && e.user_id == user_id
             && e.view.borrow().state.is_finished()
         {
             finished_seen += 1;
@@ -422,11 +443,12 @@ mod tests {
 
     #[async_trait]
     impl VideoBridge for FakeBridge {
-        fn status(&self) -> BridgeStatus {
+        fn status(&self, _: i64) -> BridgeStatus {
             BridgeStatus::default()
         }
         async fn render(
             &self,
+            _: i64,
             spec: VideoSpec,
             progress: UnboundedSender<String>,
             cancel: CancellationToken,
@@ -441,18 +463,12 @@ mod tests {
         }
     }
 
+    const ANN: i64 = 1;
+    const BOB: i64 = 2;
+
     struct FakeSettings;
     #[async_trait::async_trait]
     impl MuseBridgeSettings for FakeSettings {
-        async fn bridge_token(&self) -> Result<String, ProxyError> {
-            Ok("b".into())
-        }
-        async fn mcp_token(&self) -> Result<String, ProxyError> {
-            Ok("m".into())
-        }
-        async fn rotate_tokens(&self) -> Result<(), ProxyError> {
-            Ok(())
-        }
         async fn job_timeout_secs(&self) -> Result<u64, ProxyError> {
             Ok(900)
         }
@@ -465,6 +481,7 @@ mod tests {
     impl VideoFiles for TempFiles {
         fn save(
             &self,
+            _: i64,
             job_id: &str,
             _: i64,
             video: &RenderedVideo,
@@ -474,6 +491,9 @@ mod tests {
             let path = self.videos_dir().join(&file_name);
             std::fs::write(&path, &video.bytes)?;
             Ok(SavedVideo { path, file_name })
+        }
+        fn owner(&self, _: &str) -> Option<i64> {
+            None
         }
         fn videos_dir(&self) -> PathBuf {
             self.0.join("muse-videos")
@@ -523,9 +543,9 @@ mod tests {
     async fn start_then_wait_returns_saved_file() {
         let files = temp_files();
         let jobs = jobs_with(FakeBridge::answering(Ok(video())), files.clone(), 50);
-        let started = jobs.start(prompt("a cat")).await.unwrap();
+        let started = jobs.start(ANN, prompt("a cat")).await.unwrap();
         let done = jobs
-            .wait(&started.job_id, Duration::from_secs(5))
+            .wait(ANN, &started.job_id, Duration::from_secs(5))
             .await
             .unwrap();
         assert_eq!(done.state, JobState::Done);
@@ -537,9 +557,9 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn wait_returns_running_view_after_timeout() {
         let jobs = jobs_with(FakeBridge::hanging(), temp_files(), 50);
-        let started = jobs.start(prompt("a cat")).await.unwrap();
+        let started = jobs.start(ANN, prompt("a cat")).await.unwrap();
         let view = jobs
-            .wait(&started.job_id, Duration::from_secs(1))
+            .wait(ANN, &started.job_id, Duration::from_secs(1))
             .await
             .unwrap();
         assert_eq!(view.state, JobState::Running);
@@ -554,9 +574,9 @@ mod tests {
             reply_text: Some("sorry".into()),
         };
         let jobs = jobs_with(FakeBridge::answering(Err(failure)), temp_files(), 50);
-        let started = jobs.start(prompt("a cat")).await.unwrap();
+        let started = jobs.start(ANN, prompt("a cat")).await.unwrap();
         let view = jobs
-            .wait(&started.job_id, Duration::from_secs(5))
+            .wait(ANN, &started.job_id, Duration::from_secs(5))
             .await
             .unwrap();
         assert_eq!(view.state, JobState::Failed);
@@ -593,7 +613,7 @@ mod tests {
         ] {
             assert!(
                 matches!(
-                    jobs.start(bad.clone()).await,
+                    jobs.start(ANN, bad.clone()).await,
                     Err(ProxyError::BadRequest(_))
                 ),
                 "{bad:?}"
@@ -604,7 +624,7 @@ mod tests {
             duration_seconds: Some(8),
             ..prompt("x")
         };
-        assert!(jobs.start(ok).await.is_ok());
+        assert!(jobs.start(ANN, ok).await.is_ok());
     }
 
     #[tokio::test]
@@ -627,7 +647,7 @@ mod tests {
                 ..prompt("x")
             };
             assert!(
-                matches!(jobs.start(req).await, Err(ProxyError::BadRequest(_))),
+                matches!(jobs.start(ANN, req).await, Err(ProxyError::BadRequest(_))),
                 "{src}"
             );
         }
@@ -641,13 +661,16 @@ mod tests {
         std::fs::write(files.inputs_dir().join("cat.PNG"), b"png!").unwrap();
         let abs = files.inputs_dir().join("cat.PNG").display().to_string();
         let started = jobs
-            .start(StartVideo {
-                first_frame: Some(abs),
-                ..prompt("x")
-            })
+            .start(
+                ANN,
+                StartVideo {
+                    first_frame: Some(abs),
+                    ..prompt("x")
+                },
+            )
             .await
             .unwrap();
-        jobs.wait(&started.job_id, Duration::from_secs(5))
+        jobs.wait(ANN, &started.job_id, Duration::from_secs(5))
             .await
             .unwrap();
         let seen = bridge.seen.lock().unwrap();
@@ -667,27 +690,55 @@ mod tests {
         let jobs = jobs_with(FakeBridge::hanging(), files, 2);
         let mut ids = vec![];
         for p in ["one", "two", "three"] {
-            let v = jobs.start(prompt(p)).await.unwrap();
-            jobs.cancel(&v.job_id).unwrap();
-            jobs.wait(&v.job_id, Duration::from_secs(5)).await.unwrap();
+            let v = jobs.start(ANN, prompt(p)).await.unwrap();
+            jobs.cancel(ANN, &v.job_id).unwrap();
+            jobs.wait(ANN, &v.job_id, Duration::from_secs(5))
+                .await
+                .unwrap();
             ids.push(v.job_id);
         }
         // Starting the fourth prunes finished jobs beyond the newest two.
-        let four = jobs.start(prompt("four")).await.unwrap();
-        let listed: Vec<String> = jobs.list(10).into_iter().map(|v| v.prompt).collect();
+        let four = jobs.start(ANN, prompt("four")).await.unwrap();
+        let listed: Vec<String> = jobs.list(ANN, 10).into_iter().map(|v| v.prompt).collect();
         assert_eq!(listed, vec!["four", "three", "two"]);
-        assert_eq!(jobs.list(1)[0].job_id, four.job_id);
-        assert!(jobs.wait(&ids[0], Duration::ZERO).await.is_err());
+        assert_eq!(jobs.list(ANN, 1)[0].job_id, four.job_id);
+        assert!(jobs.wait(ANN, &ids[0], Duration::ZERO).await.is_err());
     }
 
     #[tokio::test]
     async fn cancel_fires_the_token() {
         let jobs = jobs_with(FakeBridge::hanging(), temp_files(), 50);
-        let v = jobs.start(prompt("x")).await.unwrap();
-        jobs.cancel(&v.job_id).unwrap();
-        let view = jobs.wait(&v.job_id, Duration::from_secs(5)).await.unwrap();
+        let v = jobs.start(ANN, prompt("x")).await.unwrap();
+        jobs.cancel(ANN, &v.job_id).unwrap();
+        let view = jobs
+            .wait(ANN, &v.job_id, Duration::from_secs(5))
+            .await
+            .unwrap();
         assert_eq!(view.error_code.as_deref(), Some("cancelled"));
-        assert!(jobs.cancel("nope").is_err());
+        assert!(jobs.cancel(ANN, "nope").is_err());
+    }
+
+    #[tokio::test]
+    async fn jobs_belong_to_the_user_who_started_them() {
+        let jobs = jobs_with(FakeBridge::hanging(), temp_files(), 1);
+        let v = jobs.start(ANN, prompt("x")).await.unwrap();
+        assert!(jobs.list(BOB, 10).is_empty());
+        assert!(jobs.cancel(BOB, &v.job_id).is_err());
+        assert!(jobs.wait(BOB, &v.job_id, Duration::ZERO).await.is_err());
+
+        // Bob's jobs do not push Ann's finished ones out.
+        jobs.cancel(ANN, &v.job_id).unwrap();
+        jobs.wait(ANN, &v.job_id, Duration::from_secs(5))
+            .await
+            .unwrap();
+        for _ in 0..3 {
+            let b = jobs.start(BOB, prompt("y")).await.unwrap();
+            jobs.cancel(BOB, &b.job_id).unwrap();
+            jobs.wait(BOB, &b.job_id, Duration::from_secs(5))
+                .await
+                .unwrap();
+        }
+        assert_eq!(jobs.list(ANN, 10).len(), 1);
     }
 
     async fn download(reply: wiremock::ResponseTemplate) -> Result<InputImage, String> {
@@ -742,10 +793,13 @@ mod tests {
             ("big.jpg", "larger than 10 MB"),
         ] {
             let err = jobs
-                .start(StartVideo {
-                    first_frame: Some(file.into()),
-                    ..prompt("x")
-                })
+                .start(
+                    ANN,
+                    StartVideo {
+                        first_frame: Some(file.into()),
+                        ..prompt("x")
+                    },
+                )
                 .await
                 .unwrap_err();
             assert!(err.to_string().contains(expected), "{err}");

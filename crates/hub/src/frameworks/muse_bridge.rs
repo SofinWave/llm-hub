@@ -1,97 +1,120 @@
-//! HTTP surface of the muse.ai video bridge: the extension's WebSocket, the
-//! finished-video files, the admin endpoints, and the MCP endpoint (in
-//! `frameworks::mcp`). Admin endpoints require a session with
-//! `settings.write`; `/muse-videos/{name}` accepts either that session or the
-//! MCP Bearer token; `/bridge/muse-web/ws` and `/mcp` check their own tokens.
+//! HTTP surface of the browser extension: its WebSocket, the finished-video
+//! files, the admin endpoints, and the MCP endpoint (in `frameworks::mcp`).
+//! `/bridge/extension/ws` and `/mcp` take virtual keys with
+//! `extension.connect` and `mcp.use`. Everything acts for the caller only:
+//! their browser, their jobs, their videos.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use futures::{SinkExt, StreamExt};
-use hub_api::{MuseBridgeInfo, MuseBridgeSettingsRequest, MuseBridgeStatusDto, MuseVideoJobDto};
-use serde::Deserialize;
-use sha2::{Digest, Sha256};
+use hub_api::{
+    ExtensionInfo, MuseBridgeStatusDto, MuseVideoInfo, MuseVideoJobDto, MuseVideoSettingsRequest,
+};
 
-use crate::adapters::bridge::BridgeHub;
 use crate::adapters::bridge::protocol::{FromExtension, ToExtension};
-use crate::application::auth::Authenticator;
+use crate::adapters::bridge::{BridgeHub, BridgeRegistry};
+use crate::application::auth::{Authenticator, Principal};
 use crate::application::errors::ProxyError;
 use crate::application::ports::{BridgeStatus, MuseBridgeSettings};
 use crate::application::use_cases::{JobView, MuseVideoJobs};
-use crate::frameworks::auth::{bearer, require_session, session_token, with_permissions};
+use crate::frameworks::auth::{
+    bearer, require_api_key, require_session, session_token, with_permissions,
+};
 
 /// Largest WebSocket frame from the extension (chunks are ≤ 512 KiB decoded).
 const MAX_WS_MESSAGE: usize = 2 * 1024 * 1024;
-const HEARTBEAT: Duration = Duration::from_secs(20);
+/// The WebSocket subprotocol; the extension offers it next to
+/// `key.<virtual key>`, which keeps the key out of logged URLs.
+const WS_PROTOCOL: &str = "llm-hub.v1";
+const WS_KEY_PREFIX: &str = "key.";
+const CONNECT_PERMISSION: &str = "extension.connect";
 const HELLO_WITHIN: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
 pub struct MuseState {
-    pub hub: Arc<BridgeHub>,
+    pub bridges: Arc<BridgeRegistry>,
     pub jobs: Arc<MuseVideoJobs>,
     pub settings: Arc<dyn MuseBridgeSettings>,
     pub authenticator: Arc<dyn Authenticator>,
     /// How long `muse_generate_video` waits before returning a job id.
     pub generate_wait: Duration,
+    /// How often a connected extension is pinged and its key checked again.
+    pub heartbeat: Duration,
 }
 
 pub fn build_muse_router(state: MuseState) -> Router {
     let admin = with_permissions(
-        Router::new()
-            .route("/api/admin/bridge/muse-web", get(info_handler))
-            .route(
-                "/api/admin/bridge/muse-web/tokens/rotate",
-                post(rotate_tokens_handler),
-            )
-            .route("/api/admin/bridge/muse-web/settings", put(settings_handler)),
-        &["settings.write"],
+        Router::new().route("/api/admin/extension", get(info_handler)),
+        &[CONNECT_PERMISSION],
     )
+    .merge(with_permissions(
+        Router::new().route(
+            "/api/admin/extension/muse-video/settings",
+            put(settings_handler),
+        ),
+        &["settings.write"],
+    ))
     .route_layer(axum::middleware::from_fn_with_state(
         state.authenticator.clone(),
         require_session,
     ));
-    let token_routes = Router::new()
-        .route("/bridge/muse-web/ws", get(ws_handler))
-        .route("/muse-videos/:name", get(video_handler))
-        .route(
+    let mcp = with_permissions(
+        Router::new().route(
             "/mcp",
             post(crate::frameworks::mcp::mcp_handler)
                 .fallback(|| async { StatusCode::METHOD_NOT_ALLOWED }),
-        );
-    admin.merge(token_routes).with_state(state)
+        ),
+        &["mcp.use"],
+    )
+    .route_layer(axum::middleware::from_fn_with_state(
+        state.authenticator.clone(),
+        require_api_key,
+    ));
+    let own_checks = Router::new()
+        .route("/bridge/extension/ws", get(ws_handler))
+        .route("/muse-videos/:name", get(video_handler));
+    admin.merge(mcp).merge(own_checks).with_state(state)
 }
 
-/// Compare secrets by their SHA-256 digests so timing does not reveal how
-/// many leading bytes matched.
-pub fn token_matches(given: &str, expected: &str) -> bool {
-    !expected.is_empty() && Sha256::digest(given.as_bytes()) == Sha256::digest(expected.as_bytes())
+/// The virtual key offered as a `key.…` WebSocket subprotocol.
+fn ws_key(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(header::SEC_WEBSOCKET_PROTOCOL)?
+        .to_str()
+        .ok()?
+        .split(',')
+        .find_map(|p| p.trim().strip_prefix(WS_KEY_PREFIX))
+        .map(str::to_string)
 }
 
-#[derive(Deserialize)]
-struct WsQuery {
-    #[serde(default)]
-    token: String,
+/// The key's owner, if the key is valid and may connect an extension.
+async fn extension_user(auth: &dyn Authenticator, key: Option<&str>) -> Result<i64, ProxyError> {
+    let caller = auth.by_api_key(key).await?;
+    if !caller.permissions.has(CONNECT_PERMISSION) {
+        return Err(ProxyError::Forbidden(format!(
+            "this needs the '{CONNECT_PERMISSION}' permission"
+        )));
+    }
+    Ok(caller.user_id)
 }
 
 async fn ws_handler(
     State(s): State<MuseState>,
-    Query(q): Query<WsQuery>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
-    let expected = match s.settings.bridge_token().await {
-        Ok(t) => t,
+    let key = ws_key(&headers);
+    let user = match extension_user(s.authenticator.as_ref(), key.as_deref()).await {
+        Ok(user) => user,
         Err(e) => return e.into_response(),
     };
-    if !token_matches(&q.token, &expected) {
-        return (StatusCode::UNAUTHORIZED, "bad bridge token").into_response();
-    }
     let from_extension = headers
         .get(header::ORIGIN)
         .and_then(|v| v.to_str().ok())
@@ -103,9 +126,9 @@ async fn ws_handler(
         )
             .into_response();
     }
-    let hub = s.hub.clone();
-    ws.max_message_size(MAX_WS_MESSAGE)
-        .on_upgrade(move |socket| run_session(hub, socket))
+    ws.protocols([WS_PROTOCOL])
+        .max_message_size(MAX_WS_MESSAGE)
+        .on_upgrade(move |socket| run_session(s, user, key, socket))
 }
 
 fn parse(text: &str) -> Option<FromExtension> {
@@ -118,7 +141,8 @@ fn parse(text: &str) -> Option<FromExtension> {
     }
 }
 
-async fn run_session(hub: Arc<BridgeHub>, socket: WebSocket) {
+async fn run_session(s: MuseState, user: i64, key: Option<String>, socket: WebSocket) {
+    let hub: Arc<BridgeHub> = s.bridges.for_user(user);
     let (mut sink, mut stream) = socket.split();
     let hello = tokio::time::timeout(HELLO_WITHIN, stream.next()).await;
     let Ok(Some(Ok(Message::Text(text)))) = hello else {
@@ -129,7 +153,7 @@ async fn run_session(hub: Arc<BridgeHub>, socket: WebSocket) {
     };
     tracing::info!(%version, ?tab, "muse bridge: extension connected");
     let (session, mut frames) = hub.connect(version, tab);
-    let mut heartbeat = tokio::time::interval(HEARTBEAT);
+    let mut heartbeat = tokio::time::interval(s.heartbeat);
     heartbeat.tick().await;
     loop {
         tokio::select! {
@@ -151,6 +175,13 @@ async fn run_session(hub: Arc<BridgeHub>, socket: WebSocket) {
                 Some(Ok(_)) => {}
             },
             _ = heartbeat.tick() => {
+                // Revoking the key ends the session; a database hiccup does not.
+                if let Err(ProxyError::Unauthorized(_) | ProxyError::Forbidden(_)) =
+                    extension_user(s.authenticator.as_ref(), key.as_deref()).await
+                {
+                    tracing::info!(user, "muse bridge: key no longer valid");
+                    break;
+                }
                 let ping = serde_json::to_string(&ToExtension::Ping).unwrap_or_default();
                 if sink.send(Message::Text(ping)).await.is_err() {
                     break;
@@ -179,29 +210,35 @@ pub fn is_video_file_name(name: &str) -> bool {
         && parts[2].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// Videos open for their owner. Ones from before owners were recorded open
+/// for whoever may change the hub's settings, as they did then.
+fn may_open(s: &MuseState, caller: &Principal, name: &str) -> bool {
+    match s.jobs.video_owner(name) {
+        Some(owner) => owner == caller.user_id,
+        None => caller.permissions.has("settings.write"),
+    }
+}
+
 async fn video_handler(
     State(s): State<MuseState>,
     headers: HeaderMap,
     Path(name): Path<String>,
 ) -> Response {
-    // Allow either the MCP Bearer token or a signed-in user with settings.write.
-    let expected = match s.settings.mcp_token().await {
-        Ok(t) => t,
+    // A browser opens the link with its session, an MCP client with its key.
+    let session = session_token(&headers);
+    let caller = match s.authenticator.by_session(session.as_deref()).await {
+        Ok(p) => Ok(p),
+        Err(_) => {
+            s.authenticator
+                .by_api_key(bearer(&headers).as_deref())
+                .await
+        }
+    };
+    let caller = match caller {
+        Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let mcp_ok = bearer(&headers).is_some_and(|given| token_matches(&given, &expected));
-    if !mcp_ok {
-        let tok = session_token(&headers);
-        match s.authenticator.by_session(tok.as_deref()).await {
-            Ok(p) if p.permissions.has("settings.write") => {}
-            Ok(_) => {
-                return ProxyError::Forbidden("this needs the 'settings.write' permission".into())
-                    .into_response();
-            }
-            Err(e) => return e.into_response(),
-        }
-    }
-    if !is_video_file_name(&name) {
+    if !is_video_file_name(&name) || !may_open(&s, &caller, &name) {
         return StatusCode::NOT_FOUND.into_response();
     }
     let path = s.jobs.videos_dir().join(&name);
@@ -257,66 +294,52 @@ pub fn job_dto(v: JobView) -> MuseVideoJobDto {
     }
 }
 
-async fn info(s: &MuseState) -> Result<MuseBridgeInfo, ProxyError> {
-    Ok(MuseBridgeInfo {
-        status: status_dto(s.jobs.bridge_status()),
-        bridge_token: s.settings.bridge_token().await?,
-        mcp_token: s.settings.mcp_token().await?,
-        job_timeout_secs: s.settings.job_timeout_secs().await?,
-        videos_dir: s.jobs.videos_dir().display().to_string(),
-        inputs_dir: s.jobs.inputs_dir().display().to_string(),
-        recent: s.jobs.list(20).into_iter().map(job_dto).collect(),
+async fn info(s: &MuseState, user: i64) -> Result<ExtensionInfo, ProxyError> {
+    Ok(ExtensionInfo {
+        status: status_dto(s.jobs.bridge_status(user)),
+        muse_video: MuseVideoInfo {
+            job_timeout_secs: s.settings.job_timeout_secs().await?,
+            videos_dir: s.jobs.videos_dir().display().to_string(),
+            inputs_dir: s.jobs.inputs_dir().display().to_string(),
+            recent: s.jobs.list(user, 20).into_iter().map(job_dto).collect(),
+        },
     })
 }
 
 #[utoipa::path(
     get,
-    path = "/api/admin/bridge/muse-web",
+    path = "/api/admin/extension",
     responses(
-        (status = 200, description = "Muse bridge status, tokens and recent video jobs", body = MuseBridgeInfo),
+        (status = 200, description = "The caller's browser extension and what it did recently", body = ExtensionInfo),
     ),
-    tag = "Muse video"
+    tag = "Extension"
 )]
 pub(crate) async fn info_handler(
     State(s): State<MuseState>,
-) -> Result<Json<MuseBridgeInfo>, ProxyError> {
-    Ok(Json(info(&s).await?))
-}
-
-#[utoipa::path(
-    post,
-    path = "/api/admin/bridge/muse-web/tokens/rotate",
-    responses(
-        (status = 200, description = "New tokens; the connected extension is dropped", body = MuseBridgeInfo),
-    ),
-    tag = "Muse video"
-)]
-pub(crate) async fn rotate_tokens_handler(
-    State(s): State<MuseState>,
-) -> Result<Json<MuseBridgeInfo>, ProxyError> {
-    s.settings.rotate_tokens().await?;
-    s.hub.disconnect_current();
-    Ok(Json(info(&s).await?))
+    Extension(caller): Extension<Principal>,
+) -> Result<Json<ExtensionInfo>, ProxyError> {
+    Ok(Json(info(&s, caller.user_id).await?))
 }
 
 #[utoipa::path(
     put,
-    path = "/api/admin/bridge/muse-web/settings",
-    request_body = MuseBridgeSettingsRequest,
+    path = "/api/admin/extension/muse-video/settings",
+    request_body = MuseVideoSettingsRequest,
     responses(
-        (status = 200, description = "Settings saved", body = MuseBridgeInfo),
+        (status = 200, description = "Settings saved", body = ExtensionInfo),
         (status = 400, description = "Timeout out of range", body = hub_api::ErrorEnvelope),
     ),
-    tag = "Muse video"
+    tag = "Extension"
 )]
 pub(crate) async fn settings_handler(
     State(s): State<MuseState>,
-    Json(req): Json<MuseBridgeSettingsRequest>,
-) -> Result<Json<MuseBridgeInfo>, ProxyError> {
+    Extension(caller): Extension<Principal>,
+    Json(req): Json<MuseVideoSettingsRequest>,
+) -> Result<Json<ExtensionInfo>, ProxyError> {
     s.settings
         .set_job_timeout_secs(req.job_timeout_secs)
         .await?;
-    Ok(Json(info(&s).await?))
+    Ok(Json(info(&s, caller.user_id).await?))
 }
 
 #[cfg(test)]
@@ -337,12 +360,5 @@ mod tests {
         ] {
             assert!(!is_video_file_name(bad), "{bad}");
         }
-    }
-
-    #[test]
-    fn tokens_compare_exactly() {
-        assert!(token_matches("abc", "abc"));
-        assert!(!token_matches("abd", "abc"));
-        assert!(!token_matches("", ""));
     }
 }

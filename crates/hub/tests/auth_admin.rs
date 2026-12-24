@@ -456,7 +456,7 @@ async fn users_and_roles_api_needs_users_manage() {
         .json()
         .await
         .unwrap();
-    assert_eq!(catalogue["names"].as_array().unwrap().len(), 11);
+    assert_eq!(catalogue["names"].as_array().unwrap().len(), 13);
 }
 
 #[tokio::test]

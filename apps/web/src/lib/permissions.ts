@@ -13,7 +13,9 @@ const DESCRIPTIONS: Record<string, string> = {
   "credentials.write": t("Add, edit, test, sign in and delete credentials."),
   "models.read": t("Reserved: nothing needs it yet."),
   "models.write": t("Edit the model list."),
-  "settings.write": t("Edit proxy settings and quota, and use Muse video."),
+  "settings.write": t("Edit proxy settings and quota."),
+  "extension.connect": t("Connect a browser with the LLM Hub extension."),
+  "mcp.use": t("Use the hub's tools from AI apps over MCP."),
   "keys.manage": t("Create and revoke virtual keys."),
   "users.manage": t("Manage users, roles and their permissions."),
 };

@@ -38,6 +38,7 @@ pub fn video_stem(job_id: &str, created_at_ms: i64) -> String {
 impl VideoFiles for FsVideoFiles {
     fn save(
         &self,
+        user_id: i64,
         job_id: &str,
         created_at_ms: i64,
         video: &RenderedVideo,
@@ -51,6 +52,7 @@ impl VideoFiles for FsVideoFiles {
         std::fs::write(&path, &video.bytes)?;
         let sidecar = serde_json::json!({
             "job_id": job_id,
+            "user_id": user_id,
             "created_at_ms": created_at_ms,
             "prompt": prompt,
             "reply_text": video.reply_text,
@@ -62,6 +64,12 @@ impl VideoFiles for FsVideoFiles {
             serde_json::to_vec_pretty(&sidecar).unwrap_or_default(),
         )?;
         Ok(SavedVideo { path, file_name })
+    }
+
+    fn owner(&self, file_name: &str) -> Option<i64> {
+        let sidecar = self.videos_dir().join(file_name).with_extension("json");
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(sidecar).ok()?).ok()?;
+        v["user_id"].as_i64()
     }
 
     fn videos_dir(&self) -> PathBuf {
@@ -97,7 +105,7 @@ mod tests {
             reply_text: "Here it is".into(),
         };
         let saved = files
-            .save("abcd1234ffff", 1_797_240_600_000, &video, "a cat")
+            .save(7, "abcd1234ffff", 1_797_240_600_000, &video, "a cat")
             .unwrap();
         assert_eq!(saved.file_name, "20261214-093000-abcd1234.mp4");
         assert_eq!(std::fs::read(&saved.path).unwrap(), vec![1, 2, 3]);
@@ -106,6 +114,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(side["prompt"], "a cat");
+        assert_eq!(files.owner(&saved.file_name), Some(7));
+        assert_eq!(files.owner("20261214-093000-00000000.mp4"), None);
         assert_eq!(side["reply_text"], "Here it is");
     }
 }

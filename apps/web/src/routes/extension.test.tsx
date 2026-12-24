@@ -3,22 +3,23 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { components } from "@/api/schema";
 import { json } from "@/test/fakeFetch";
-import { renderApp } from "@/test/renderApp";
-import { claudeDesktopConfig } from "./muse";
+import { adminMe, renderApp } from "@/test/renderApp";
 
-type Info = components["schemas"]["MuseBridgeInfo"];
+type Info = components["schemas"]["ExtensionInfo"];
 
-const info = (patch: Partial<Info> = {}): Info => ({
-  status: {
-    connected: true,
-    extension_version: "0.1.0",
-    tab: "ready",
-    busy: false,
-    queue_len: 0,
-    last_error: null,
-  },
-  bridge_token: "bridge-secret",
-  mcp_token: "mcp-secret",
+const status = (patch: Partial<Info["status"]> = {}): Info["status"] => ({
+  connected: true,
+  extension_version: "0.1.0",
+  tab: "ready",
+  busy: false,
+  queue_len: 0,
+  last_error: null,
+  ...patch,
+});
+
+const video = (
+  patch: Partial<Info["muse_video"]> = {},
+): Info["muse_video"] => ({
   job_timeout_secs: 900,
   videos_dir: "/home/me/.local/share/llm-hub/muse-videos",
   inputs_dir: "/home/me/.local/share/llm-hub/muse-inputs",
@@ -51,33 +52,30 @@ const info = (patch: Partial<Info> = {}): Info => ({
   ...patch,
 });
 
+const info = (patch: Partial<Info> = {}): Info => ({
+  status: status(),
+  muse_video: video(),
+  ...patch,
+});
+
 function setup(stored: Info = info()) {
   const user = userEvent.setup();
   let current = stored;
   const calls: string[] = [];
-  const view = renderApp("/admin/muse", {
+  const view = renderApp("/admin/extension", {
     "GET /api/admin/status": () => json({}),
-    "GET /api/admin/bridge/muse-web": () => json<Info>(current),
-    "POST /api/admin/bridge/muse-web/tokens/rotate": () => {
-      calls.push("rotate");
-      current = {
-        ...current,
-        bridge_token: "new-bridge",
-        mcp_token: "new-mcp",
-      };
-      return json<Info>(current);
-    },
-    "PUT /api/admin/bridge/muse-web/settings": async (req) => {
+    "GET /api/admin/extension": () => json<Info>(current),
+    "PUT /api/admin/extension/muse-video/settings": async (req) => {
       const body = (await req.clone().json()) as { job_timeout_secs: number };
       calls.push(`timeout ${body.job_timeout_secs}`);
-      current = { ...current, job_timeout_secs: body.job_timeout_secs };
+      current = { ...current, muse_video: video(body) };
       return json<Info>(current);
     },
   });
   return { user, calls, ...view };
 }
 
-describe("Muse video screen", () => {
+describe("Extension screen", () => {
   it("shows the bridge status", async () => {
     setup();
     expect(await screen.findByText("Connected")).toBeInTheDocument();
@@ -88,14 +86,11 @@ describe("Muse video screen", () => {
   it("says when the extension is not connected", async () => {
     setup(
       info({
-        status: {
+        status: status({
           connected: false,
           extension_version: null,
           tab: null,
-          busy: false,
-          queue_len: 0,
-          last_error: null,
-        },
+        }),
       }),
     );
     expect(await screen.findByText("Not connected")).toBeInTheDocument();
@@ -104,38 +99,23 @@ describe("Muse video screen", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows the Claude Desktop config without the token", async () => {
+  it("leads to the page where keys are made", async () => {
     setup();
-    const pre = await screen.findByLabelText("Claude Desktop config");
-    expect(pre.textContent).toContain(`${window.location.origin}/mcp`);
-    expect(pre.textContent).toContain("mcp-remote");
-    expect(pre.textContent).not.toContain("mcp-secret");
     expect(
-      screen.getByRole("button", { name: "Copy Claude Desktop config" }),
-    ).toBeInTheDocument();
+      await screen.findByRole("link", { name: "Manage keys" }),
+    ).toHaveAttribute("href", "/admin/settings/keys");
+    expect(screen.queryByRole("button", { name: "Create key" })).toBeNull();
   });
 
-  it("builds a config that carries the token", () => {
-    const cfg = JSON.parse(claudeDesktopConfig("http://127.0.0.1:8787", "tok"));
-    expect(cfg.mcpServers.muse.args).toEqual([
-      "-y",
-      "mcp-remote",
-      "http://127.0.0.1:8787/mcp",
-      "--header",
-      "Authorization: Bearer tok",
-    ]);
-  });
-
-  it("rotates tokens after confirmation", async () => {
-    const { user, calls } = setup();
-    await user.click(
-      await screen.findByRole("button", { name: "Rotate tokens" }),
-    );
-    const dialog = await screen.findByRole("alertdialog");
-    expect(calls).toEqual([]);
-    await user.click(within(dialog).getByRole("button", { name: "Rotate" }));
-    await waitFor(() => expect(calls).toEqual(["rotate"]));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  it("hides keys and the timeout from a user who may not manage them", async () => {
+    renderApp("/admin/extension", {
+      "GET /auth/me": () =>
+        json({ ...adminMe, permissions: ["extension.connect"] }),
+      "GET /api/admin/extension": () => json<Info>(info()),
+    });
+    expect(await screen.findByText("Connected")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Manage keys" })).toBeNull();
+    expect(screen.queryByLabelText("Timeout (seconds)")).toBeNull();
   });
 
   it("validates and saves the job timeout", async () => {
@@ -178,7 +158,7 @@ describe("Muse video screen", () => {
   it("is reachable from the sidebar", async () => {
     setup();
     expect(
-      await screen.findByRole("link", { name: "Muse video" }),
+      await screen.findByRole("link", { name: "Extension" }),
     ).toBeInTheDocument();
   });
 
@@ -188,14 +168,13 @@ describe("Muse video screen", () => {
   ])("shows the work in progress for %o", async (patch, text) => {
     setup(
       info({
-        recent: [],
-        status: {
-          ...info().status,
+        muse_video: video({ recent: [] }),
+        status: status({
           busy: true,
           tab: "future-tab-state",
           last_error: "tab crashed",
           ...patch,
-        },
+        }),
       }),
     );
     expect(await screen.findByText(text)).toBeInTheDocument();
@@ -207,15 +186,22 @@ describe("Muse video screen", () => {
   });
 
   it("shows progress only for unfinished jobs", async () => {
-    const [done] = info().recent;
+    const [done] = video().recent;
     setup(
       info({
-        recent: [
-          { ...done, job_id: "r", state: "running", progress: "40% rendered" },
-          { ...done, job_id: "q", state: "queued", progress: "2nd in line" },
-          { ...done, job_id: "d", state: "done", progress: "stale progress" },
-          { ...done, job_id: "x", state: "paused" },
-        ],
+        muse_video: video({
+          recent: [
+            {
+              ...done,
+              job_id: "r",
+              state: "running",
+              progress: "40% rendered",
+            },
+            { ...done, job_id: "q", state: "queued", progress: "2nd in line" },
+            { ...done, job_id: "d", state: "done", progress: "stale progress" },
+            { ...done, job_id: "x", state: "paused" },
+          ],
+        }),
       }),
     );
     const list = within(
@@ -230,9 +216,9 @@ describe("Muse video screen", () => {
 
   it("keeps the typed timeout and shows why it was not saved", async () => {
     const user = userEvent.setup();
-    renderApp("/admin/muse", {
-      "GET /api/admin/bridge/muse-web": () => json<Info>(info()),
-      "PUT /api/admin/bridge/muse-web/settings": () =>
+    renderApp("/admin/extension", {
+      "GET /api/admin/extension": () => json<Info>(info()),
+      "PUT /api/admin/extension/muse-video/settings": () =>
         json({ error: "database is locked" }, { status: 500 }),
     });
     const input = await screen.findByLabelText("Timeout (seconds)");
@@ -249,8 +235,8 @@ describe("Muse video screen", () => {
   it("shows a refusal and loads on retry", async () => {
     const user = userEvent.setup();
     let allowed = false;
-    renderApp("/admin/muse", {
-      "GET /api/admin/bridge/muse-web": () =>
+    renderApp("/admin/extension", {
+      "GET /api/admin/extension": () =>
         allowed
           ? json<Info>(info())
           : json(
@@ -266,7 +252,7 @@ describe("Muse video screen", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "needs settings.write",
     );
-    expect(screen.queryByText("Bridge")).not.toBeInTheDocument();
+    expect(screen.queryByText("Connected")).not.toBeInTheDocument();
     allowed = true;
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Connected")).toBeInTheDocument();

@@ -17,6 +17,8 @@ export const ALL_PERMISSIONS = [
   "models.read",
   "models.write",
   "settings.write",
+  "extension.connect",
+  "mcp.use",
   "usage.read",
   "usage.read_all",
   "users.manage",

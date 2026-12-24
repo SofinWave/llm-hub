@@ -31,7 +31,7 @@ export const queryKeys = {
     ["collected-usage", from, to, filter] as const,
   accountUsage: ["account-usage"],
   quotaStatus: ["quota-status"],
-  museBridge: ["muse-bridge"],
+  extension: ["extension"],
   keys: ["keys"],
   newKeySecrets: ["new-key-secrets"],
   users: ["users"],
@@ -307,33 +307,24 @@ export function useQuotaStatus(enabled = true) {
   });
 }
 
-export function useMuseBridge() {
+export function useExtension() {
   return useQuery({
-    queryKey: queryKeys.museBridge,
-    queryFn: async () => unwrap(await api.GET("/api/admin/bridge/muse-web")),
+    queryKey: queryKeys.extension,
+    queryFn: async () => unwrap(await api.GET("/api/admin/extension")),
     refetchInterval: STATUS_REFRESH_MS,
   });
 }
 
-function useMuseBridgeMutation<TVariables>(
-  mutationFn: (variables: TVariables) => Promise<Schemas["MuseBridgeInfo"]>,
-) {
+export function useUpdateMuseVideoSettings() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn,
-    onSuccess: (info) => queryClient.setQueryData(queryKeys.museBridge, info),
+    mutationFn: async (body: Schemas["MuseVideoSettingsRequest"]) =>
+      unwrap(
+        await api.PUT("/api/admin/extension/muse-video/settings", { body }),
+      ),
+    onSuccess: (info) => queryClient.setQueryData(queryKeys.extension, info),
   });
 }
-
-export const useRotateMuseTokens = () =>
-  useMuseBridgeMutation(async () =>
-    unwrap(await api.POST("/api/admin/bridge/muse-web/tokens/rotate")),
-  );
-
-export const useUpdateMuseSettings = () =>
-  useMuseBridgeMutation(async (body: Schemas["MuseBridgeSettingsRequest"]) =>
-    unwrap(await api.PUT("/api/admin/bridge/muse-web/settings", { body })),
-  );
 
 /** Virtual API keys (`keys.manage`). Pass `enabled: false` to skip the fetch. */
 export function useKeys(enabled = true) {

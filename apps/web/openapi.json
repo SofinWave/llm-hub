@@ -29,86 +29,6 @@
         }
       }
     },
-    "/api/admin/bridge/muse-web": {
-      "get": {
-        "tags": [
-          "Muse video"
-        ],
-        "operationId": "info_handler",
-        "responses": {
-          "200": {
-            "description": "Muse bridge status, tokens and recent video jobs",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MuseBridgeInfo"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/admin/bridge/muse-web/settings": {
-      "put": {
-        "tags": [
-          "Muse video"
-        ],
-        "operationId": "settings_handler",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MuseBridgeSettingsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Settings saved",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MuseBridgeInfo"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Timeout out of range",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/admin/bridge/muse-web/tokens/rotate": {
-      "post": {
-        "tags": [
-          "Muse video"
-        ],
-        "operationId": "rotate_tokens_handler",
-        "responses": {
-          "200": {
-            "description": "New tokens; the connected extension is dropped",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MuseBridgeInfo"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/admin/collected-usage/summary": {
       "get": {
         "tags": [
@@ -467,6 +387,66 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TestProviderResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/extension": {
+      "get": {
+        "tags": [
+          "Extension"
+        ],
+        "operationId": "info_handler",
+        "responses": {
+          "200": {
+            "description": "The caller's browser extension and what it did recently",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtensionInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/extension/muse-video/settings": {
+      "put": {
+        "tags": [
+          "Extension"
+        ],
+        "operationId": "settings_handler",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MuseVideoSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Settings saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtensionInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Timeout out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -2536,6 +2516,22 @@
           }
         }
       },
+      "ExtensionInfo": {
+        "type": "object",
+        "description": "`GET /api/admin/extension`: the caller's browser extension.",
+        "required": [
+          "status",
+          "muse_video"
+        ],
+        "properties": {
+          "muse_video": {
+            "$ref": "#/components/schemas/MuseVideoInfo"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MuseBridgeStatusDto"
+          }
+        }
+      },
       "IngestRequest": {
         "type": "object",
         "description": "`POST /v1/usage/ingest` — usage rows a local collector read from\nOpenCode, Claude Code or Codex. At most 1000 rows per request.",
@@ -2894,64 +2890,6 @@
           }
         }
       },
-      "MuseBridgeInfo": {
-        "type": "object",
-        "description": "`GET /api/admin/bridge/muse-web`",
-        "required": [
-          "status",
-          "bridge_token",
-          "mcp_token",
-          "job_timeout_secs",
-          "videos_dir",
-          "inputs_dir",
-          "recent"
-        ],
-        "properties": {
-          "bridge_token": {
-            "type": "string",
-            "description": "Token the Chrome extension presents."
-          },
-          "inputs_dir": {
-            "type": "string"
-          },
-          "job_timeout_secs": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "mcp_token": {
-            "type": "string",
-            "description": "Bearer token for MCP clients (Claude Desktop)."
-          },
-          "recent": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MuseVideoJobDto"
-            }
-          },
-          "status": {
-            "$ref": "#/components/schemas/MuseBridgeStatusDto"
-          },
-          "videos_dir": {
-            "type": "string"
-          }
-        }
-      },
-      "MuseBridgeSettingsRequest": {
-        "type": "object",
-        "description": "`PUT /api/admin/bridge/muse-web/settings`",
-        "required": [
-          "job_timeout_secs"
-        ],
-        "properties": {
-          "job_timeout_secs": {
-            "type": "integer",
-            "format": "int64",
-            "description": "60–7200 seconds.",
-            "minimum": 0
-          }
-        }
-      },
       "MuseBridgeStatusDto": {
         "type": "object",
         "description": "Connection state of the llm-hub Muse Chrome extension.",
@@ -2992,6 +2930,35 @@
               "null"
             ],
             "description": "`ready`, `loading`, `missing` or `signed_out`; absent when not connected."
+          }
+        }
+      },
+      "MuseVideoInfo": {
+        "type": "object",
+        "required": [
+          "job_timeout_secs",
+          "videos_dir",
+          "inputs_dir",
+          "recent"
+        ],
+        "properties": {
+          "inputs_dir": {
+            "type": "string"
+          },
+          "job_timeout_secs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "recent": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MuseVideoJobDto"
+            },
+            "description": "The caller's videos since the hub started, newest first."
+          },
+          "videos_dir": {
+            "type": "string"
           }
         }
       },
@@ -3055,6 +3022,21 @@
           "state": {
             "type": "string",
             "description": "`queued`, `running`, `done` or `failed`."
+          }
+        }
+      },
+      "MuseVideoSettingsRequest": {
+        "type": "object",
+        "description": "`PUT /api/admin/extension/muse-video/settings`",
+        "required": [
+          "job_timeout_secs"
+        ],
+        "properties": {
+          "job_timeout_secs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "60–7200 seconds.",
+            "minimum": 0
           }
         }
       },
@@ -4024,8 +4006,8 @@
       "description": "API keys, users and roles"
     },
     {
-      "name": "Muse video",
-      "description": "muse.ai video bridge (Chrome extension + MCP tools)"
+      "name": "Extension",
+      "description": "The browser extension and the videos it renders"
     }
   ]
 }
