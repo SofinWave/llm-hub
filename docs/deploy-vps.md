@@ -248,7 +248,7 @@ in the organisation's S3 state bucket under `llm-hub/`:
 
 It needs the AWS profile named in `infra/mise.toml` (for the state) and a Cloudflare API token
 that can read the zone, edit its DNS and edit R2 storage. Put the token in the gitignored
-`infra/mise.local.toml`:
+`mise.local.toml` at the root of the repository, which mise also reads inside `infra/`:
 
 ```toml
 [env]

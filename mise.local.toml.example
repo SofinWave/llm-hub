@@ -9,3 +9,6 @@
 [env]
 # HOST_MACHINE_CADDY_PORT = false        # unpublish the dev caddy port
 # HOST_MACHINE_CADDY_PORT = "8799"       # or publish dev caddy on 8799
+
+# Cloudflare API token for infra/ (see docs/deploy-vps.md, "Infrastructure").
+# CLOUDFLARE_API_TOKEN = "..."
