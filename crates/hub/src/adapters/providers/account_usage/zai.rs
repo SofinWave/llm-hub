@@ -259,6 +259,7 @@ impl AccountUsagePort for ZaiAccountUsage {
             plan,
             windows,
             model_usage,
+            billing: None,
         }))
     }
 }

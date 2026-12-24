@@ -123,6 +123,7 @@ impl KimiAccountUsage {
             plan: None,
             windows,
             model_usage: None,
+            billing: None,
         }))
     }
 }

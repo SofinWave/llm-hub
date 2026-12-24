@@ -1356,10 +1356,10 @@ fn payload_to_auth(a: AuthPayload) -> AuthConfig {
 // ---------------------------------------------------------------------------
 
 use crate::application::ports::AccountUsageRegistry;
-use crate::domain::account_usage::{AccountUsageStatus, ProviderAccountUsage};
+use crate::domain::account_usage::{AccountBilling, AccountUsageStatus, ProviderAccountUsage};
 use hub_api::{
-    AccountUsageResponse, ModelUsageDto, ProviderAccountUsageDto, ProviderUsageStatus,
-    UsageSubItemDto, UsageWindowDto,
+    AccountBillingDto, AccountUsageResponse, BilledModelDto, BilledPeriodDto, ModelUsageDto,
+    ProviderAccountUsageDto, ProviderUsageStatus, UsageSubItemDto, UsageWindowDto,
 };
 
 pub struct GetAccountUsage {
@@ -1393,6 +1393,7 @@ impl GetAccountUsage {
                         model_usage: None,
                         error_message: None,
                         monthly_cost_usd: None,
+                        billing: None,
                     },
                     Some(Ok(usage)) => account_usage_to_dto(usage),
                     Some(Err(e)) => {
@@ -1405,6 +1406,7 @@ impl GetAccountUsage {
                             model_usage: None,
                             error_message: Some(e.to_string()),
                             monthly_cost_usd: None,
+                            billing: None,
                         }
                     }
                 };
@@ -1449,6 +1451,19 @@ impl GetAccountUsage {
                 }
             }
 
+            if let Some(period) = dto.billing.as_mut().and_then(|b| b.period.as_mut()) {
+                match self
+                    .read
+                    .upstream_costs(&name, period.from_ms, now_ms)
+                    .await
+                {
+                    Ok(costs) => add_hub_costs(period, costs),
+                    Err(e) => {
+                        tracing::warn!(error = %e, provider = %name, "upstream_costs query failed");
+                    }
+                }
+            }
+
             // Monthly cost (last 30 days).
             match self.read.monthly_cost(&name).await {
                 Ok(cost) => {
@@ -1467,6 +1482,49 @@ impl GetAccountUsage {
     }
 }
 
+fn billing_to_dto(b: AccountBilling) -> AccountBillingDto {
+    AccountBillingDto {
+        balance_usd: b.balance_usd,
+        spend_limit_usd: b.spend_limit_usd,
+        suspend_reason: b.suspend_reason,
+        missing_permission: b.missing_permission,
+        period_error: b.period_error,
+        period: b.period.map(|p| BilledPeriodDto {
+            from_ms: p.from_ms,
+            billed_usd: p.total_usd,
+            hub_usd: None,
+            models: p
+                .models
+                .into_iter()
+                .map(|m| BilledModelDto {
+                    model: m.model,
+                    billed_usd: Some(m.cost_usd),
+                    hub_usd: None,
+                })
+                .collect(),
+        }),
+    }
+}
+
+/// Sets our own estimate next to each model on the provider's bill.
+fn add_hub_costs(period: &mut BilledPeriodDto, costs: Vec<(String, f64)>) {
+    period.hub_usd = Some(costs.iter().map(|(_, cost)| cost).sum());
+    for (model, cost) in costs {
+        match period
+            .models
+            .iter_mut()
+            .find(|m| m.model.eq_ignore_ascii_case(&model))
+        {
+            Some(m) => *m.hub_usd.get_or_insert(0.0) += cost,
+            None => period.models.push(BilledModelDto {
+                model,
+                billed_usd: None,
+                hub_usd: Some(cost),
+            }),
+        }
+    }
+}
+
 fn account_usage_to_dto(u: ProviderAccountUsage) -> ProviderAccountUsageDto {
     ProviderAccountUsageDto {
         provider: u.provider,
@@ -1481,6 +1539,7 @@ fn account_usage_to_dto(u: ProviderAccountUsage) -> ProviderAccountUsageDto {
             _ => None,
         },
         monthly_cost_usd: None,
+        billing: u.billing.map(billing_to_dto),
         windows: u
             .windows
             .into_iter()
@@ -1612,6 +1671,14 @@ mod tests {
             _from_ms: i64,
             _to_ms: i64,
         ) -> Result<Vec<ModelBreakdownRow>, ProxyError> {
+            Ok(vec![])
+        }
+        async fn upstream_costs(
+            &self,
+            _: &str,
+            _: i64,
+            _: i64,
+        ) -> Result<Vec<(String, f64)>, ProxyError> {
             Ok(vec![])
         }
         async fn monthly_cost(&self, _provider: &str) -> Result<f64, ProxyError> {
@@ -2097,6 +2164,7 @@ mod tests {
                 is_balance_info: false,
             }],
             model_usage: None,
+            billing: None,
         };
         let mut map = HashMap::new();
         map.insert(

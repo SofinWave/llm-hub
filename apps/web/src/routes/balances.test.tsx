@@ -172,4 +172,50 @@ describe("Balances & limits screen", () => {
     await user.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(calls).toBe(before + 1));
   });
+
+  const withBilling = (billing: Schemas["AccountBillingDto"]): Account => ({
+    providers: [{ provider: "di", status: "available", windows: [], billing }],
+  });
+
+  it("sets the provider's bill against what went through the hub", async () => {
+    setup(
+      withBilling({
+        balance_usd: 4.74,
+        spend_limit_usd: 100,
+        period: {
+          from_ms: 0,
+          billed_usd: 6.25,
+          hub_usd: 6.5,
+          models: [
+            { model: "Qwen/Qwen3", billed_usd: 4.1, hub_usd: 4.05 },
+            { model: "elsewhere", billed_usd: 2.15 },
+          ],
+        },
+      }),
+    );
+    const card = within(await screen.findByRole("article", { name: "di" }));
+    for (const text of ["$4.74", "$100.00", "$6.25", "$6.50", "-$0.25"])
+      expect(card.getByText(text)).toBeInTheDocument();
+    expect(
+      card.getByRole("row", { name: "Qwen/Qwen3 $4.10 $4.05" }),
+    ).toBeInTheDocument();
+    expect(
+      card.getByRole("row", { name: "elsewhere $2.15 -" }),
+    ).toBeInTheDocument();
+  });
+
+  it("says which permission the key lacks and still shows the balance", async () => {
+    setup(
+      withBilling({
+        balance_usd: -1.5,
+        missing_permission: "billing:read",
+        suspend_reason: "balance",
+      }),
+    );
+    const card = within(await screen.findByRole("article", { name: "di" }));
+    expect(card.getByText("-$1.50")).toBeInTheDocument();
+    expect(card.getByText("billing:read")).toBeInTheDocument();
+    expect(card.getByRole("alert")).toHaveTextContent("balance");
+    expect(card.queryByText("Billed this month")).toBeNull();
+  });
 });

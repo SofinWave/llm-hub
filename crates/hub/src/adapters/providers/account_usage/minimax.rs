@@ -206,6 +206,7 @@ impl AccountUsagePort for MinimaxAccountUsage {
             plan,
             windows,
             model_usage: None,
+            billing: None,
         }))
     }
 }

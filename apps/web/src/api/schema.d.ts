@@ -701,6 +701,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Money on a pay-as-you-go account, as the provider itself counts it. */
+        AccountBillingDto: {
+            /**
+             * Format: double
+             * @description What is left to spend; negative when money is owed.
+             */
+            balance_usd?: number | null;
+            /** @description The permission the key lacks to read `period`. */
+            missing_permission?: string | null;
+            period?: null | components["schemas"]["BilledPeriodDto"];
+            period_error?: string | null;
+            /** Format: double */
+            spend_limit_usd?: number | null;
+            suspend_reason?: string | null;
+        };
         /**
          * @description `GET /api/admin/account/usage`
          *
@@ -798,6 +813,29 @@ export interface components {
             refresh_token: string;
             /** @enum {string} */
             type: "openai_oauth";
+        };
+        BilledModelDto: {
+            /**
+             * Format: double
+             * @description Absent when the provider's bill does not have the model.
+             */
+            billed_usd?: number | null;
+            /**
+             * Format: double
+             * @description Absent when no request for it went through the hub.
+             */
+            hub_usd?: number | null;
+            model: string;
+        };
+        /** @description The provider's current billing period, next to the hub's own estimate. */
+        BilledPeriodDto: {
+            /** Format: double */
+            billed_usd: number;
+            /** Format: int64 */
+            from_ms: number;
+            /** Format: double */
+            hub_usd?: number | null;
+            models: components["schemas"]["BilledModelDto"][];
         };
         /** @description `PUT /auth/password` — the signed-in user changes their own password. */
         ChangePasswordRequest: {
@@ -1309,6 +1347,7 @@ export interface components {
             names: string[];
         };
         ProviderAccountUsageDto: {
+            billing?: null | components["schemas"]["AccountBillingDto"];
             error_message?: string | null;
             model_usage?: null | components["schemas"]["ModelUsageDto"];
             /** Format: double */

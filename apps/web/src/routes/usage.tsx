@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, BarChart3, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
@@ -11,6 +12,7 @@ import {
 } from "recharts";
 import { useUsageSummary } from "@/api/queries";
 import type { components } from "@/api/schema";
+import { useCan } from "@/auth/session";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ListEmpty } from "@/components/ListEmpty";
 import { PageHeader } from "@/components/PageHeader";
@@ -32,7 +34,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { t } from "@/i18n";
+import { rich, t } from "@/i18n";
 import {
   formatCompact,
   formatCost,
@@ -245,6 +247,8 @@ export function UsageScreen() {
     return t;
   }, [data]);
 
+  const seesAccounts = useCan("usage.read_all");
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -283,6 +287,18 @@ export function UsageScreen() {
           </>
         }
       />
+
+      {seesAccounts && (
+        <p className="text-muted-foreground text-sm">
+          {rich("What providers charge themselves is under {link}.", {
+            link: (
+              <Link to="/balances" className="underline">
+                {t("Balances & limits")}
+              </Link>
+            ),
+          })}
+        </p>
+      )}
 
       {error && <ErrorBanner error={error} onRetry={() => void refetch()} />}
       {isPending && !error && <PageSkeleton />}

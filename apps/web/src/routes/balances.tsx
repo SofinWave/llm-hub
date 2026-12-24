@@ -9,12 +9,14 @@ import { PageSkeleton } from "@/components/PageSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { t } from "@/i18n";
+import { rich, t } from "@/i18n";
 import { formatCompact, formatCost, formatDuration } from "@/lib/format";
 
 type Schemas = components["schemas"];
 type ProviderUsage = Schemas["ProviderAccountUsageDto"];
 type Window = Schemas["UsageWindowDto"];
+type Billing = Schemas["AccountBillingDto"];
+type Period = Schemas["BilledPeriodDto"];
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -71,6 +73,104 @@ function WindowRow({ w }: { w: Window }) {
   );
 }
 
+const money = (usd: number | null | undefined) => {
+  if (usd == null) return "-";
+  return usd < 0 ? `-${formatCost(-usd)}` : formatCost(usd);
+};
+
+function Amount({ label, usd }: { label: string; usd: number }) {
+  return (
+    <div className="flex justify-between gap-4 text-sm">
+      <span>{label}</span>
+      <span className="tabular-nums">{money(usd)}</span>
+    </div>
+  );
+}
+
+/** The provider's bill next to the hub's estimate for the same period. */
+function BilledPeriod({ period }: { period: Period }) {
+  const { billed_usd: billed, hub_usd: hub } = period;
+  return (
+    <div className="space-y-2">
+      <Amount label={t("Billed this month")} usd={billed} />
+      {hub != null && (
+        <>
+          <Amount label={t("Through this hub (estimated)")} usd={hub} />
+          <Amount label={t("Difference")} usd={billed - hub} />
+          <p className="text-muted-foreground text-xs">
+            {t(
+              "A large difference means the account is also used outside this hub, or the hub's prices are off.",
+            )}
+          </p>
+        </>
+      )}
+      {period.models.length > 0 && (
+        <table className="w-full text-sm">
+          <thead className="text-left text-muted-foreground text-xs">
+            <tr>
+              <th className="font-normal">{t("Model")}</th>
+              <th className="text-right font-normal">{t("Billed")}</th>
+              <th className="text-right font-normal">{t("Through hub")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {period.models.map((m) => (
+              <tr key={m.model}>
+                <td className="break-all font-mono text-xs">{m.model}</td>
+                <td className="pl-2 text-right tabular-nums">
+                  {money(m.billed_usd)}
+                </td>
+                <td className="pl-2 text-right tabular-nums">
+                  {money(m.hub_usd)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+function BillingSection({ b }: { b: Billing }) {
+  return (
+    <section className="space-y-2">
+      <h3 className="font-medium text-muted-foreground text-xs uppercase">
+        {t("Provider's account")}
+      </h3>
+      {b.suspend_reason && (
+        <p role="alert" className="text-destructive text-sm">
+          {t("The provider suspended this account: {reason}", {
+            reason: b.suspend_reason,
+          })}
+        </p>
+      )}
+      {b.balance_usd != null && (
+        <Amount label={t("Balance left")} usd={b.balance_usd} />
+      )}
+      {b.spend_limit_usd != null && (
+        <Amount label={t("Spending limit")} usd={b.spend_limit_usd} />
+      )}
+      {b.period && <BilledPeriod period={b.period} />}
+      {b.missing_permission && (
+        <p className="text-muted-foreground text-sm">
+          {rich(
+            "To see this month's cost per model, use a key that has the {permission} permission at the provider.",
+            { permission: <code>{b.missing_permission}</code> },
+          )}
+        </p>
+      )}
+      {b.period_error && (
+        <p role="alert" className="text-destructive text-sm">
+          {t("Could not read this month's cost: {error}", {
+            error: b.period_error,
+          })}
+        </p>
+      )}
+    </section>
+  );
+}
+
 function ProviderCard({ p }: { p: ProviderUsage }) {
   const usage = p.model_usage;
   const hasProxyData =
@@ -105,6 +205,7 @@ function ProviderCard({ p }: { p: ProviderUsage }) {
         )}
         {p.status === "available" && (
           <>
+            {p.billing && <BillingSection b={p.billing} />}
             {p.windows.length > 0 && (
               <section className="space-y-3">
                 <h3 className="font-medium text-muted-foreground text-xs uppercase">

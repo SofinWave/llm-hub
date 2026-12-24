@@ -108,6 +108,7 @@ impl AccountUsagePort for OpencodeGoAccountUsage {
                 .map(UsageWindows::into_windows)
                 .unwrap_or_default(),
             model_usage: None,
+            billing: None,
         }))
     }
 }

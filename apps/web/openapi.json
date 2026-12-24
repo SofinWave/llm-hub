@@ -1656,6 +1656,56 @@
   },
   "components": {
     "schemas": {
+      "AccountBillingDto": {
+        "type": "object",
+        "description": "Money on a pay-as-you-go account, as the provider itself counts it.",
+        "properties": {
+          "balance_usd": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "What is left to spend; negative when money is owed."
+          },
+          "missing_permission": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The permission the key lacks to read `period`."
+          },
+          "period": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BilledPeriodDto"
+              }
+            ]
+          },
+          "period_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "spend_limit_usd": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "suspend_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "AccountUsageResponse": {
         "type": "object",
         "description": "`GET /api/admin/account/usage`\n\nMerged account-level usage from all configured providers.",
@@ -1959,6 +2009,65 @@
             }
           }
         ]
+      },
+      "BilledModelDto": {
+        "type": "object",
+        "required": [
+          "model"
+        ],
+        "properties": {
+          "billed_usd": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Absent when the provider's bill does not have the model."
+          },
+          "hub_usd": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Absent when no request for it went through the hub."
+          },
+          "model": {
+            "type": "string"
+          }
+        }
+      },
+      "BilledPeriodDto": {
+        "type": "object",
+        "description": "The provider's current billing period, next to the hub's own estimate.",
+        "required": [
+          "from_ms",
+          "billed_usd",
+          "models"
+        ],
+        "properties": {
+          "billed_usd": {
+            "type": "number",
+            "format": "double"
+          },
+          "from_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hub_usd": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BilledModelDto"
+            }
+          }
+        }
       },
       "ChangePasswordRequest": {
         "type": "object",
@@ -3326,6 +3435,16 @@
           "windows"
         ],
         "properties": {
+          "billing": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AccountBillingDto"
+              }
+            ]
+          },
           "error_message": {
             "type": [
               "string",

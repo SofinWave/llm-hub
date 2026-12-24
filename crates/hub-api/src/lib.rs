@@ -638,6 +638,39 @@ pub struct ProviderAccountUsageDto {
     pub error_message: Option<String>,
     #[serde(default)]
     pub monthly_cost_usd: Option<f64>,
+    #[serde(default)]
+    pub billing: Option<AccountBillingDto>,
+}
+
+/// Money on a pay-as-you-go account, as the provider itself counts it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct AccountBillingDto {
+    /// What is left to spend; negative when money is owed.
+    pub balance_usd: Option<f64>,
+    pub spend_limit_usd: Option<f64>,
+    pub suspend_reason: Option<String>,
+    pub period: Option<BilledPeriodDto>,
+    /// The permission the key lacks to read `period`.
+    pub missing_permission: Option<String>,
+    pub period_error: Option<String>,
+}
+
+/// The provider's current billing period, next to the hub's own estimate.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct BilledPeriodDto {
+    pub from_ms: i64,
+    pub billed_usd: f64,
+    pub hub_usd: Option<f64>,
+    pub models: Vec<BilledModelDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct BilledModelDto {
+    pub model: String,
+    /// Absent when the provider's bill does not have the model.
+    pub billed_usd: Option<f64>,
+    /// Absent when no request for it went through the hub.
+    pub hub_usd: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -847,6 +880,7 @@ mod account_usage_tests {
                     }),
                     error_message: None,
                     monthly_cost_usd: None,
+                    billing: None,
                 },
                 ProviderAccountUsageDto {
                     provider: "anthropic".into(),
@@ -856,6 +890,7 @@ mod account_usage_tests {
                     model_usage: None,
                     error_message: None,
                     monthly_cost_usd: None,
+                    billing: None,
                 },
             ],
         };

@@ -115,6 +115,7 @@ impl AccountUsagePort for DeepSeekAccountUsage {
             plan: None,
             windows,
             model_usage: None,
+            billing: None,
         }))
     }
 }
