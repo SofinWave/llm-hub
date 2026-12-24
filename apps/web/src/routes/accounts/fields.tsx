@@ -8,8 +8,7 @@ import type {
   AccountFormValues,
   CredentialKindInfo,
 } from "./accountModel";
-import { HelpButton } from "./FieldHelpPanel";
-import type { HelpTopic } from "./fieldHelp";
+import { HelpButton, type HelpRef } from "./FieldHelpPanel";
 
 /** Props every form section receives. */
 export type SectionProps = {
@@ -22,7 +21,7 @@ export type SectionProps = {
 type FieldProps = {
   label: string;
   /** Shows a "?" after the label that explains the field. */
-  help?: HelpTopic;
+  help?: HelpRef;
   hint?: ReactNode;
   error?: string;
   children: (id: string, describedBy: string | undefined) => ReactNode;
@@ -56,7 +55,7 @@ export function Field({ label, help, hint, error, children }: FieldProps) {
 
 type SelectFieldProps = {
   label: string;
-  help?: HelpTopic;
+  help?: HelpRef;
   value: string;
   options: readonly { value: string; label: string }[];
   onChange: (value: string) => void;
@@ -93,7 +92,7 @@ export function CheckboxField({
   onChange,
 }: {
   label: string;
-  help?: HelpTopic;
+  help?: HelpRef;
   checked: boolean;
   onChange: (checked: boolean) => void;
 }) {
@@ -116,11 +115,13 @@ export function CheckboxField({
 /** Label + Switch for an on/off setting, with an optional hint. */
 export function SwitchField({
   label,
+  help,
   hint,
   checked,
   onChange,
 }: {
   label: string;
+  help?: HelpRef;
   hint?: ReactNode;
   checked: boolean;
   onChange: (checked: boolean) => void;
@@ -129,7 +130,10 @@ export function SwitchField({
   return (
     <div className="flex items-start justify-between gap-4">
       <div className="grid gap-1">
-        <Label htmlFor={id}>{label}</Label>
+        <div className="flex items-center gap-1">
+          <Label htmlFor={id}>{label}</Label>
+          {help && <HelpButton topic={help} label={label} />}
+        </div>
         {hint && <p className="text-muted-foreground text-xs">{hint}</p>}
       </div>
       <Switch id={id} checked={checked} onCheckedChange={onChange} />

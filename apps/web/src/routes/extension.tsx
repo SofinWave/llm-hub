@@ -12,7 +12,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { rich, t } from "@/i18n";
+import { FieldHelpProvider } from "./accounts/FieldHelpPanel";
 import { Field } from "./accounts/fields";
+import { EXTENSION_HELP } from "./formHelp";
 
 type Info = components["schemas"]["ExtensionInfo"];
 type MuseVideo = components["schemas"]["MuseVideoInfo"];
@@ -177,20 +179,26 @@ function TimeoutForm({ info }: { info: MuseVideo }) {
         )}
       </p>
       <div className="flex items-end gap-2">
-        <div className="w-48">
-          <Field label={t("Timeout (seconds)")} error={error}>
-            {(id, describedBy) => (
-              <Input
-                id={id}
-                inputMode="numeric"
-                value={value}
-                aria-describedby={describedBy}
-                aria-invalid={error ? true : undefined}
-                onChange={(e) => setValue(e.target.value)}
-              />
-            )}
-          </Field>
-        </div>
+        <FieldHelpProvider>
+          <div className="w-48">
+            <Field
+              label={t("Timeout (seconds)")}
+              help={EXTENSION_HELP.timeout}
+              error={error}
+            >
+              {(id, describedBy) => (
+                <Input
+                  id={id}
+                  inputMode="numeric"
+                  value={value}
+                  aria-describedby={describedBy}
+                  aria-invalid={error ? true : undefined}
+                  onChange={(e) => setValue(e.target.value)}
+                />
+              )}
+            </Field>
+          </div>
+        </FieldHelpProvider>
         <Button
           onClick={save}
           disabled={!dirty || update.isPending}

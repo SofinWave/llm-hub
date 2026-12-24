@@ -12,7 +12,7 @@ import { ErrorBanner } from "@/components/ErrorBanner";
 import { notifySaved } from "@/components/notify";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { CheckList, PermissionPicker } from "@/components/PermissionPicker";
+import { PermissionPicker } from "@/components/PermissionPicker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -25,7 +25,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Table,
   TableBody,
@@ -36,6 +35,10 @@ import {
 } from "@/components/ui/table";
 import { t } from "@/i18n";
 import { formatDateTime } from "@/lib/format";
+import { FieldHelpProvider } from "./accounts/FieldHelpPanel";
+import { Field } from "./accounts/fields";
+import { USER_HELP } from "./formHelp";
+import { RolesField } from "./RolesField";
 
 type Schemas = components["schemas"];
 type User = Schemas["UserPayload"];
@@ -57,32 +60,33 @@ function Names({ names }: { names: string[] }) {
 }
 
 function PasswordField({
-  id,
   label,
   value,
   onChange,
 }: {
-  id: string;
   label: string;
   value: string;
   onChange: (v: string) => void;
 }) {
   return (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        type="password"
-        autoComplete="new-password"
-        minLength={MIN_PASSWORD}
-        required
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      <p className="text-muted-foreground text-xs">
-        {t("At least {n} characters.", { n: MIN_PASSWORD })}
-      </p>
-    </div>
+    <Field
+      label={label}
+      help={USER_HELP.password}
+      hint={t("At least {n} characters.", { n: MIN_PASSWORD })}
+    >
+      {(id, describedBy) => (
+        <Input
+          id={id}
+          aria-describedby={describedBy}
+          type="password"
+          autoComplete="new-password"
+          minLength={MIN_PASSWORD}
+          required
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+    </Field>
   );
 }
 
@@ -103,12 +107,7 @@ function AccessFields({
 }) {
   return (
     <>
-      <CheckList
-        legend={t("Roles")}
-        options={roleNames}
-        value={roles}
-        onChange={onRoles}
-      />
+      <RolesField options={roleNames} value={roles} onChange={onRoles} />
       <PermissionPicker
         options={catalogue}
         value={permissions}
@@ -144,38 +143,43 @@ function CreateUserDialog({
           {t("Roles and direct permissions add up.")}
         </DialogDescription>
       </DialogHeader>
-      <form className="space-y-4" onSubmit={submit}>
-        <div className="space-y-2">
-          <Label htmlFor="user-name">{t("Username")}</Label>
-          <Input
-            id="user-name"
-            required
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
+      <FieldHelpProvider>
+        <form className="space-y-4" onSubmit={submit}>
+          <Field label={t("Username")} help={USER_HELP.username}>
+            {(id) => (
+              <Input
+                id={id}
+                required
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+              />
+            )}
+          </Field>
+          <PasswordField
+            label={t("Password")}
+            value={password}
+            onChange={setPassword}
           />
-        </div>
-        <PasswordField
-          id="user-password"
-          label={t("Password")}
-          value={password}
-          onChange={setPassword}
-        />
-        <AccessFields
-          {...options}
-          roles={roles}
-          onRoles={setRoles}
-          permissions={permissions}
-          onPermissions={setPermissions}
-        />
-        {create.error && (
-          <ErrorBanner error={create.error} title={t("Not saved")} />
-        )}
-        <DialogFooter>
-          <Button type="submit" disabled={create.isPending || !username.trim()}>
-            {t("Save")}
-          </Button>
-        </DialogFooter>
-      </form>
+          <AccessFields
+            {...options}
+            roles={roles}
+            onRoles={setRoles}
+            permissions={permissions}
+            onPermissions={setPermissions}
+          />
+          {create.error && (
+            <ErrorBanner error={create.error} title={t("Not saved")} />
+          )}
+          <DialogFooter>
+            <Button
+              type="submit"
+              disabled={create.isPending || !username.trim()}
+            >
+              {t("Save")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </FieldHelpProvider>
     </DialogContent>
   );
 }
@@ -242,23 +246,25 @@ function UserDialog({
       {active.error && (
         <ErrorBanner error={active.error} title={t("Not saved")} />
       )}
-      <form className="space-y-4" onSubmit={submit}>
-        <AccessFields
-          {...options}
-          roles={roles}
-          onRoles={setRoles}
-          permissions={permissions}
-          onPermissions={setPermissions}
-        />
-        {access.error && (
-          <ErrorBanner error={access.error} title={t("Not saved")} />
-        )}
-        <DialogFooter>
-          <Button type="submit" disabled={access.isPending}>
-            {t("Save")}
-          </Button>
-        </DialogFooter>
-      </form>
+      <FieldHelpProvider>
+        <form className="space-y-4" onSubmit={submit}>
+          <AccessFields
+            {...options}
+            roles={roles}
+            onRoles={setRoles}
+            permissions={permissions}
+            onPermissions={setPermissions}
+          />
+          {access.error && (
+            <ErrorBanner error={access.error} title={t("Not saved")} />
+          )}
+          <DialogFooter>
+            <Button type="submit" disabled={access.isPending}>
+              {t("Save")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </FieldHelpProvider>
     </DialogContent>
   );
 }
@@ -291,25 +297,26 @@ function ResetPassword({ user, onDone }: { user: User; onDone: () => void }) {
           {t("The user signs in with the new password next time.")}
         </DialogDescription>
       </DialogHeader>
-      <form className="space-y-4" onSubmit={submit}>
-        <PasswordField
-          id="user-password"
-          label={t("New password")}
-          value={password}
-          onChange={setPassword}
-        />
-        {update.error && (
-          <ErrorBanner error={update.error} title={t("Not saved")} />
-        )}
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onDone}>
-            {t("Cancel")}
-          </Button>
-          <Button type="submit" disabled={update.isPending}>
-            {t("Save")}
-          </Button>
-        </DialogFooter>
-      </form>
+      <FieldHelpProvider>
+        <form className="space-y-4" onSubmit={submit}>
+          <PasswordField
+            label={t("New password")}
+            value={password}
+            onChange={setPassword}
+          />
+          {update.error && (
+            <ErrorBanner error={update.error} title={t("Not saved")} />
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onDone}>
+              {t("Cancel")}
+            </Button>
+            <Button type="submit" disabled={update.isPending}>
+              {t("Save")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </FieldHelpProvider>
     </DialogContent>
   );
 }

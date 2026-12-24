@@ -9,7 +9,7 @@ import { ListEmpty } from "@/components/ListEmpty";
 import { notifyKeyNotCreated } from "@/components/notify";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { CheckList, PermissionPicker } from "@/components/PermissionPicker";
+import { PermissionPicker } from "@/components/PermissionPicker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -22,7 +22,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Table,
   TableBody,
@@ -33,6 +32,10 @@ import {
 } from "@/components/ui/table";
 import { t } from "@/i18n";
 import { formatDateTime } from "@/lib/format";
+import { FieldHelpProvider } from "./accounts/FieldHelpPanel";
+import { Field } from "./accounts/fields";
+import { KEY_HELP } from "./formHelp";
+import { RolesField } from "./RolesField";
 
 type Schemas = components["schemas"];
 type Key = Schemas["ApiKeyPayload"];
@@ -126,47 +129,50 @@ function CreateKeyDialog({
             {t("A key can only get permissions you hold yourself.")}
           </DialogDescription>
         </DialogHeader>
-        <form className="space-y-4" onSubmit={submit}>
-          <div className="space-y-2">
-            <Label htmlFor="key-name">{t("Name")}</Label>
-            <Input
-              id="key-name"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
+        <FieldHelpProvider>
+          <form className="space-y-4" onSubmit={submit}>
+            <Field label={t("Name")} help={KEY_HELP.name}>
+              {(id) => (
+                <Input
+                  id={id}
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              )}
+            </Field>
+            <Field label={t("Expires (optional)")} help={KEY_HELP.expires}>
+              {(id) => (
+                <Input
+                  id={id}
+                  type="date"
+                  value={expires}
+                  onChange={(e) => setExpires(e.target.value)}
+                />
+              )}
+            </Field>
+            {canListRoles && (
+              <RolesField
+                options={(roles.data ?? []).map((r) => r.name)}
+                value={roleNames}
+                onChange={setRoleNames}
+              />
+            )}
+            <PermissionPicker
+              options={me?.permissions ?? []}
+              value={permissions}
+              onChange={setPermissions}
             />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="key-expires">{t("Expires (optional)")}</Label>
-            <Input
-              id="key-expires"
-              type="date"
-              value={expires}
-              onChange={(e) => setExpires(e.target.value)}
-            />
-          </div>
-          {canListRoles && (
-            <CheckList
-              legend={t("Roles")}
-              options={(roles.data ?? []).map((r) => r.name)}
-              value={roleNames}
-              onChange={setRoleNames}
-            />
-          )}
-          <PermissionPicker
-            options={me?.permissions ?? []}
-            value={permissions}
-            onChange={setPermissions}
-          />
-          {create.error && (
-            <ErrorBanner error={create.error} title={t("Not created")} />
-          )}
-          <DialogFooter>
-            <Button type="submit" disabled={!name.trim() || create.isPending}>
-              {t("Create")}
-            </Button>
-          </DialogFooter>
-        </form>
+            {create.error && (
+              <ErrorBanner error={create.error} title={t("Not created")} />
+            )}
+            <DialogFooter>
+              <Button type="submit" disabled={!name.trim() || create.isPending}>
+                {t("Create")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </FieldHelpProvider>
       </DialogContent>
     </Dialog>
   );

@@ -58,16 +58,15 @@ test("from an empty hub to a served, logged and revoked key", async ({
 
   await menu(page, "Models");
   await page.getByRole("button", { name: "Add model" }).first().click();
-  await page.getByLabel("Name, model 1").fill("smart");
-  await page
-    .getByLabel("Upstream model, model 1 target 1")
+  const model = page.getByRole("dialog");
+  await model.getByLabel("Model name", { exact: true }).fill("smart");
+  await model
+    .getByLabel("Upstream model", { exact: true })
     .fill("e2e-upstream");
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(
-    page.getByRole("region", { name: "Unsaved changes" }),
-  ).toBeHidden();
+  await model.getByRole("button", { name: "Save" }).click();
+  await expect(model).toBeHidden();
   await page.reload();
-  await expect(page.getByLabel("Name, model 1")).toHaveValue("smart");
+  await expect(page.getByRole("button", { name: "Edit smart" })).toBeVisible();
 
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await menu(page, "Keys");

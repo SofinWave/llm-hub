@@ -222,10 +222,17 @@ export const useUpdateModels = () =>
     unwrap(await api.PUT("/api/admin/models", { body })),
   );
 
-export const useUpdateQuota = () =>
-  useConfigPayloadMutation(async (body: Schemas["QuotaSectionPayload"]) =>
-    unwrap(await api.PUT("/api/admin/quota", { body })),
+export const useUpdateQuota = () => {
+  const queryClient = useQueryClient();
+  return useConfigPayloadMutation(
+    async (body: Schemas["QuotaSectionPayload"]) => {
+      const config = unwrap(await api.PUT("/api/admin/quota", { body }));
+      // The saved rules are counted from now on.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.quotaStatus });
+      return config;
+    },
   );
+};
 
 export const useUpdateSettings = () =>
   useConfigPayloadMutation(async (body: Schemas["SettingsPayload"]) =>

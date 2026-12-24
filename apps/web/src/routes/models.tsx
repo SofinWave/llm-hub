@@ -4,28 +4,19 @@ import {
   Boxes,
   LayoutTemplate,
   Plus,
-  Trash2,
   X,
 } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useConfig, useCredentialKinds, useUpdateModels } from "@/api/queries";
 import { CredentialPicker } from "@/components/CredentialPicker";
+import { EntryCard, EntryGrid } from "@/components/common/EntryCard";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ListEmpty } from "@/components/ListEmpty";
-import { notifySaved, notifySaveFailed } from "@/components/notify";
 import { OptionSelect } from "@/components/OptionSelect";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { SaveBar } from "@/components/SaveBar";
-import { UnsavedGuard } from "@/components/UnsavedGuard";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-} from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -34,14 +25,18 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { useSectionDraft } from "@/components/useSectionDraft";
+import { useEntryEditor } from "@/components/useEntryEditor";
 import { t } from "@/i18n";
+import { CheckboxField, Field, SelectField } from "./accounts/fields";
+import { EntryDialog } from "./EntryDialog";
+import { MODEL_HELP } from "./formHelp";
 import {
   FORMATS,
+  hasErrors,
   levelsFor,
   type ModelContext,
   type ModelDraft,
+  type ModelEntry,
   modelFromSuggestion,
   moveItem,
   newModel,
@@ -50,67 +45,49 @@ import {
   type Strategy,
   selectableCredentials,
   type TargetDraft,
-  toModelsDraft,
-  toModelsSection,
+  type TargetErrors,
+  toModelDraft,
+  toModelEntry,
   UNSET_LEVEL,
-  validateModels,
+  validateModel,
   withCredential,
 } from "./modelsModel";
 
 export function ModelsScreen() {
   const config = useConfig();
   const kindsQuery = useCredentialKinds();
-  const update = useUpdateModels();
   const [templateOpen, setTemplateOpen] = useState(false);
-  const server = useMemo(
-    () => (config.data ? toModelsDraft(config.data) : null),
+  const models = useMemo(
+    () => (config.data?.models ?? []).map((m) => toModelEntry(toModelDraft(m))),
     [config.data],
   );
-  const { draft, dirty, showErrors, edit, discard, revealErrors, saved } =
-    useSectionDraft(server, (d) => JSON.stringify(toModelsSection(d)), update);
-  const credentials = config.data?.credentials ?? [];
-  const kinds = kindsQuery.data?.kinds ?? [];
-  const context: ModelContext = { credentials, kinds };
-  const selectable = selectableCredentials(credentials);
-  const errors = draft ? validateModels(draft, context) : [];
-
-  const editModel = (index: number, patch: Partial<ModelDraft>) =>
-    draft && edit(draft.map((m, i) => (i === index ? { ...m, ...patch } : m)));
-
-  const save = () => {
-    if (!draft) return;
-    revealErrors();
-    if (errors.some(Boolean)) return;
-    update.mutate(toModelsSection(draft), {
-      onSuccess: () => {
-        saved(draft);
-        notifySaved(t("Models"));
-      },
-      onError: (e) => notifySaveFailed(t("Models"), e),
-    });
+  const editor = useEntryEditor({
+    entries: models,
+    update: useUpdateModels(),
+    toSection: (list: ModelEntry[]) => ({ models: list }),
+    savedLabel: t("Models"),
+  });
+  const context: ModelContext = {
+    credentials: config.data?.credentials ?? [],
+    kinds: kindsQuery.data?.kinds ?? [],
   };
-
-  const addModel = () =>
-    draft && edit([...draft, newModel(selectable[0] ?? "")]);
-
   const loadError = config.error ?? kindsQuery.error;
 
   return (
     <>
-      <UnsavedGuard dirty={dirty} />
       <PageHeader
         title={t("Models")}
         description={t(
-          "A model is a name clients can ask for: exact (smart) or a wildcard (minimax-*). The proxy sends it to the targets in order, each with its own upstream model, thinking level and wire format. Exact names are checked before wildcards.",
+          "The names clients can ask for, and which credentials serve them. Changes apply on save.",
         )}
         actions={
-          draft && (
+          config.data && (
             <div className="flex gap-2">
               <Button variant="outline" onClick={() => setTemplateOpen(true)}>
                 <LayoutTemplate aria-hidden />
                 {t("Add from template")}
               </Button>
-              <Button onClick={addModel}>
+              <Button onClick={() => editor.add()}>
                 <Plus aria-hidden />
                 {t("Add model")}
               </Button>
@@ -128,12 +105,9 @@ export function ModelsScreen() {
           }}
         />
       )}
-      {update.isError && (
-        <ErrorBanner error={update.error} title={t("Not saved")} />
-      )}
       {config.isPending && !loadError && <PageSkeleton />}
 
-      {draft && draft.length === 0 && (
+      {config.data && models.length === 0 && (
         <ListEmpty
           icon={Boxes}
           title={t("No models yet")}
@@ -142,45 +116,45 @@ export function ModelsScreen() {
           )}
         />
       )}
-
-      {draft && draft.length > 0 && (
-        <ol className="space-y-4">
-          {draft.map((model, i) => (
+      {models.length > 0 && (
+        <EntryGrid label={t("Models")}>
+          {models.map((model) => (
             <ModelCard
-              key={model.key}
+              key={model.name}
               model={model}
-              index={i}
-              selectable={selectable}
-              context={context}
-              error={showErrors ? errors[i] : undefined}
-              onChange={(patch) => editModel(i, patch)}
-              onDelete={() => edit(draft.filter((_, j) => j !== i))}
+              onOpen={() => editor.open(model)}
             />
           ))}
-        </ol>
+        </EntryGrid>
       )}
 
-      {draft && (
-        <TemplateDialog
-          open={templateOpen}
-          onOpenChange={setTemplateOpen}
+      <TemplateDialog
+        open={templateOpen}
+        onOpenChange={setTemplateOpen}
+        context={context}
+        taken={models.map((m) => m.name)}
+        onPick={(model) => {
+          setTemplateOpen(false);
+          editor.add(model);
+        }}
+      />
+
+      {editor.editing && (
+        <ModelDialog
+          original={editor.editing.original}
+          initial={editor.editing.initial}
+          taken={models
+            .map((m) => m.name)
+            .filter((name) => name !== editor.editing?.original?.name)}
           context={context}
-          taken={draft.map((m) => m.name.trim())}
-          onPick={(model) => {
-            edit([...draft, model]);
-            setTemplateOpen(false);
-          }}
+          // Thinking levels are checked against the kinds, which must have loaded.
+          ready={kindsQuery.data !== undefined}
+          pending={editor.pending}
+          error={editor.error}
+          onClose={editor.close}
+          onCommit={editor.commit}
         />
       )}
-
-      <SaveBar
-        dirty={dirty}
-        pending={update.isPending}
-        // Thinking levels are checked against the kinds, which must have loaded.
-        saveDisabled={!kindsQuery.data}
-        onSave={save}
-        onDiscard={discard}
-      />
     </>
   );
 }
@@ -189,9 +163,9 @@ type TemplateDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   context: ModelContext;
-  /** Model names already in the draft; their suggestions are not offered. */
+  /** Model names already in the list; their suggestions are not offered. */
   taken: string[];
-  onPick: (model: ModelDraft) => void;
+  onPick: (model: ModelEntry) => void;
 };
 
 /** Offers each usable credential's kind `suggested_models` as ready-made entries. */
@@ -253,135 +227,214 @@ function TemplateDialog({
   );
 }
 
-type ModelCardProps = {
-  model: ModelDraft;
-  index: number;
-  selectable: readonly string[];
-  context: ModelContext;
-  error: string | undefined;
-  onChange: (patch: Partial<ModelDraft>) => void;
-  onDelete: () => void;
-};
+/** Targets a card lists; the dialog has them all. */
+const SHOWN_TARGETS = 3;
 
 function ModelCard({
   model,
-  index,
-  selectable,
-  context,
-  error,
-  onChange,
-  onDelete,
-}: ModelCardProps) {
-  const n = index + 1;
-  const editTarget = (t: number, next: TargetDraft) =>
-    onChange({ targets: model.targets.map((x, j) => (j === t ? next : x)) });
+  onOpen,
+}: {
+  model: ModelEntry;
+  onOpen: () => void;
+}) {
+  const hidden = model.targets.length - SHOWN_TARGETS;
   return (
-    <li>
-      <Card>
-        <CardHeader className="flex flex-row items-center gap-2">
-          <Input
-            aria-label={t("Name, model {n}", { n })}
-            placeholder={t("Name, e.g. smart or minimax-*")}
-            className="max-w-xs font-mono font-medium"
-            value={model.name}
-            onChange={(e) => onChange({ name: e.target.value })}
-          />
-          <OptionSelect
-            label={t("Strategy, model {n}", { n })}
-            className="w-40"
-            value={model.strategy}
-            options={STRATEGIES}
-            onChange={(strategy) =>
-              onChange({ strategy: strategy as Strategy })
-            }
-          />
-          <Button
-            size="icon"
-            variant="ghost"
-            className="ml-auto"
-            aria-label={t("Delete model {n}", { n })}
-            onClick={onDelete}
-          >
-            <Trash2 aria-hidden />
-          </Button>
-        </CardHeader>
-        <CardContent>
-          <ol className="space-y-3">
-            {model.targets.map((target, t) => (
-              <TargetRow
-                key={target.key}
-                target={target}
-                modelNumber={n}
-                position={t}
-                count={model.targets.length}
-                selectable={selectable}
-                context={context}
-                onChange={(next) => editTarget(t, next)}
-                onMove={(delta) =>
-                  onChange({ targets: moveItem(model.targets, t, delta) })
-                }
-                onRemove={() =>
-                  onChange({ targets: model.targets.filter((_, j) => j !== t) })
-                }
-              />
-            ))}
-          </ol>
-          {error && <p className="mt-3 text-destructive text-sm">{error}</p>}
-        </CardContent>
-        <CardFooter>
-          <Button
-            variant="outline"
-            size="sm"
-            aria-label={t("Add target, model {n}", { n })}
-            onClick={() =>
-              onChange({
-                targets: [...model.targets, newTarget(selectable[0])],
-              })
-            }
-          >
-            <Plus aria-hidden />
-            {t("Add target")}
-          </Button>
-        </CardFooter>
-      </Card>
-    </li>
+    <EntryCard
+      title={model.name}
+      openLabel={t("Edit {name}", { name: model.name })}
+      badge={
+        <Badge variant="secondary">
+          {STRATEGIES.find((s) => s.value === model.strategy)?.label}
+        </Badge>
+      }
+      onOpen={onOpen}
+    >
+      <ol className="space-y-1.5 text-sm">
+        {model.targets.slice(0, SHOWN_TARGETS).map((target, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: targets are ordered and may repeat.
+          <li key={i} className="flex min-w-0 items-baseline gap-2">
+            <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+              {i + 1}
+            </span>
+            <span
+              className="max-w-[50%] shrink-0 truncate"
+              title={target.credential}
+            >
+              {target.credential}
+            </span>
+            <span
+              className="truncate font-mono text-muted-foreground text-xs"
+              title={target.model}
+            >
+              {target.model === "*" ? t("same name") : target.model}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {hidden > 0 && (
+        <p className="text-muted-foreground text-xs">
+          {t("and {n} more", { n: hidden })}
+        </p>
+      )}
+    </EntryCard>
   );
 }
 
-type TargetRowProps = {
+function ModelDialog({
+  original,
+  initial,
+  taken,
+  context,
+  ready,
+  pending,
+  error,
+  onClose,
+  onCommit,
+}: {
+  original: ModelEntry | null;
+  /** What the form starts from; null for an empty one. */
+  initial: ModelEntry | null;
+  taken: readonly string[];
+  context: ModelContext;
+  ready: boolean;
+  pending: boolean;
+  error: unknown;
+  onClose: () => void;
+  onCommit: (next: ModelEntry | null) => void;
+}) {
+  const selectable = selectableCredentials(context.credentials);
+  const [draft, setDraft] = useState<ModelDraft>(() =>
+    initial ? toModelDraft(initial) : newModel(selectable[0]),
+  );
+  const [showErrors, setShowErrors] = useState(false);
+  const errors = showErrors ? validateModel(draft, taken, context) : null;
+  const setTargets = (targets: TargetDraft[]) =>
+    setDraft((d) => ({ ...d, targets }));
+
+  const submit = () => {
+    setShowErrors(true);
+    if (!hasErrors(validateModel(draft, taken, context)))
+      onCommit(toModelEntry(draft));
+  };
+
+  return (
+    <EntryDialog
+      title={
+        original ? t("Edit {name}", { name: original.name }) : t("Add model")
+      }
+      description={t(
+        "Clients ask for the name; the hub sends the request to one of the targets.",
+      )}
+      pending={pending}
+      saveDisabled={!ready}
+      error={error}
+      onClose={onClose}
+      onSubmit={submit}
+      remove={
+        original
+          ? {
+              title: t("Delete model {name}?", { name: original.name }),
+              description: t("Clients can no longer ask for this name."),
+              onConfirm: () => onCommit(null),
+            }
+          : undefined
+      }
+    >
+      <div className="grid items-start gap-3 sm:grid-cols-2">
+        <Field
+          label={t("Model name")}
+          help={MODEL_HELP.name}
+          error={errors?.name}
+        >
+          {(id, describedBy) => (
+            <Input
+              id={id}
+              className="font-mono"
+              placeholder="smart"
+              value={draft.name}
+              aria-describedby={describedBy}
+              aria-invalid={errors?.name ? true : undefined}
+              onChange={(e) => {
+                const name = e.target.value;
+                setDraft((d) => ({ ...d, name }));
+              }}
+            />
+          )}
+        </Field>
+        <SelectField
+          label={t("Strategy")}
+          help={MODEL_HELP.strategy}
+          value={draft.strategy}
+          options={STRATEGIES}
+          onChange={(strategy) =>
+            setDraft((d) => ({ ...d, strategy: strategy as Strategy }))
+          }
+        />
+      </div>
+      <ol className="grid gap-3">
+        {draft.targets.map((target, i) => (
+          <TargetFields
+            key={target.key}
+            target={target}
+            position={i}
+            count={draft.targets.length}
+            selectable={selectable}
+            context={context}
+            errors={errors?.byTarget[i] ?? {}}
+            onChange={(next) => setTargets(draft.targets.with(i, next))}
+            onMove={(delta) => setTargets(moveItem(draft.targets, i, delta))}
+            onRemove={() => setTargets(draft.targets.toSpliced(i, 1))}
+          />
+        ))}
+      </ol>
+      {errors?.targets && (
+        <p role="alert" className="text-destructive text-xs">
+          {errors.targets}
+        </p>
+      )}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="w-fit"
+        onClick={() => setTargets([...draft.targets, newTarget(selectable[0])])}
+      >
+        <Plus aria-hidden />
+        {t("Add target")}
+      </Button>
+    </EntryDialog>
+  );
+}
+
+type TargetFieldsProps = {
   target: TargetDraft;
-  /** 1-based model number, used in accessible names. */
-  modelNumber: number;
   position: number;
   count: number;
   selectable: readonly string[];
   context: ModelContext;
+  errors: TargetErrors;
   onChange: (next: TargetDraft) => void;
   onMove: (delta: -1 | 1) => void;
   onRemove: () => void;
 };
 
-function TargetRow({
+function TargetFields({
   target,
-  modelNumber,
   position,
   count,
   selectable,
   context,
+  errors,
   onChange,
   onMove,
   onRemove,
-}: TargetRowProps) {
+}: TargetFieldsProps) {
+  const n = position + 1;
   const kind = context.kinds.find(
     (k) =>
       k.kind ===
       context.credentials.find((c) => c.name === target.credential)?.kind,
   );
-  const forceId = useId();
-  const label = t("model {modelNumber} target {position}", {
-    modelNumber,
-    position: position + 1,
-  });
   const levels = levelsFor(kind);
   const hasLevel = target.thinkingLevel !== UNSET_LEVEL;
   // A stored level the kind no longer offers stays visible rather than
@@ -391,114 +444,127 @@ function TargetRow({
     levelOptions.push(target.thinkingLevel);
   }
   return (
-    <li className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[1.5rem_1fr_1fr_auto] sm:items-center">
-      <span className="text-muted-foreground text-xs tabular-nums sm:text-right">
-        {position + 1}
-      </span>
-      <CredentialPicker
-        label={t("Credential, {label}", { label })}
-        value={target.credential}
-        credentials={selectable}
-        onChange={(credential) =>
-          onChange(withCredential(target, credential, context))
-        }
-      />
-      <Input
-        aria-label={t("Upstream model, {label}", { label })}
-        placeholder={t("Upstream model, or * for the client's")}
-        className="font-mono"
-        value={target.model}
-        onChange={(e) => onChange({ ...target, model: e.target.value })}
-      />
-      <div className="flex">
-        <Button
-          size="icon"
-          variant="ghost"
-          aria-label={t("Move target {position} up, model {modelNumber}", {
-            position: position + 1,
-            modelNumber,
-          })}
-          disabled={position === 0}
-          onClick={() => onMove(-1)}
-        >
-          <ArrowUp aria-hidden />
-        </Button>
-        <Button
-          size="icon"
-          variant="ghost"
-          aria-label={t("Move target {position} down, model {modelNumber}", {
-            position: position + 1,
-            modelNumber,
-          })}
-          disabled={position === count - 1}
-          onClick={() => onMove(1)}
-        >
-          <ArrowDown aria-hidden />
-        </Button>
-        <Button
-          size="icon"
-          variant="ghost"
-          aria-label={t("Remove target {position}, model {modelNumber}", {
-            position: position + 1,
-            modelNumber,
-          })}
-          onClick={onRemove}
-        >
-          <X aria-hidden />
-        </Button>
-      </div>
-      <div className="flex flex-wrap items-center gap-3 sm:col-start-2 sm:col-end-5">
-        {(levels.length > 0 || hasLevel) && (
-          <OptionSelect
-            label={t("Thinking level, {label}", { label })}
-            className="w-44"
-            value={target.thinkingLevel}
-            options={levelOptions.map((v) => ({
-              value: v,
-              label:
-                v === UNSET_LEVEL
-                  ? t("Thinking: unset")
-                  : t("Thinking: {v}", { v }),
-            }))}
-            onChange={(thinkingLevel) =>
-              onChange({
-                ...target,
-                thinkingLevel,
-                thinkingForce:
-                  thinkingLevel === UNSET_LEVEL ? false : target.thinkingForce,
-              })
-            }
+    <li>
+      <fieldset
+        aria-label={t("Target {n}", { n })}
+        className="grid gap-3 rounded-lg border p-3"
+      >
+        <div className="flex items-center gap-1">
+          <span className="mr-auto font-medium text-sm">
+            {t("Target {n}", { n })}
+          </span>
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t("Move target {n} up", { n })}
+            disabled={position === 0}
+            onClick={() => onMove(-1)}
+          >
+            <ArrowUp aria-hidden />
+          </Button>
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t("Move target {n} down", { n })}
+            disabled={n === count}
+            onClick={() => onMove(1)}
+          >
+            <ArrowDown aria-hidden />
+          </Button>
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t("Remove target {n}", { n })}
+            onClick={onRemove}
+          >
+            <X aria-hidden />
+          </Button>
+        </div>
+        <div className="grid items-start gap-3 sm:grid-cols-2">
+          <Field
+            label={t("Credential")}
+            help={MODEL_HELP.credential}
+            error={errors.credential}
+          >
+            {(id, describedBy) => (
+              <CredentialPicker
+                id={id}
+                describedBy={describedBy}
+                label={t("Credential")}
+                value={target.credential}
+                credentials={selectable}
+                onChange={(credential) =>
+                  onChange(withCredential(target, credential, context))
+                }
+              />
+            )}
+          </Field>
+          <Field
+            label={t("Upstream model")}
+            help={MODEL_HELP.model}
+            error={errors.model}
+          >
+            {(id, describedBy) => (
+              <Input
+                id={id}
+                className="font-mono"
+                placeholder={t("glm-5, or * for the client's")}
+                value={target.model}
+                aria-describedby={describedBy}
+                aria-invalid={errors.model ? true : undefined}
+                onChange={(e) => onChange({ ...target, model: e.target.value })}
+              />
+            )}
+          </Field>
+          <SelectField
+            label={t("Format")}
+            help={MODEL_HELP.format}
+            value={target.format}
+            options={FORMATS}
+            onChange={(format) => onChange({ ...target, format })}
+          />
+          {(levels.length > 0 || hasLevel) && (
+            <Field
+              label={t("Thinking level")}
+              help={MODEL_HELP.thinkingLevel}
+              error={errors.thinkingLevel}
+            >
+              {(id, describedBy) => (
+                <OptionSelect
+                  id={id}
+                  describedBy={describedBy}
+                  value={target.thinkingLevel}
+                  options={levelOptions.map((v) => ({
+                    value: v,
+                    label: v === UNSET_LEVEL ? t("Unset") : v,
+                  }))}
+                  onChange={(thinkingLevel) =>
+                    onChange({
+                      ...target,
+                      thinkingLevel,
+                      thinkingForce:
+                        thinkingLevel === UNSET_LEVEL
+                          ? false
+                          : target.thinkingForce,
+                    })
+                  }
+                />
+              )}
+            </Field>
+          )}
+        </div>
+        {hasLevel && (
+          <CheckboxField
+            label={t("Override the client's setting")}
+            help={MODEL_HELP.thinkingForce}
+            checked={target.thinkingForce}
+            onChange={(thinkingForce) => onChange({ ...target, thinkingForce })}
           />
         )}
-        {hasLevel && (
-          <div className="flex items-center gap-2 text-sm">
-            <Checkbox
-              id={forceId}
-              aria-label={t("Force thinking level, {label}", { label })}
-              checked={target.thinkingForce}
-              onCheckedChange={(c) =>
-                onChange({ ...target, thinkingForce: c === true })
-              }
-            />
-            <Label htmlFor={forceId}>
-              {t("Override the client's setting")}
-            </Label>
-          </div>
-        )}
-        <OptionSelect
-          label={t("Format, {label}", { label })}
-          className="w-48"
-          value={target.format}
-          options={FORMATS.map((f) => ({
-            value: f.value,
-            label:
-              f.value === ""
-                ? t("Format: default")
-                : t("Format: {label}", { label: f.label }),
-          }))}
-          onChange={(format) => onChange({ ...target, format })}
-        />
-      </div>
+      </fieldset>
     </li>
   );
 }

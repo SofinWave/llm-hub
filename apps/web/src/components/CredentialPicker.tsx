@@ -17,6 +17,8 @@ import { t } from "@/i18n";
 
 type CredentialPickerProps = {
   label: string;
+  id?: string;
+  describedBy?: string;
   value: string;
   /** Names of the credentials that exist. */
   credentials: readonly string[];
@@ -29,6 +31,8 @@ type CredentialPickerProps = {
  */
 export function CredentialPicker({
   label,
+  id,
+  describedBy,
   value,
   credentials,
   onChange,
@@ -42,7 +46,9 @@ export function CredentialPicker({
           variant="outline"
           role="combobox"
           aria-expanded={open}
+          id={id}
           aria-label={label}
+          aria-describedby={describedBy}
           className="w-full justify-between font-normal"
         >
           <span className={value === "" ? "text-muted-foreground" : ""}>

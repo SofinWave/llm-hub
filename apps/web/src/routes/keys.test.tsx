@@ -370,4 +370,22 @@ describe("Keys screen", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
   });
+
+  it("explains the fields of a new key", async () => {
+    const user = userEvent.setup();
+    renderApp("/admin/settings/keys", {
+      "GET /api/admin/keys": () => json([]),
+      "GET /api/admin/roles": () => json([]),
+    });
+    await user.click(await screen.findByRole("button", { name: "Create key" }));
+    await user.click(
+      screen.getByRole("button", { name: "Help: Expires (optional)" }),
+    );
+    expect(await screen.findByText(/never expires/)).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Help: Roles", hidden: true }),
+    );
+    expect(await screen.findByText(/named set of permissions/)).toBeVisible();
+    expect(screen.queryByText(/never expires/)).toBeNull();
+  });
 });

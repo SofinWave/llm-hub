@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { components } from "@/api/schema";
@@ -349,5 +349,21 @@ describe("Proxy screen", () => {
         },
       ]),
     );
+  });
+
+  it("explains every setting", async () => {
+    const { user } = setup();
+    await screen.findByLabelText("Port");
+    for (const [name, text] of [
+      ["Port", /needs a restart/],
+      ["Sticky sessions", /faster and cheaper/],
+      ["Affinity headers", /x-session-id/],
+      ["Retries", /half a second/],
+      ["Request timeout (seconds)", /504/],
+    ] as const) {
+      await user.click(screen.getByRole("button", { name: `Help: ${name}` }));
+      const help = within(await screen.findByRole("dialog", { name }));
+      expect(help.getByText(text)).toBeInTheDocument();
+    }
   });
 });
