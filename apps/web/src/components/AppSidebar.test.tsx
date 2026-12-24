@@ -8,17 +8,6 @@ import { adminMe, renderApp } from "@/test/renderApp";
 
 type MeResponse = components["schemas"]["MeResponse"];
 
-function renderAs(permissions: string[]) {
-  renderApp("/admin/status", {
-    "GET /auth/me": () =>
-      json<MeResponse>({ id: 2, username: "viewer", permissions }),
-    "GET /api/admin/status": () => json({}),
-    "GET /api/admin/usage/summary": () =>
-      json({ from_ms: 0, to_ms: 0, daily: [], models: [] }),
-    "GET /api/admin/requests/recent": () => json({ items: [], total_count: 0 }),
-  });
-}
-
 describe("Sidebar", () => {
   const open = async (path: string, permissions = adminMe.permissions) => {
     const user = userEvent.setup();
@@ -32,6 +21,12 @@ describe("Sidebar", () => {
       "GET /api/admin/users": () => json([]),
       "GET /api/admin/roles": () => json([]),
       "GET /api/admin/permissions": () => json({ names: [] }),
+      "GET /api/admin/my-models": () => json([]),
+      "GET /api/admin/quota/status": () => json({ items: [] }),
+      "GET /api/admin/usage/summary": () =>
+        json({ from_ms: 0, to_ms: 0, daily: [], models: [] }),
+      "GET /api/admin/requests/recent": () =>
+        json({ items: [], total_count: 0 }),
     });
     await screen.findByRole("navigation", { name: "Main" });
     return { user, ...view };
@@ -41,33 +36,31 @@ describe("Sidebar", () => {
       .getAllByRole("link")
       .map((a) => a.textContent);
 
-  it("opens and closes Settings and Access management in place", async () => {
-    const { user } = await open("/admin/proxy");
+  const area = (name: string) => screen.getByRole("radio", { name });
+
+  it("opens and closes a folder in place", async () => {
+    const { user } = await open("/app/connect");
     const settings = screen.getByRole("button", { name: "Settings" });
     expect(settings).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("link", { name: "Keys" })).toBeNull();
-
+    expect(screen.queryByRole("link", { name: "Appearance" })).toBeNull();
     await user.click(settings);
-    await user.click(screen.getByRole("button", { name: "Access management" }));
-    expect(pages("Settings")).toEqual(["My account", "Appearance", "Keys"]);
+    expect(pages("Settings")).toEqual(["My account", "Appearance"]);
+    await user.click(settings);
+    expect(screen.queryByRole("link", { name: "Appearance" })).toBeNull();
+  });
+
+  it("starts open on one of its pages and marks it", async () => {
+    const { user, router } = await open("/app/admin/users");
     expect(pages("Access management")).toEqual([
       "Users",
       "Roles",
       "Permissions",
     ]);
-
-    await user.click(settings);
-    expect(screen.queryByRole("link", { name: "Keys" })).toBeNull();
-  });
-
-  it("starts open on one of its pages and marks it", async () => {
-    const { user, router } = await open("/admin/settings/users");
-    expect(screen.queryByRole("list", { name: "Settings" })).toBeNull();
     await user.click(screen.getByRole("link", { name: "Roles" }));
     expect(
       await screen.findByRole("button", { name: "Add role" }),
     ).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/settings/roles");
+    expect(router.state.location.pathname).toBe("/admin/roles");
     expect(screen.getByRole("link", { name: "Roles" })).toHaveAttribute(
       "aria-current",
       "page",
@@ -75,81 +68,90 @@ describe("Sidebar", () => {
   });
 
   it("remembers across reloads which ones were left open", async () => {
-    const { user, unmount } = await open("/admin/proxy");
+    const { user, unmount } = await open("/app/connect");
     await user.click(screen.getByRole("button", { name: "Settings" }));
     unmount();
-    const again = await open("/admin/proxy");
-    expect(pages("Settings")).toContain("Keys");
+    const again = await open("/app/connect");
+    expect(pages("Settings")).toContain("Appearance");
     await again.user.click(screen.getByRole("button", { name: "Settings" }));
     again.unmount();
-    await open("/admin/proxy");
-    expect(screen.queryByRole("link", { name: "Keys" })).toBeNull();
+    await open("/app/connect");
+    expect(screen.queryByRole("link", { name: "Appearance" })).toBeNull();
   });
 
   it("widens the icon rail to show the pages", async () => {
-    const { user } = await open("/admin/proxy");
+    const { user } = await open("/app/connect");
     await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    // The rail offers the area the user is not in.
+    expect(screen.getByRole("link", { name: "Admin" })).toHaveAttribute(
+      "href",
+      "/app/admin",
+    );
     await user.click(screen.getByRole("button", { name: "Settings" }));
     expect(
       screen.getByRole("button", { name: "Collapse sidebar" }),
     ).toBeInTheDocument();
-    expect(pages("Settings")).toContain("Keys");
+    expect(pages("Settings")).toContain("Appearance");
   });
 
-  it("nests only what the user's permissions allow", async () => {
-    await open("/admin/settings/account", ["usage.read"]);
-    expect(pages("Settings")).toEqual(["My account", "Appearance"]);
+  it("switches between the user's pages and the hub's", async () => {
+    const { user, router } = await open("/app/keys");
+    expect(area("Personal")).toBeChecked();
+    expect(area("Admin")).not.toBeChecked();
+    expect(screen.queryByRole("link", { name: "Credentials" })).toBeNull();
+    await user.click(area("Admin"));
     expect(
-      screen.queryByRole("button", { name: "Access management" }),
-    ).toBeNull();
+      await screen.findByRole("link", { name: "Credentials" }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/admin/status"),
+    );
+    expect(screen.queryByRole("link", { name: "Keys" })).toBeNull();
+    expect(area("Admin")).toBeChecked();
+    expect(area("Personal")).not.toBeChecked();
+  });
+
+  it("shows a plain user only their own pages", async () => {
+    await open("/app/connect", ["usage.read", "keys.manage"]);
+    expect(screen.queryByRole("radio", { name: "Admin" })).toBeNull();
+    for (const name of ["Overview", "Requests", "Usage", "Keys", "Models"])
+      expect(screen.getByRole("link", { name })).toBeInTheDocument();
+    for (const name of ["Extension", "MCP", "Status"])
+      expect(screen.queryByRole("link", { name })).toBeNull();
+  });
+
+  it("does not open an admin page without its permission", async () => {
+    await open("/app/admin/users", ["usage.read"]);
+    expect(
+      await screen.findByText("You may not open this page"),
+    ).toBeInTheDocument();
   });
 
   it.each([
-    [["usage.read_all", "users.manage"], "/status"],
-    [["credentials.read", "usage.read_all"], "/status"],
-    [["keys.manage"], "/connect"],
-    [[], "/connect"],
-  ])("starts a user holding %j on %s", async (permissions, to) => {
-    const { router } = await open("/admin/", permissions);
+    [["usage.read_all", "users.manage"], "/admin/status"],
+    [["credentials.read"], "/admin/credentials"],
+    [["users.manage"], "/admin/users"],
+    [["keys.manage"], "/"],
+  ])("opens the admin area for %j on %s", async (permissions, to) => {
+    const { router } = await open("/app/admin", permissions);
     await waitFor(() => expect(router.state.location.pathname).toBe(to));
   });
 
   it.each([
-    ["/admin/settings", "/settings/account"],
-    ["/admin/keys", "/settings/keys"],
-    ["/admin/users", "/settings/users"],
-    ["/admin/account", "/balances"],
+    ["/app/settings", "/settings/account"],
+    ["/app/settings/keys", "/keys"],
+    ["/app/settings/roles/1", "/admin/roles/1"],
+    ["/app/users", "/admin/users"],
+    ["/app/account", "/admin/balances"],
   ])("sends %s to %s", async (from, to) => {
     const { router } = await open(from);
     await waitFor(() => expect(router.state.location.pathname).toBe(to));
   });
 
-  it("shows only the pages a usage.read user can open", async () => {
-    renderAs(["usage.read"]);
-    expect(await screen.findByText("viewer")).toBeInTheDocument();
-    for (const name of ["Usage", "Local usage", "Requests"]) {
-      expect(screen.getByRole("link", { name })).toBeInTheDocument();
-    }
-    for (const name of [
-      "Status",
-      "Balances & limits",
-      "Credentials",
-      "Models",
-      "Quota",
-      "Proxy",
-    ]) {
-      expect(screen.queryByRole("link", { name })).toBeNull();
-    }
-  });
-
-  it("shows each page only with its own permission", async () => {
-    renderAs(["credentials.read", "usage.read_all"]);
+  it("says when there is no such page", async () => {
+    renderApp("/app/nope", {});
     expect(
-      await screen.findByRole("link", { name: "Credentials" }),
+      await screen.findByText("There is no such page"),
     ).toBeInTheDocument();
-    for (const name of ["Models", "Quota", "Proxy", "Balances & limits"]) {
-      expect(screen.getByRole("link", { name })).toBeInTheDocument();
-    }
-    expect(screen.queryByRole("link", { name: "Usage" })).toBeNull();
   });
 });

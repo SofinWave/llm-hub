@@ -69,7 +69,7 @@ mise run dev:paths         # print resolved dev paths and ports
 mise run dev:seed-requests # insert mock requests into the dev Postgres
 
 # Local (dev) Docker stack — proxy + Caddy + Vite, dev DB, hot reload
-mise run local:docker:up      # start the dev stack (http://127.0.0.1:8788/admin/)
+mise run local:docker:up      # start the dev stack (http://127.0.0.1:8788/app/)
 mise run local:docker:down    # stop the dev stack
 mise run local:docker:logs    # tail dev stack logs
 mise run local:docker:clean   # tear down the dev stack + its images/anon volumes
@@ -115,7 +115,7 @@ standalone by `deploy/compose.standalone.yml`) to a GitHub release, and copies t
 - `docker-compose.yml` — base for the dev stack: `proxy` + `postgres` + `caddy`, project `llm-hub`, no host ports; the hub waits for a healthy Postgres.
 - `docker-compose.override.yml` — dev overrides: project `llm-hub-dev`, `dev` build targets, `web` (Vite), bind mounts, dev Postgres credentials and a dev-only master key (`LLM_HUB_DEV_MASTER_KEY` overrides it).
 - `.docker/compose/ports/*.yml` — published host ports, added only when their `HOST_MACHINE_<SERVICE>_PORT` variable is set. Defaults live in `mise.toml` `[env]` (`HOST_MACHINE_CADDY_PORT=8788`, `HOST_MACHINE_POSTGRES_PORT=5433`); `mise.local.toml.example` documents `false` to unpublish.
-- `.docker/caddy/Caddyfile` — single entrypoint: serves the homepage at `/` and the web UI at `/admin` (static in prod, Vite in dev), and reverse-proxies everything else to the proxy.
+- `.docker/caddy/Caddyfile` — single entrypoint: serves the homepage at `/` and the web UI at `/app` (static in prod, Vite in dev), and reverse-proxies everything else to the proxy.
 - `crates/hub/Dockerfile` and `apps/web/Dockerfile` — `dev` / `builder` / `runner` stages.
 
 **Live-DB rule (old SQLite cli-router stack only).** If that stack is running, it holds
@@ -158,7 +158,7 @@ crates/
 │       ├── lib.rs          library root
 │       └── main.rs         composition root (first-run prompt, per-source report)
 │
-├── apps/web/            # Vite + React SPA served by Caddy at /admin
+├── apps/web/            # Vite + React SPA served by Caddy at /app
 │   ├── src/                routes (Credentials, Models, Quota, Proxy, Settings, Status, Usage,
 │   │                       Requests, Account), shadcn/ui components
 │   ├── openapi.json        snapshot of the proxy OpenAPI spec (types are generated from it)

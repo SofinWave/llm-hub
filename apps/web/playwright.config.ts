@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
-const url = "http://127.0.0.1:4319/admin/";
+const url = "http://127.0.0.1:4319/app/";
 const outDir = "node_modules/.tmp/e2e-dist";
 
 // Started by `mise run test:e2e`, which brings up the hub and sets PROXY_URL.

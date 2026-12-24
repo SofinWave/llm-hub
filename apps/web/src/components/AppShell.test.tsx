@@ -10,7 +10,7 @@ type ConfigPayload = components["schemas"]["ConfigPayload"];
 
 describe("App shell", () => {
   it("groups navigation by what the pages are about", async () => {
-    renderApp("/admin/proxy", {
+    renderApp("/app/admin/proxy", {
       "GET /api/admin/config": () => json<ConfigPayload>(config),
       "GET /api/admin/status": () => json({}),
     });
@@ -19,7 +19,7 @@ describe("App shell", () => {
       within(within(nav).getByRole("group", { name }))
         .getAllByRole("link")
         .map((a) => a.textContent);
-    expect(links("Overview")).toEqual([
+    expect(links("Whole hub")).toEqual([
       "Status",
       "Requests",
       "Usage",
@@ -30,12 +30,7 @@ describe("App shell", () => {
       "Balances & limits",
       "Quota",
     ]);
-    expect(links("Routing")).toEqual(["Models", "Proxy"]);
-    expect(links("Integrations")).toEqual([
-      "Connect a tool",
-      "Extension",
-      "MCP",
-    ]);
+    expect(links("Gateway")).toEqual(["Models", "Proxy", "Extension & MCP"]);
     expect(within(nav).getByRole("link", { name: "Proxy" })).toHaveAttribute(
       "aria-current",
       "page",
@@ -43,7 +38,7 @@ describe("App shell", () => {
   });
 
   it("is branded llm-hub", async () => {
-    renderApp("/admin/proxy", {
+    renderApp("/app/admin/proxy", {
       "GET /api/admin/config": () => json<ConfigPayload>(config),
       "GET /api/admin/status": () => json({}),
     });
@@ -55,7 +50,7 @@ describe("App shell", () => {
 
   it("collapses and expands the sidebar from the edge arrow", async () => {
     const user = userEvent.setup();
-    renderApp("/admin/proxy", {
+    renderApp("/app/admin/proxy", {
       "GET /api/admin/config": () => json<ConfigPayload>(config),
       "GET /api/admin/status": () => json({}),
     });
@@ -82,19 +77,19 @@ describe("App shell", () => {
       "GET /api/admin/config": () => json<ConfigPayload>(config),
       "GET /api/admin/status": () => json({}),
     };
-    const { unmount } = renderApp("/admin/proxy", routes);
+    const { unmount } = renderApp("/app/admin/proxy", routes);
     await user.click(
       await screen.findByRole("button", { name: "Collapse sidebar" }),
     );
     unmount();
-    renderApp("/admin/proxy", routes);
+    renderApp("/app/admin/proxy", routes);
     expect(
       await screen.findByRole("button", { name: "Expand sidebar" }),
     ).toBeInTheDocument();
   });
 
   it("has no Routing link", async () => {
-    renderApp("/admin/proxy", {
+    renderApp("/app/admin/proxy", {
       "GET /api/admin/config": () => json<ConfigPayload>(config),
       "GET /api/admin/status": () => json({}),
     });
@@ -104,7 +99,7 @@ describe("App shell", () => {
 
   it("shows the save bar only when a section has unsaved changes", async () => {
     const user = userEvent.setup();
-    renderApp("/admin/proxy", {
+    renderApp("/app/admin/proxy", {
       "GET /api/admin/config": () => json<ConfigPayload>(config),
       "GET /api/admin/status": () => json({}),
     });
@@ -129,7 +124,7 @@ describe("App shell", () => {
         listeners.delete(fn),
     }));
     const user = userEvent.setup();
-    renderApp("/admin/settings", {});
+    renderApp("/app/settings", {});
     try {
       expect(
         await screen.findByRole("navigation", { name: "Main" }),

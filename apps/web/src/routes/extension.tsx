@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useExtension, useUpdateMuseVideoSettings } from "@/api/queries";
 import type { components } from "@/api/schema";
-import { useCan } from "@/auth/session";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { KeysLink } from "@/components/KeysLink";
 import { notifySaved, notifySaveFailed } from "@/components/notify";
@@ -146,7 +145,7 @@ function ConnectSection() {
   );
 }
 
-function TimeoutForm({ info }: { info: MuseVideo }) {
+export function TimeoutForm({ info }: { info: MuseVideo }) {
   const update = useUpdateMuseVideoSettings();
   const [value, setValue] = useState(String(info.job_timeout_secs));
   const [showError, setShowError] = useState(false);
@@ -292,7 +291,6 @@ function RecentVideos({ info }: { info: MuseVideo }) {
 }
 
 function MuseVideoSection({ info }: { info: MuseVideo }) {
-  const canSet = useCan("settings.write");
   return (
     <SectionCard
       title={t("Muse video")}
@@ -300,7 +298,6 @@ function MuseVideoSection({ info }: { info: MuseVideo }) {
         "Makes videos with muse.ai. Sign in to muse.ai in that Chrome; the extension opens its own muse.ai window and leaves your other tabs alone.",
       )}
     >
-      {canSet && <TimeoutForm info={info} />}
       <RecentVideos info={info} />
     </SectionCard>
   );

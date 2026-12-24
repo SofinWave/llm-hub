@@ -12,7 +12,7 @@ LLM_HUB_ADMIN_USERNAME=admin LLM_HUB_ADMIN_PASSWORD='<at least 8 chars>' \
 cargo run -p hub
 ```
 
-Sign in to the web UI (`/admin`) as that admin, add a credential and a model, then
+Sign in to the web UI (`/app`) as that admin, add a credential and a model, then
 create a virtual key under **Settings → Keys**. Clients send that key; the hub uses the
 credential's own secret upstream:
 

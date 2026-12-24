@@ -2,8 +2,15 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ChevronRight, LogOut, Route } from "lucide-react";
 import { useId, useState } from "react";
 import { useLogout, useMe } from "@/auth/session";
+import { AreaSwitch } from "@/components/common/AreaSwitch";
 import { SidebarEdgeToggle } from "@/components/common/SidebarEdgeToggle";
-import { allowed, FOLDERS, GROUPS, type NavFolder } from "@/components/nav";
+import {
+  adminHome,
+  allowed,
+  isOn,
+  NAV,
+  type NavFolder,
+} from "@/components/nav";
 import { notifySignOutFailed } from "@/components/notify";
 import {
   Sidebar,
@@ -27,14 +34,19 @@ import { cn } from "@/lib/utils";
 export function AppSidebar() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { data: me } = useMe();
-  const held = new Set(me?.permissions ?? []);
+  const held = new Set(me?.permissions);
+  const isAdmin = adminHome(me?.permissions ?? []) !== undefined;
+  const area = isAdmin && isOn("/admin", pathname) ? "admin" : "personal";
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
-              <Link to="/" aria-label={t("llm-hub home")}>
+              <Link
+                to={area === "admin" ? "/admin" : "/"}
+                aria-label={t("llm-hub home")}
+              >
                 <span className="flex size-8 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground">
                   <Route className="size-4" aria-hidden />
                 </span>
@@ -46,10 +58,11 @@ export function AppSidebar() {
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
+        {isAdmin && <AreaSwitch current={area} />}
       </SidebarHeader>
       <SidebarContent>
         <nav aria-label={t("Main")}>
-          {allowed(GROUPS, held).map((group) => (
+          {allowed(NAV[area].groups, held).map((group) => (
             <SidebarGroup
               key={group.label}
               role="group"
@@ -65,7 +78,7 @@ export function AppSidebar() {
                       <SidebarMenuButton
                         asChild
                         tooltip={label}
-                        isActive={pathname === to}
+                        isActive={isOn(to, pathname)}
                       >
                         <Link to={to}>
                           <Icon aria-hidden />
@@ -83,7 +96,7 @@ export function AppSidebar() {
           <SidebarGroup>
             <SidebarGroupContent>
               <SidebarMenu>
-                {allowed(FOLDERS, held).map((folder) => (
+                {allowed(NAV[area].folders, held).map((folder) => (
                   <Folder key={folder.id} folder={folder} pathname={pathname} />
                 ))}
               </SidebarMenu>
@@ -98,10 +111,6 @@ export function AppSidebar() {
     </Sidebar>
   );
 }
-
-/** True on the page itself and on the detail pages under it. */
-const isOn = (to: string, pathname: string) =>
-  pathname === to || pathname.startsWith(`${to}/`);
 
 /** Folders the user left open, by id, kept across reloads. */
 const openKey = (id: string) => `llm-hub-nav-${id}`;

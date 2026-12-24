@@ -1,9 +1,15 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowLeftRight, ChevronRight, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { useKeys, useRecentRequests } from "@/api/queries";
+import {
+  useKeys,
+  useRecentRequests,
+  useUserKeys,
+  useUsers,
+} from "@/api/queries";
 import type { components } from "@/api/schema";
-import { useCan } from "@/auth/session";
+import { useCan, useMyId } from "@/auth/session";
+import { UserFilter, useUserFilter } from "@/components/common/UserFilter";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ListEmpty } from "@/components/ListEmpty";
 import { OptionSelect } from "@/components/OptionSelect";
@@ -32,6 +38,7 @@ import { t } from "@/i18n";
 import { formatCost, formatDateTime, formatNumber } from "@/lib/format";
 
 type Item = components["schemas"]["RecentRequestItem"];
+type Key = components["schemas"]["ApiKeyPayload"];
 
 export const REQUESTS_PAGE_SIZE = 50;
 const STATUSES = ["started", "completed", "errored"];
@@ -45,7 +52,7 @@ const STATUS_LABELS: Record<string, string> = {
 };
 const statusLabel = (status: string) => STATUS_LABELS[status] ?? status;
 
-function StatusBadge({ status }: { status: string }) {
+export function StatusBadge({ status }: { status: string }) {
   const variant =
     status === "errored"
       ? "destructive"
@@ -63,12 +70,21 @@ function modelLabel(item: Item) {
     : item.model;
 }
 
-function RequestRow({ item, onOpen }: { item: Item; onOpen: () => void }) {
+function RequestRow({
+  item,
+  userName,
+  onOpen,
+}: {
+  item: Item;
+  userName?: string;
+  onOpen: () => void;
+}) {
   return (
     <TableRow className="cursor-pointer" onClick={onOpen}>
       <TableCell className="whitespace-nowrap">
         {formatDateTime(item.started_at_ms)}
       </TableCell>
+      {userName !== undefined && <TableCell>{userName}</TableCell>}
       <TableCell>{item.provider}</TableCell>
       <TableCell className="font-mono text-xs">{modelLabel(item)}</TableCell>
       <TableCell>
@@ -219,17 +235,16 @@ function RequestDetails({
   );
 }
 
-/** Filters requests by virtual key through `?key=`; only for `keys.manage`. */
+/** Filters requests by one of `keys` through `?key=`. */
 function KeyFilter({
+  keys,
   value,
   onChange,
 }: {
+  keys: Key[] | undefined;
   value: number | undefined;
   onChange: (key: number | undefined) => void;
 }) {
-  const canManage = useCan("keys.manage");
-  const { data: keys } = useKeys(canManage);
-  if (!canManage) return null;
   return (
     <OptionSelect
       label={t("Key")}
@@ -244,8 +259,43 @@ function KeyFilter({
   );
 }
 
-export function RequestsScreen() {
-  const { key } = useSearch({ from: "/app/requests" });
+/** The signed-in user's own requests; keys can be told apart by `keys.manage`. */
+export function MyRequestsScreen() {
+  const canManage = useCan("keys.manage");
+  const { data: keys } = useKeys(canManage);
+  return <Requests user={useMyId()} keys={canManage ? keys : undefined} />;
+}
+
+/** Everyone's requests, or one user's and then of one key. */
+export function AllRequestsScreen() {
+  const user = useUserFilter();
+  const canList = useCan("users.manage");
+  const { data: users } = useUsers(canList);
+  const { data: keys } = useUserKeys(canList ? user : undefined);
+  return (
+    <Requests
+      user={user}
+      keys={keys}
+      nameOf={(id) =>
+        id == null
+          ? "-"
+          : (users?.find((u) => u.id === id)?.username ?? `#${id}`)
+      }
+    />
+  );
+}
+
+function Requests({
+  user,
+  keys,
+  nameOf,
+}: {
+  user: number | undefined;
+  keys: Key[] | undefined;
+  /** Names the user of a request; given where rows are of many. */
+  nameOf?: (id: number | null | undefined) => string;
+}) {
+  const { key } = useSearch({ strict: false }) as { key?: number };
   const navigate = useNavigate();
   const [offset, setOffset] = useState(0);
   const [provider, setProvider] = useState("");
@@ -253,7 +303,7 @@ export function RequestsScreen() {
   const [model, setModel] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const { data, error, isPending, isFetching, isPlaceholderData, refetch } =
-    useRecentRequests(REQUESTS_PAGE_SIZE, offset, key);
+    useRecentRequests(REQUESTS_PAGE_SIZE, offset, { user, key });
 
   // Filter options come from the loaded page, so a page change clears them.
   const goTo = (next: number) => {
@@ -296,20 +346,28 @@ export function RequestsScreen() {
     <div className="space-y-4">
       <PageHeader
         title={t("Requests")}
-        description={t("Every request the proxy served, newest first.")}
+        description={
+          nameOf
+            ? t("Every request the proxy served, newest first.")
+            : t("The requests made with your keys, newest first.")
+        }
         actions={
           <>
-            <KeyFilter
-              value={key}
-              onChange={(next) => {
-                goTo(0);
-                void navigate({
-                  to: "/requests",
-                  search: { key: next },
-                  replace: true,
-                });
-              }}
-            />
+            {nameOf && <UserFilter onChange={() => goTo(0)} />}
+            {keys && (
+              <KeyFilter
+                keys={keys}
+                value={key}
+                onChange={(next) => {
+                  goTo(0);
+                  void navigate({
+                    to: ".",
+                    search: { user: nameOf && user, key: next },
+                    replace: true,
+                  });
+                }}
+              />
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -389,6 +447,7 @@ export function RequestsScreen() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t("Started")}</TableHead>
+                    {nameOf && <TableHead>{t("User")}</TableHead>}
                     <TableHead>{t("Provider")}</TableHead>
                     <TableHead>{t("Model")}</TableHead>
                     <TableHead>{t("Status")}</TableHead>
@@ -407,6 +466,7 @@ export function RequestsScreen() {
                     <RequestRow
                       key={item.id}
                       item={item}
+                      userName={nameOf?.(item.user_id)}
                       onOpen={() => setOpenId(item.id)}
                     />
                   ))}

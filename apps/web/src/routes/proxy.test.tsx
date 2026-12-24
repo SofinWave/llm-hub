@@ -30,7 +30,7 @@ function setup(
 ) {
   const user = userEvent.setup();
   const bodies: Settings[] = [];
-  const view = renderApp("/admin/proxy", {
+  const view = renderApp("/app/admin/proxy", {
     "GET /api/admin/config": () => json<ConfigPayload>(stored),
     "GET /api/admin/status": () => json({ managed_by_container: managed }),
     "PUT /api/admin/settings": async (req) => {
@@ -80,7 +80,7 @@ describe("Proxy screen", () => {
     let managed = false;
     const user = userEvent.setup();
     const bodies: Settings[] = [];
-    const view = renderApp("/admin/proxy", {
+    const view = renderApp("/app/admin/proxy", {
       "GET /api/admin/config": () => json<ConfigPayload>(current),
       "GET /api/admin/status": () => json({ managed_by_container: managed }),
       "PUT /api/admin/settings": async (req) => {
@@ -243,13 +243,13 @@ describe("Proxy screen", () => {
     await user.type(port, "1");
     await user.click(screen.getByRole("link", { name: "Models" }));
     expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/proxy");
+    expect(router.state.location.pathname).toBe("/admin/proxy");
   });
 
   it("does not block navigation after a successful save", async () => {
     let stored = current;
     const user = userEvent.setup();
-    const view = renderApp("/admin/proxy", {
+    const view = renderApp("/app/admin/proxy", {
       "GET /api/admin/config": () => json<ConfigPayload>(stored),
       "PUT /api/admin/settings": async (req) => {
         const body = (await req.json()) as Settings;
@@ -270,7 +270,7 @@ describe("Proxy screen", () => {
 
     await user.click(screen.getByRole("link", { name: "Status" }));
     await waitFor(() =>
-      expect(view.router.state.location.pathname).toBe("/status"),
+      expect(view.router.state.location.pathname).toBe("/admin/status"),
     );
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
@@ -282,7 +282,7 @@ describe("Proxy screen", () => {
     });
     let stored = current;
     const user = userEvent.setup();
-    renderApp("/admin/proxy", {
+    renderApp("/app/admin/proxy", {
       "GET /api/admin/config": () => json<ConfigPayload>(stored),
       "GET /api/admin/status": () => json({}),
       "PUT /api/admin/settings": async (req) => {
@@ -306,7 +306,7 @@ describe("Proxy screen", () => {
   it("offers no editor until the config loads, and retries", async () => {
     const user = userEvent.setup();
     let allowed = false;
-    renderApp("/admin/proxy", {
+    renderApp("/app/admin/proxy", {
       "GET /api/admin/status": () => json({}),
       "GET /api/admin/config": () =>
         allowed

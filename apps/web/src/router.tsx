@@ -10,10 +10,12 @@ import {
 } from "@tanstack/react-router";
 import { AuthGate } from "./auth/AuthGate";
 import { useMe } from "./auth/session";
-import { homePage } from "./components/nav";
+import { AdminArea } from "./components/AdminArea";
+import { NotFound } from "./components/NotFound";
+import { adminHome } from "./components/nav";
 import { RouteError, RoutePending } from "./components/RouteFallbacks";
 import { LoginScreen } from "./routes/login";
-import { StatusScreen } from "./routes/status";
+import { OverviewScreen } from "./routes/overview";
 
 const rootRoute = createRootRoute({ component: Outlet });
 
@@ -26,6 +28,13 @@ const loginRoute = createRoute({
   component: LoginScreen,
 });
 
+const id = (value: unknown) => (typeof value === "number" ? value : undefined);
+
+/** Admin pages of many people's rows can be narrowed to one of them. */
+const byUser = (search: Record<string, unknown>): { user?: number } => ({
+  user: id(search.user),
+});
+
 /** Every page but `/login`: needs a session, renders inside the sidebar layout. */
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -33,52 +42,82 @@ const appRoute = createRoute({
   component: AuthGate,
 });
 
-/** Which page comes first depends on the user, known once signed in. */
-function Home() {
-  const { data: me } = useMe();
-  return me ? <Navigate to={homePage(me.permissions)} replace /> : null;
-}
-
-const indexRoute = createRoute({
+const overviewRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/",
-  component: Home,
+  component: OverviewScreen,
 });
 
-const statusRoute = createRoute({
+const requestsRoute = createRoute({
   getParentRoute: () => appRoute,
-  path: "/status",
-  component: StatusScreen,
-});
-
-const credentialsRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/credentials",
+  path: "/requests",
+  validateSearch: (search: Record<string, unknown>): { key?: number } => ({
+    key: id(search.key),
+  }),
   component: lazyRouteComponent(
-    () => import("./routes/accounts"),
-    "AccountsScreen",
+    () => import("./routes/requests"),
+    "MyRequestsScreen",
   ),
 });
 
-const modelsRoute = createRoute({
+const usageRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/usage",
+  component: lazyRouteComponent(
+    () => import("./routes/usage"),
+    "MyUsageScreen",
+  ),
+});
+
+const localUsageRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/local-usage",
+  component: lazyRouteComponent(
+    () => import("./routes/localUsage"),
+    "MyLocalUsageScreen",
+  ),
+});
+
+const keysRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/keys",
+  component: lazyRouteComponent(() => import("./routes/keys"), "KeysScreen"),
+});
+
+const myModelsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/models",
   component: lazyRouteComponent(
-    () => import("./routes/models"),
-    "ModelsScreen",
+    () => import("./routes/myModels"),
+    "MyModelsScreen",
   ),
 });
 
-const quotaRoute = createRoute({
+const connectRoute = createRoute({
   getParentRoute: () => appRoute,
-  path: "/quota",
-  component: lazyRouteComponent(() => import("./routes/quota"), "QuotaScreen"),
+  path: "/connect",
+  validateSearch: (search: Record<string, unknown>): { model?: string } => ({
+    model: typeof search.model === "string" ? search.model : undefined,
+  }),
+  component: lazyRouteComponent(
+    () => import("./routes/connect"),
+    "ConnectScreen",
+  ),
 });
 
-const proxyRoute = createRoute({
+const extensionRoute = createRoute({
   getParentRoute: () => appRoute,
-  path: "/proxy",
-  component: lazyRouteComponent(() => import("./routes/proxy"), "ProxyScreen"),
+  path: "/extension",
+  component: lazyRouteComponent(
+    () => import("./routes/extension"),
+    "ExtensionScreen",
+  ),
+});
+
+const mcpRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/mcp",
+  component: lazyRouteComponent(() => import("./routes/mcp"), "McpScreen"),
 });
 
 const settingsRoute = createRoute({
@@ -112,32 +151,137 @@ const settingsAppearanceRoute = createRoute({
   ),
 });
 
-const settingsKeysRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "/keys",
-  component: lazyRouteComponent(() => import("./routes/keys"), "KeysScreen"),
+/** Pages about the whole hub, each only for users holding what it needs. */
+const adminRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/admin",
+  component: AdminArea,
 });
 
-const settingsUsersRoute = createRoute({
-  getParentRoute: () => settingsRoute,
+/** Which page comes first depends on the user, known once signed in. */
+function AdminHome() {
+  const { data: me } = useMe();
+  return me ? <Navigate to={adminHome(me.permissions) ?? "/"} replace /> : null;
+}
+
+const adminIndexRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/",
+  component: AdminHome,
+});
+
+const adminStatusRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/status",
+  component: lazyRouteComponent(
+    () => import("./routes/status"),
+    "StatusScreen",
+  ),
+});
+
+const adminRequestsRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/requests",
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { user?: number; key?: number } => ({
+    ...byUser(search),
+    key: id(search.key),
+  }),
+  component: lazyRouteComponent(
+    () => import("./routes/requests"),
+    "AllRequestsScreen",
+  ),
+});
+
+const adminUsageRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/usage",
+  validateSearch: byUser,
+  component: lazyRouteComponent(
+    () => import("./routes/usage"),
+    "AllUsageScreen",
+  ),
+});
+
+const adminLocalUsageRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/local-usage",
+  validateSearch: byUser,
+  component: lazyRouteComponent(
+    () => import("./routes/localUsage"),
+    "AllLocalUsageScreen",
+  ),
+});
+
+const credentialsRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/credentials",
+  component: lazyRouteComponent(
+    () => import("./routes/accounts"),
+    "AccountsScreen",
+  ),
+});
+
+const balancesRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/balances",
+  component: lazyRouteComponent(
+    () => import("./routes/balances"),
+    "BalancesScreen",
+  ),
+});
+
+const quotaRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/quota",
+  component: lazyRouteComponent(() => import("./routes/quota"), "QuotaScreen"),
+});
+
+const modelsRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/models",
+  component: lazyRouteComponent(
+    () => import("./routes/models"),
+    "ModelsScreen",
+  ),
+});
+
+const proxyRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/proxy",
+  component: lazyRouteComponent(() => import("./routes/proxy"), "ProxyScreen"),
+});
+
+const integrationsRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/integrations",
+  component: lazyRouteComponent(
+    () => import("./routes/integrations"),
+    "IntegrationsScreen",
+  ),
+});
+
+const usersRoute = createRoute({
+  getParentRoute: () => adminRoute,
   path: "/users",
   component: lazyRouteComponent(() => import("./routes/users"), "UsersScreen"),
 });
 
-const settingsRolesRoute = createRoute({
-  getParentRoute: () => settingsRoute,
+const rolesRoute = createRoute({
+  getParentRoute: () => adminRoute,
   path: "/roles",
   component: lazyRouteComponent(() => import("./routes/roles"), "RolesScreen"),
 });
 
-const settingsRoleRoute = createRoute({
-  getParentRoute: () => settingsRoute,
+const roleRoute = createRoute({
+  getParentRoute: () => adminRoute,
   path: "/roles/$roleId",
   component: lazyRouteComponent(() => import("./routes/roles"), "RoleScreen"),
 });
 
-const settingsPermissionsRoute = createRoute({
-  getParentRoute: () => settingsRoute,
+const permissionsRoute = createRoute({
+  getParentRoute: () => adminRoute,
   path: "/permissions",
   component: lazyRouteComponent(
     () => import("./routes/permissions"),
@@ -146,14 +290,14 @@ const settingsPermissionsRoute = createRoute({
 });
 
 /** The name is a search value: model globs in it may contain `/` and `*`. */
-const settingsPermissionRoute = createRoute({
-  getParentRoute: () => settingsRoute,
+const permissionRoute = createRoute({
+  getParentRoute: () => adminRoute,
   path: "/permissions/detail",
   validateSearch: (search: Record<string, unknown>): { name: string } => ({
     name: String(search.name ?? ""),
   }),
   beforeLoad: ({ search }) => {
-    if (!search.name) throw redirect({ to: "/settings/permissions" });
+    if (!search.name) throw redirect({ to: "/admin/permissions" });
   },
   component: lazyRouteComponent(
     () => import("./routes/permissions"),
@@ -161,130 +305,39 @@ const settingsPermissionRoute = createRoute({
   ),
 });
 
-const extensionRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/extension",
-  component: lazyRouteComponent(
-    () => import("./routes/extension"),
-    "ExtensionScreen",
-  ),
-});
-
-const connectRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/connect",
-  component: lazyRouteComponent(
-    () => import("./routes/connect"),
-    "ConnectScreen",
-  ),
-});
-
-const mcpRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/mcp",
-  component: lazyRouteComponent(() => import("./routes/mcp"), "McpScreen"),
-});
-
-/** What Extension was called when it could only make Muse videos. */
-const oldMuseRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/muse",
-  beforeLoad: () => {
-    throw redirect({ to: "/extension", replace: true });
-  },
-});
-
-const requestsRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/requests",
-  validateSearch: (search: Record<string, unknown>): { key?: number } => ({
-    key: typeof search.key === "number" ? search.key : undefined,
-  }),
-  component: lazyRouteComponent(
-    () => import("./routes/requests"),
-    "RequestsScreen",
-  ),
-});
-
-const usageRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/usage",
-  component: lazyRouteComponent(() => import("./routes/usage"), "UsageScreen"),
-});
-
-const localUsageRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/local-usage",
-  component: lazyRouteComponent(
-    () => import("./routes/localUsage"),
-    "LocalUsageScreen",
-  ),
-});
-
-const balancesRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/balances",
-  component: lazyRouteComponent(
-    () => import("./routes/balances"),
-    "BalancesScreen",
-  ),
-});
-
-/** What Balances & limits was called before. */
-const oldAccountRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/account",
-  beforeLoad: () => {
-    throw redirect({ to: "/balances", replace: true });
-  },
-});
-
-/** Where Keys and Users & Roles lived before they moved into Settings. */
-const oldKeysRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/keys",
-  beforeLoad: () => {
-    throw redirect({ to: "/settings/keys", replace: true });
-  },
-});
-
-const oldUsersRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/users",
-  beforeLoad: () => {
-    throw redirect({ to: "/settings/users", replace: true });
-  },
-});
-
 const appRoutes = appRoute.addChildren([
-  indexRoute,
-  statusRoute,
-  credentialsRoute,
-  modelsRoute,
-  quotaRoute,
+  overviewRoute,
   requestsRoute,
   usageRoute,
   localUsageRoute,
-  balancesRoute,
-  oldAccountRoute,
-  proxyRoute,
+  keysRoute,
+  myModelsRoute,
+  connectRoute,
+  extensionRoute,
+  mcpRoute,
   settingsRoute.addChildren([
     settingsIndexRoute,
     settingsAccountRoute,
     settingsAppearanceRoute,
-    settingsKeysRoute,
-    settingsUsersRoute,
-    settingsRolesRoute,
-    settingsRoleRoute,
-    settingsPermissionsRoute,
-    settingsPermissionRoute,
   ]),
-  extensionRoute,
-  connectRoute,
-  mcpRoute,
-  oldMuseRoute,
-  oldKeysRoute,
-  oldUsersRoute,
+  adminRoute.addChildren([
+    adminIndexRoute,
+    adminStatusRoute,
+    adminRequestsRoute,
+    adminUsageRoute,
+    adminLocalUsageRoute,
+    credentialsRoute,
+    balancesRoute,
+    quotaRoute,
+    modelsRoute,
+    proxyRoute,
+    integrationsRoute,
+    usersRoute,
+    rolesRoute,
+    roleRoute,
+    permissionsRoute,
+    permissionRoute,
+  ]),
 ]);
 
 const routeTree = rootRoute.addChildren([loginRoute, appRoutes]);
@@ -292,8 +345,9 @@ const routeTree = rootRoute.addChildren([loginRoute, appRoutes]);
 export function createAppRouter(history?: RouterHistory) {
   return createRouter({
     routeTree,
-    basepath: "/admin",
+    basepath: "/app",
     history,
+    defaultNotFoundComponent: NotFound,
     defaultPendingComponent: RoutePending,
     defaultPendingMs: 150,
     defaultErrorComponent: ({ error }) => <RouteError error={error} />,

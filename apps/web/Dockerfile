@@ -44,10 +44,10 @@ RUN bun run build \
 
 # ---- runner -------------------------------------------------------
 # This IS the `caddy` service in the base compose: it serves the built UI
-# from /srv/admin and the homepage from /srv/site, and reverse-proxies everything else to `proxy:8787`.
+# from /srv/app and the homepage from /srv/site, and reverse-proxies everything else to `proxy:8787`.
 FROM caddy:2-alpine AS runner
 
-COPY --from=builder /app/dist /srv/admin
-COPY --from=extension /llm-hub-extension.zip /srv/admin/
+COPY --from=builder /app/dist /srv/app
+COPY --from=extension /llm-hub-extension.zip /srv/app/
 COPY apps/site/ /srv/site/
 COPY .docker/caddy/ /etc/caddy/

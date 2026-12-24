@@ -110,12 +110,12 @@ export function PermissionsScreen() {
 }
 
 export function PermissionScreen() {
-  const { name } = useSearch({ from: "/app/settings/permissions/detail" });
+  const { name } = useSearch({ from: "/app/admin/permissions/detail" });
   const { data, error, retry } = useAccess();
   const holders = data && holdersOf(name, data.roles, data.users);
   return (
     <>
-      <BackLink to="/settings/permissions" label={t("Permissions")} />
+      <BackLink to="/admin/permissions" label={t("Permissions")} />
       <PageHeader title={name} description={describePermission(name)} />
       {error && <ErrorBanner error={error} onRetry={retry} />}
       {!data && !error && <PageSkeleton rows={2} />}
@@ -129,7 +129,7 @@ export function PermissionScreen() {
                 {holders.roles.map((role) => (
                   <li key={role.id} className="py-2 first:pt-0 last:pb-0">
                     <Link
-                      to="/settings/roles/$roleId"
+                      to="/admin/roles/$roleId"
                       params={{ roleId: String(role.id) }}
                       className="font-medium text-sm underline-offset-4 hover:underline"
                     >

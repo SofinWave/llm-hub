@@ -18,6 +18,17 @@ const alice: User = {
   permissions: [],
 };
 
+const keys: Schemas["ApiKeyPayload"][] = [
+  {
+    id: 7,
+    name: "laptop",
+    prefix: "abcd1234",
+    created_at_ms: 1_700_000_000_000,
+    roles: [],
+    permissions: ["llm.invoke:*"],
+  },
+];
+
 const roles: Role[] = [
   { id: 1, name: "admin", permissions: ["keys.manage", "users.manage"] },
   { id: 2, name: "viewer", permissions: ["usage.read"] },
@@ -27,8 +38,9 @@ function setup() {
   const user = userEvent.setup();
   let users: User[] = [alice];
   const updates: Schemas["UpdateUserRequest"][] = [];
-  const view = renderApp("/admin/settings/users", {
+  const view = renderApp("/app/admin/users", {
     "GET /api/admin/users": () => json<User[]>(users),
+    "GET /api/admin/users/2/keys": () => json(keys),
     "GET /api/admin/roles": () => json<Role[]>(roles),
     "GET /api/admin/permissions": () =>
       json<Schemas["PermissionCatalogue"]>({
@@ -58,8 +70,9 @@ function setupForms(overrides: FakeRoutes = {}) {
       sent.push({ call: `${req.method} ${new URL(req.url).pathname}`, body });
       return respond(body);
     };
-  const view = renderApp("/admin/settings/users", {
+  const view = renderApp("/app/admin/users", {
     "GET /api/admin/users": () => json<User[]>(users),
+    "GET /api/admin/users/2/keys": () => json(keys),
     "GET /api/admin/roles": () => json<Role[]>(roles),
     "GET /api/admin/permissions": () =>
       json<Schemas["PermissionCatalogue"]>({
@@ -322,5 +335,39 @@ describe("Users screen", () => {
     expect(sent).toEqual([]);
     await user.type(dialog.getByLabelText("Username"), "bob");
     expect(dialog.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("starts a new user with the user role", async () => {
+    const { user } = setupForms({
+      "GET /api/admin/roles": () =>
+        json<Role[]>([...roles, { id: 3, name: "user", permissions: [] }]),
+    });
+    await user.click(await screen.findByRole("button", { name: "Add user" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(await dialog.findByRole("checkbox", { name: "user" })).toBeChecked();
+    expect(dialog.getByRole("checkbox", { name: "admin" })).not.toBeChecked();
+  });
+
+  it("shows a user's keys and revokes one", async () => {
+    let revoked = false;
+    const { user } = setupForms({
+      "GET /api/admin/users/2/keys": () =>
+        json(keys.map((k) => ({ ...k, revoked_at_ms: revoked ? 1 : null }))),
+      "DELETE /api/admin/keys/7": () => {
+        revoked = true;
+        return new Response(null, { status: 204 });
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "alice" }));
+    expect(
+      await screen.findByRole("link", { name: "View usage" }),
+    ).toHaveAttribute("href", "/app/admin/usage?user=2");
+    await user.click(
+      await screen.findByRole("button", { name: "Revoke laptop" }),
+    );
+    const confirm = within(await screen.findByRole("alertdialog"));
+    await user.click(confirm.getByRole("button", { name: "Revoke" }));
+    expect(await screen.findByText("Revoked")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Revoke laptop" })).toBeNull();
   });
 });

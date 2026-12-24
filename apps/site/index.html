@@ -20,7 +20,7 @@
         <a href="#downloads">Downloads</a>
         <a href="https://github.com/SofinWave/llm-hub">GitHub</a>
         <a href="/vi/" hreflang="vi" lang="vi">Tiếng Việt</a>
-        <a href="/admin/">Sign in</a>
+        <a href="/app/">Sign in</a>
       </nav>
     </header>
 
@@ -96,7 +96,7 @@ cp .env.example .env &amp;&amp; chmod 600 .env</pre></div>
           <li><div>
             <h3>Start it</h3>
             <div class="cmd"><pre>docker compose up -d</pre></div>
-            <p>Open <a href="http://127.0.0.1:8787/admin/">http://127.0.0.1:8787/admin/</a> and sign in as <code>admin</code>. The port is open on this machine only; put an HTTPS reverse proxy in front to reach it from elsewhere. If sign-in does not stick over plain HTTP in Safari, use Chrome or Firefox.</p>
+            <p>Open <a href="http://127.0.0.1:8787/app/">http://127.0.0.1:8787/app/</a> and sign in as <code>admin</code>. The port is open on this machine only; put an HTTPS reverse proxy in front to reach it from elsewhere. If sign-in does not stick over plain HTTP in Safari, use Chrome or Firefox.</p>
           </div></li>
           <li><div>
             <h3>Connect a tool</h3>
@@ -115,7 +115,7 @@ cp .env.example .env &amp;&amp; chmod 600 .env</pre></div>
     }
   }
 }</pre></div>
-            <p>OpenAI-compatible tools take <code>http://127.0.0.1:8787/v1</code> as the base URL and the same key. For Codex, OpenCode and others, <strong>Integrations → Connect a tool</strong> in the web UI gives you the config with your address and model filled in.</p>
+            <p>OpenAI-compatible tools take <code>http://127.0.0.1:8787/v1</code> as the base URL and the same key. For Codex, OpenCode and others, <strong>Connect a tool</strong> in the web UI gives you the config with your address and model filled in.</p>
           </div></li>
         </ol>
       </section>

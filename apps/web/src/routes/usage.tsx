@@ -12,7 +12,8 @@ import {
 } from "recharts";
 import { useUsageSummary } from "@/api/queries";
 import type { components } from "@/api/schema";
-import { useCan } from "@/auth/session";
+import { useMyId } from "@/auth/session";
+import { UserFilter, useUserFilter } from "@/components/common/UserFilter";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ListEmpty } from "@/components/ListEmpty";
 import { PageHeader } from "@/components/PageHeader";
@@ -50,7 +51,7 @@ const RANGES = ["Today", "7 days", "30 days", "All"] as const;
 type Range = (typeof RANGES)[number];
 
 /** Window `[from, to]` in epoch ms; `to` is the end of the local day. */
-function rangeWindow(
+export function rangeWindow(
   range: Range,
   today: number,
 ): { from: number; to: number } {
@@ -83,7 +84,7 @@ const totalTokens = (m: {
   m.cache_read_tokens +
   m.cache_creation_tokens;
 
-function Stat({ label, value }: { label: string; value: string }) {
+export function Stat({ label, value }: { label: string; value: string }) {
   return (
     <Card size="sm">
       <CardHeader>
@@ -94,7 +95,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function DailyChart({ daily }: { daily: DailyRow[] }) {
+export function DailyChart({ daily }: { daily: DailyRow[] }) {
   return (
     <div data-testid="daily-chart" className="h-64 w-full">
       <ResponsiveContainer
@@ -121,12 +122,23 @@ function DailyChart({ daily }: { daily: DailyRow[] }) {
             name={t("Cost")}
             fill="var(--primary)"
             radius={[4, 4, 0, 0]}
+            maxBarSize={48}
           />
         </BarChart>
       </ResponsiveContainer>
     </div>
   );
 }
+
+export const sumUsage = (daily: DailyRow[]) =>
+  daily.reduce(
+    (sum, d) => ({
+      requests: sum.requests + d.requests,
+      tokens: sum.tokens + totalTokens(d),
+      cost: sum.cost + d.cost_usd,
+    }),
+    { requests: 0, tokens: 0, cost: 0 },
+  );
 
 type SortKey = "cost" | "tokens";
 
@@ -228,36 +240,57 @@ function ModelTable({ models }: { models: ModelRow[] }) {
   );
 }
 
-export function UsageScreen() {
+/** The signed-in user's own usage. */
+export function MyUsageScreen() {
+  return (
+    <Usage
+      user={useMyId()}
+      description={t("Your requests, tokens and estimated cost.")}
+    />
+  );
+}
+
+/** Everyone's usage, or one user's. */
+export function AllUsageScreen() {
+  return (
+    <Usage
+      user={useUserFilter()}
+      everyone
+      description={t(
+        "Requests, tokens and estimated cost served by this proxy.",
+      )}
+    />
+  );
+}
+
+function Usage({
+  user,
+  everyone,
+  description,
+}: {
+  user: number | undefined;
+  everyone?: boolean;
+  description: string;
+}) {
   const [range, setRange] = useState<Range>("Today");
   const today = startOfToday();
   const { from, to } = useMemo(() => rangeWindow(range, today), [range, today]);
   const { data, error, isPending, isFetching, refetch } = useUsageSummary(
     from,
     to,
+    { user },
   );
 
-  const totals = useMemo(() => {
-    const t = { requests: 0, tokens: 0, cost: 0 };
-    for (const d of data?.daily ?? []) {
-      t.requests += d.requests;
-      t.tokens += totalTokens(d);
-      t.cost += d.cost_usd;
-    }
-    return t;
-  }, [data]);
-
-  const seesAccounts = useCan("usage.read_all");
+  const totals = sumUsage(data?.daily ?? []);
 
   return (
     <div className="space-y-6">
       <PageHeader
         title={t("Usage")}
-        description={t(
-          "Requests, tokens and estimated cost served by this proxy.",
-        )}
+        description={description}
         actions={
           <>
+            {everyone && <UserFilter />}
             <ToggleGroup
               type="single"
               variant="outline"
@@ -288,11 +321,11 @@ export function UsageScreen() {
         }
       />
 
-      {seesAccounts && (
+      {everyone && (
         <p className="text-muted-foreground text-sm">
           {rich("What providers charge themselves is under {link}.", {
             link: (
-              <Link to="/balances" className="underline">
+              <Link to="/admin/balances" className="underline">
                 {t("Balances & limits")}
               </Link>
             ),

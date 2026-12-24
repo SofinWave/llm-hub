@@ -14,7 +14,7 @@
 Config được lưu trong **Postgres** (`DATABASE_URL`) — single source of truth duy nhất;
 secret của credential (API key, bearer, OAuth token) được mã hóa AES-256-GCM bằng
 `LLM_HUB_MASTER_KEY`. **Không có file config nào để sửa tay.**
-Toàn bộ cấu hình được đọc/ghi qua **Admin API**, **web UI** (`/admin`) hoặc **TUI**
+Toàn bộ cấu hình được đọc/ghi qua **Admin API**, **web UI** (`/app`) hoặc **TUI**
 (`cargo run -p hub-tui`), và có hiệu lực ngay (hot reload).
 
 Config gồm **hai danh sách**, giống `model_list` của LiteLLM:
@@ -703,7 +703,7 @@ giá trị cũ. Áp dụng ngay khi lưu.
 
 Đã **xóa**: `/api/admin/providers*`, `/api/admin/routing`, `/api/admin/provider-kinds`. Các route đó trả 404/405.
 
-**Web UI** (`/admin`): **Credentials** (kind, auth, URL, mode, `max_concurrent`, quirk theo kind, sign-in, test — không có
+**Web UI** (`/app`): **Credentials** (kind, auth, URL, mode, `max_concurrent`, quirk theo kind, sign-in, test — không có
 thinking/format), **Models** (một danh sách gộp rule + alias: tên, strategy, targets có credential / model / thinking /
 force / format; "Add from template" dùng `suggested_models`), **Quota**, **Settings** (affinity, retries/timeout, port),
 cùng Status / Requests / Usage / Account. Trang Routing đã bị xóa.

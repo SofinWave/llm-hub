@@ -6,7 +6,7 @@ import { defineConfig } from "vitest/config";
 const proxyTarget = process.env.PROXY_URL ?? "http://127.0.0.1:8787";
 
 export default defineConfig({
-  base: "/admin/",
+  base: "/app/",
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: { "@": path.resolve(import.meta.dirname, "src") },

@@ -18,6 +18,14 @@ export function useMe() {
   });
 }
 
+/**
+ * The signed-in user's id. Until it is known, one no user has, so that a
+ * page of their own rows never asks for everyone's.
+ */
+export function useMyId(): number {
+  return useMe().data?.id ?? -1;
+}
+
 /** True when the signed-in user holds `permission`. */
 export function useCan(permission: string): boolean {
   const { data } = useMe();

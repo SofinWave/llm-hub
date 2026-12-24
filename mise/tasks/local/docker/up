@@ -32,7 +32,7 @@ mkdir -p "$HOME/.codex"
 docker compose up --build --renew-anon-volumes --wait -d
 
 if [ -n "${HOST_MACHINE_CADDY_PORT:-}" ] && [ "${HOST_MACHINE_CADDY_PORT:-}" != "false" ]; then
-    echo "dev stack up: http://127.0.0.1:$HOST_MACHINE_CADDY_PORT/admin/"
+    echo "dev stack up: http://127.0.0.1:$HOST_MACHINE_CADDY_PORT/app/"
 else
     echo "warning: the caddy port is not published (HOST_MACHINE_CADDY_PORT unset or false) — the UI and API are unreachable from the host." >&2
 fi

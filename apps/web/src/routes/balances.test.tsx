@@ -47,7 +47,7 @@ const account: Account = {
 };
 
 function setup(a: Account) {
-  return renderApp("/admin/balances", {
+  return renderApp("/app/admin/balances", {
     "GET /api/admin/account/usage": () => json<Account>(a),
   });
 }
@@ -150,7 +150,7 @@ describe("Balances & limits screen", () => {
     const user = userEvent.setup();
     let up = false;
     let calls = 0;
-    renderApp("/admin/balances", {
+    renderApp("/app/admin/balances", {
       "GET /api/admin/account/usage": () => {
         calls += 1;
         return up

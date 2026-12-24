@@ -52,7 +52,7 @@ const empty: Summary = {
 
 function setup(body: Summary) {
   const queries: URLSearchParams[] = [];
-  const view = renderApp("/admin/local-usage", {
+  const view = renderApp("/app/local-usage", {
     "GET /api/admin/collected-usage/summary": (req) => {
       queries.push(new URL(req.url).searchParams);
       return json<Summary>(body);
@@ -214,7 +214,7 @@ describe("Local usage screen", () => {
 
   it("keeps a chosen filter listed when the range no longer has it", async () => {
     const user = userEvent.setup();
-    renderApp("/admin/local-usage", {
+    renderApp("/app/local-usage", {
       "GET /api/admin/collected-usage/summary": (req) =>
         json<Summary>(
           new URL(req.url).searchParams.has("machine")
@@ -237,7 +237,7 @@ describe("Local usage screen", () => {
   it("recovers from a failure and refreshes on demand", async () => {
     const user = userEvent.setup();
     let calls = 0;
-    renderApp("/admin/local-usage", {
+    renderApp("/app/local-usage", {
       "GET /api/admin/collected-usage/summary": () => {
         calls += 1;
         return calls === 1

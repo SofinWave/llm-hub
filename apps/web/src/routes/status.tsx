@@ -470,7 +470,7 @@ function RequestsByStatusCard({ counts }: { counts: Record<string, number> }) {
         </CardDescription>
         <CardAction>
           <Button variant="ghost" size="sm" asChild className="-mr-2 h-7 px-2">
-            <Link to="/requests" search={{ key: undefined }}>
+            <Link to="/admin/requests">
               {t("View requests")}
               <ArrowRight className="size-3.5" aria-hidden />
             </Link>
@@ -869,7 +869,7 @@ function TrafficOverviewCard({
             </ToggleGroupItem>
           </ToggleGroup>
           <Button variant="ghost" size="sm" asChild className="-mr-2 h-7 px-2">
-            <Link to="/usage">
+            <Link to="/admin/usage">
               {t("Full usage")}
               <ArrowRight className="size-3.5" aria-hidden />
             </Link>
@@ -981,7 +981,7 @@ function RecentActivityCard({
         </CardDescription>
         <CardAction>
           <Button variant="ghost" size="sm" asChild className="-mr-2 h-7 px-2">
-            <Link to="/requests" search={{ key: undefined }}>
+            <Link to="/admin/requests">
               {t("View all")}
               <ArrowRight className="size-3.5" aria-hidden />
             </Link>
@@ -1057,8 +1057,7 @@ function RecentActivityCard({
                     </TableCell>
                     <TableCell className="max-w-xs truncate font-mono text-xs">
                       <Link
-                        to="/requests"
-                        search={{ key: undefined }}
+                        to="/admin/requests"
                         className="underline-offset-4 hover:underline"
                       >
                         {modelLabel(item)}
@@ -1096,7 +1095,7 @@ export function StatusScreen() {
     enabled: canReadUsage,
     refetchInterval: live ? ACCOUNT_REFRESH_MS : false,
   });
-  const recent = useRecentRequests(RECENT_ACTIVITY_LIMIT, 0, undefined, {
+  const recent = useRecentRequests(RECENT_ACTIVITY_LIMIT, 0, {
     enabled: canReadUsage,
     refetchInterval: live ? STATUS_REFRESH_MS : false,
   });
