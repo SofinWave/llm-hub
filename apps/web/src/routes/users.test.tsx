@@ -76,16 +76,41 @@ function setupForms(overrides: FakeRoutes = {}) {
   return { user, sent, ...view };
 }
 
+type Pointer = ReturnType<typeof userEvent.setup>;
+
+async function openAlice(user: Pointer) {
+  await user.click(await screen.findByRole("button", { name: "alice" }));
+  return within(await screen.findByRole("dialog", { name: /^alice/ }));
+}
+
 describe("Users screen", () => {
-  it("deactivates a user", async () => {
+  it("opens a user from anywhere on the row, or with the keyboard", async () => {
+    const { user } = setup();
+    await user.click(await screen.findByRole("cell", { name: "Active" }));
+    expect(
+      await screen.findByRole("dialog", { name: /^alice/ }),
+    ).toHaveTextContent("Never signed in");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    screen.getByRole("button", { name: "alice" }).focus();
+    await user.keyboard("{Enter}");
+    expect(
+      await screen.findByRole("dialog", { name: /^alice/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("deactivates a user, keeping the dialog and its edits", async () => {
     const { user, updates } = setup();
-    await user.click(
-      await screen.findByRole("button", { name: "Deactivate alice" }),
-    );
+    const dialog = await openAlice(user);
+    await user.click(await dialog.findByRole("checkbox", { name: "admin" }));
+    await user.click(dialog.getByRole("button", { name: "Deactivate" }));
     await waitFor(() => expect(updates).toEqual([{ is_active: false }]));
     expect(
-      await screen.findByRole("button", { name: "Activate alice" }),
+      await dialog.findByRole("button", { name: "Activate" }),
     ).toBeInTheDocument();
+    expect(dialog.getByText("Inactive")).toBeInTheDocument();
+    expect(dialog.getByRole("checkbox", { name: "admin" })).toBeChecked();
   });
 
   it("creates a user with the chosen role, permission and model glob", async () => {
@@ -122,7 +147,7 @@ describe("Users screen", () => {
       },
     ]);
     expect(
-      await screen.findByRole("button", { name: "Edit bob" }),
+      await screen.findByRole("button", { name: "bob" }),
     ).toBeInTheDocument();
   });
 
@@ -145,10 +170,7 @@ describe("Users screen", () => {
 
   it("edits only roles and permissions, starting from the stored ones", async () => {
     const { user, sent } = setupForms();
-    await user.click(await screen.findByRole("button", { name: "Edit alice" }));
-    const dialog = within(
-      await screen.findByRole("dialog", { name: "Edit alice" }),
-    );
+    const dialog = await openAlice(user);
     expect(dialog.queryByLabelText("Username")).not.toBeInTheDocument();
     expect(dialog.queryByLabelText(/password/i)).not.toBeInTheDocument();
     expect(
@@ -167,13 +189,16 @@ describe("Users screen", () => {
         },
       ]),
     );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
   });
 
   it("resets a password without touching roles", async () => {
     const { user, sent } = setupForms();
-    await user.click(
-      await screen.findByRole("button", { name: "Reset password for alice" }),
-    );
+    const detail = await openAlice(user);
+    await user.click(await detail.findByRole("checkbox", { name: "admin" }));
+    await user.click(detail.getByRole("button", { name: "Reset password" }));
     const dialog = within(
       await screen.findByRole("dialog", { name: "Reset password for alice" }),
     );
@@ -189,9 +214,35 @@ describe("Users screen", () => {
         },
       ]),
     );
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    // Back on the detail, where the unsaved role is still chosen.
+    const back = within(await screen.findByRole("dialog", { name: /^alice/ }));
+    expect(back.getByRole("checkbox", { name: "admin" })).toBeChecked();
+  });
+
+  it("says why access or a password could not be saved", async () => {
+    const { user } = setupForms({
+      "PUT /api/admin/users/2": () =>
+        json({ error: "database is locked" }, { status: 500 }),
+    });
+    const dialog = await openAlice(user);
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent(
+      "database is locked",
     );
+
+    await user.click(dialog.getByRole("button", { name: "Reset password" }));
+    const reset = within(
+      await screen.findByRole("dialog", { name: "Reset password for alice" }),
+    );
+    await user.type(reset.getByLabelText("New password"), "fresh-secret");
+    await user.click(reset.getByRole("button", { name: "Save" }));
+    expect(await reset.findByRole("alert")).toHaveTextContent(
+      "database is locked",
+    );
+    await user.click(reset.getByRole("button", { name: "Cancel" }));
+    expect(
+      await screen.findByRole("dialog", { name: /^alice/ }),
+    ).toBeInTheDocument();
   });
 
   it("forgets a cancelled user", async () => {
@@ -226,15 +277,12 @@ describe("Users screen", () => {
       "PUT /api/admin/users/2": () =>
         json({ error: "the last admin must stay active" }, { status: 409 }),
     });
-    await user.click(
-      await screen.findByRole("button", { name: "Deactivate alice" }),
-    );
+    const dialog = await openAlice(user);
+    await user.click(dialog.getByRole("button", { name: "Deactivate" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "the last admin must stay active",
     );
-    expect(
-      screen.getByRole("button", { name: "Deactivate alice" }),
-    ).toBeEnabled();
+    expect(dialog.getByRole("button", { name: "Deactivate" })).toBeEnabled();
   });
 
   it("shows the refusals to a user without users.manage, and retries", async () => {
@@ -259,7 +307,7 @@ describe("Users screen", () => {
     for (const retry of screen.getAllByRole("button", { name: "Retry" }))
       await user.click(retry);
     expect(
-      await screen.findByRole("button", { name: "Edit alice" }),
+      await screen.findByRole("button", { name: "alice" }),
     ).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });

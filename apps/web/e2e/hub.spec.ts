@@ -90,9 +90,14 @@ test("from an empty hub to a served, logged and revoked key", async ({
 
   await menu(page, "Requests");
   const row = page.getByRole("row", { name: /smart/ });
-  await expect(row).toContainText("completed");
+  // The hub logs in the background and the page loads the list only once.
+  await expect(async () => {
+    await page.reload();
+    await expect(row).toContainText("completed", { timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
   await expect(row).toContainText("mock");
 
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await menu(page, "Keys");
   await page.getByRole("button", { name: "Revoke app" }).click();
   await page
