@@ -1,4 +1,5 @@
 import { t } from "@/i18n";
+import type { FieldHelp } from "./accounts/fieldHelp";
 import { KEY_PLACEHOLDER } from "./mcpClients";
 
 /** Every config reads the key from here, so that no file holds it. */
@@ -21,11 +22,82 @@ export type ConnectTool = {
   env?: (origin: string, model: string) => Record<string, string>;
   /** The variable the tool reads its key from, when it is not LLM_HUB_API_KEY. */
   keyEnv?: string;
+  /** What each setting in `config` means. */
+  configHelp?: Record<string, string>;
+  /** What each variable in `env` means. */
+  envHelp?: Record<string, string>;
   command: (model: string) => string;
   /** Its name in the mise registry. */
   mise: string;
   note?: string;
 };
+
+const ADDRESS = t("The hub's address. The tool sends its requests here.");
+const ADDRESS_V1 = t(
+  "The hub's address, with /v1 at the end because the tool speaks the OpenAI format.",
+);
+const MODEL = t("The model the tool uses, by its name in the hub.");
+const CONTEXT = t(
+  "How many tokens the model can read at once. Change it to what the real model takes.",
+);
+const KEY_FROM_ENV = t(
+  "Your hub key. It is read from LLM_HUB_API_KEY, so the key itself is not written here.",
+);
+const LIST_NAME = t("The name the tool shows for the hub. You can change it.");
+
+const settings = (help: Record<string, string> = {}) =>
+  Object.entries(help).map(([name, description]) => ({
+    value: name,
+    label: name,
+    description,
+  }));
+
+/** Explains `config`, setting by setting. */
+export const configHelp = (tool: ConnectTool): FieldHelp => ({
+  title: t("Config for {app}", { app: tool.label }),
+  description: [t("The tool reads this file each time it starts.")],
+  optionsTitle: t("What each line means"),
+  options: settings(tool.configHelp),
+});
+
+/** Explains `terminalVariables`. */
+export const variablesHelp = (tool: ConnectTool): FieldHelp => ({
+  title: t("Variables in the terminal"),
+  description: [
+    t(
+      "They last until you close this terminal. To keep them, put the same lines in ~/.zshrc or ~/.bashrc.",
+    ),
+  ],
+  optionsTitle: t("What each line means"),
+  options: settings(
+    tool.envHelp ?? {
+      [KEY_ENV]: t("Your hub key. The config file above reads it from here."),
+    },
+  ),
+});
+
+/** Explains `miseConfig` and `miseCommand`. */
+export const miseHelp = (tool: ConnectTool): FieldHelp => ({
+  title: "mise.toml",
+  description: [
+    t(
+      "mise installs tools and sets variables for one folder. Other folders keep your own setup.",
+    ),
+    t(
+      "mise trust lets mise use this file, mise install downloads the tool, and mise exec runs it with these settings.",
+    ),
+  ],
+  optionsTitle: t("What each line means"),
+  options: settings({
+    "[tools]": t(
+      "What to install. “latest” is the newest version; put a number there to stay on one.",
+    ),
+    ...(tool.envHelp && {
+      "[env]": t("The variables to set in this folder."),
+      ...tool.envHelp,
+    }),
+  }),
+});
 
 /** What to set in a terminal before opening the tool. */
 export function terminalVariables(
@@ -71,6 +143,15 @@ export const CONNECT_TOOLS: readonly ConnectTool[] = [
       CLAUDE_CODE_MAX_CONTEXT_TOKENS: "200000",
     }),
     keyEnv: "ANTHROPIC_AUTH_TOKEN",
+    envHelp: {
+      ANTHROPIC_BASE_URL: ADDRESS,
+      ANTHROPIC_MODEL: MODEL,
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: t(
+        "The model for small background jobs, such as naming a conversation. A cheaper one works well.",
+      ),
+      CLAUDE_CODE_MAX_CONTEXT_TOKENS: CONTEXT,
+      ANTHROPIC_AUTH_TOKEN: KEY_FROM_ENV,
+    },
     command: () => "claude",
     mise: "claude",
     note: t(
@@ -90,6 +171,19 @@ name = "llm-hub"
 base_url = "${origin}/v1"
 env_key = "${KEY_ENV}"
 wire_api = "responses"`,
+    configHelp: {
+      model: MODEL,
+      model_provider: t("Which provider below to use."),
+      model_context_window: CONTEXT,
+      name: LIST_NAME,
+      base_url: ADDRESS_V1,
+      env_key: t(
+        "The name of the variable that holds the key, not the key itself.",
+      ),
+      wire_api: t(
+        "The API format. Keep responses: it is the one Codex uses with the hub.",
+      ),
+    },
     command: () => "codex",
     mise: "codex",
     note: t(
@@ -105,6 +199,16 @@ wire_api = "responses"`,
       AGY_LLM_GATEWAY_MODELS: model,
     }),
     keyEnv: "AGY_LLM_GATEWAY_API_KEY",
+    envHelp: {
+      AGY_LLM_GATEWAY_URL: ADDRESS,
+      AGY_LLM_GATEWAY_WIRE_PROTOCOL: t(
+        "The API format. Keep openai: the hub does not take Antigravity's default, genai.",
+      ),
+      AGY_LLM_GATEWAY_MODELS: t(
+        "The models Antigravity may use, by their names in the hub. Separate several with commas.",
+      ),
+      AGY_LLM_GATEWAY_API_KEY: KEY_FROM_ENV,
+    },
     command: () => "agy",
     mise: "antigravity-cli",
     note: t(
@@ -127,6 +231,17 @@ wire_api = "responses"`,
           },
         },
       }),
+    configHelp: {
+      npm: t(
+        "The package OpenCode uses to speak the OpenAI format. Keep it as it is.",
+      ),
+      name: LIST_NAME,
+      baseURL: ADDRESS_V1,
+      apiKey: KEY_FROM_ENV,
+      models: t(
+        "The models to offer, by their names in the hub. Add a line for each.",
+      ),
+    },
     command: (model) => `opencode -m ${word(`llm-hub/${model}`)}`,
     mise: "opencode",
     note: t("Choose the model with /models."),
@@ -146,6 +261,16 @@ wire_api = "responses"`,
           },
         },
       }),
+    configHelp: {
+      baseUrl: ADDRESS,
+      api: t(
+        "The API format. With anthropic-messages, the address has no /v1.",
+      ),
+      apiKey: KEY_FROM_ENV,
+      id: MODEL,
+      contextWindow: CONTEXT,
+      maxTokens: t("The longest answer the model may write, in tokens."),
+    },
     command: (model) => `pi --provider llm-hub --model ${word(model)}`,
     mise: "pi",
     note: t(

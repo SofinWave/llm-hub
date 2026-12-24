@@ -1,5 +1,5 @@
 import { CircleQuestionMark } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import {
   Sheet,
   SheetContent,
@@ -8,7 +8,10 @@ import {
 } from "@/components/ui/sheet";
 import { t } from "@/i18n";
 
-/** Help on the right side; the page or form next to it stays usable. */
+/**
+ * Help on the right side; the page or form next to it stays usable, and a
+ * click there closes the help.
+ */
 export function HelpPanel({
   title,
   open,
@@ -21,6 +24,23 @@ export function HelpPanel({
   /** Holds a `SheetDescription`. */
   children: ReactNode;
 }) {
+  // A click beside a form's dialog would close the form too, and lose what was
+  // typed. While help is open, it closes only the help.
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        e.target instanceof Element &&
+        e.target.closest("[data-slot=dialog-overlay]")
+      ) {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () =>
+      document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [open, onClose]);
   return (
     <Sheet
       modal={false}
@@ -30,7 +50,12 @@ export function HelpPanel({
       {open && (
         <SheetContent
           className="gap-0"
-          onInteractOutside={(e) => e.preventDefault()}
+          onFocusOutside={(e) => e.preventDefault()}
+          onPointerDownOutside={(e) => {
+            // Another "?" changes what the open panel shows.
+            if (e.target instanceof Element && e.target.closest("[data-help]"))
+              e.preventDefault();
+          }}
           // The dialog's scroll lock would otherwise block scrolling here.
           onWheel={(e) => e.stopPropagation()}
           onTouchMove={(e) => e.stopPropagation()}
@@ -62,6 +87,7 @@ export function HelpIconButton({
   return (
     <button
       type="button"
+      data-help
       aria-label={t("Help: {label}", { label })}
       className="-my-1 rounded-full p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       onClick={onClick}

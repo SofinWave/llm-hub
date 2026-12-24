@@ -45,7 +45,9 @@ export function FieldHelpProvider({
             </SheetDescription>
             {help.options && (
               <section className="grid gap-2">
-                <h3 className="font-medium">{t("Options")}</h3>
+                <h3 className="font-medium">
+                  {help.optionsTitle ?? t("Options")}
+                </h3>
                 <ul className="grid gap-2">
                   {help.options.map((o) => {
                     const selected = o.value === help.selected;

@@ -303,3 +303,72 @@ export const EXTENSION_HELP = {
     ],
   },
 } satisfies Record<string, FieldHelp>;
+
+export const CONNECT_HELP = {
+  tool: {
+    title: t("Tool"),
+    description: [
+      t(
+        "The coding tool you want to use with the hub. Step 3 changes to match it.",
+      ),
+      t(
+        "For one that is not listed, choose “Another tool” to get the addresses to enter.",
+      ),
+    ],
+  },
+  model: {
+    title: t("Model"),
+    description: [
+      t(
+        "The models you may use, as named in the hub. The hub decides which account and real model answer.",
+      ),
+      t("Choose “Another name…” to type one that is not in the list."),
+    ],
+  },
+  modelName: {
+    title: t("Model name"),
+    description: [
+      t(
+        "A name from the Models screen, or credential/model to use one account directly.",
+      ),
+    ],
+  },
+  key: {
+    title: "LLM_HUB_API_KEY",
+    description: [
+      t(
+        "The variable that holds your hub key. Replace sk-hub-YOUR-KEY with the key you created.",
+      ),
+      t(
+        "The setups in step 3 read the key from it, so you write the key in one place only.",
+      ),
+      t("This page does not read anything from your machine."),
+    ],
+  },
+  setup: {
+    title: t("How to set it up"),
+    description: [t("Both lead to the same result.")],
+    options: [
+      {
+        value: "terminal",
+        label: t("Run now in a terminal"),
+        description: t("Quickest to try. The tool must be installed already."),
+      },
+      {
+        value: "mise",
+        label: t("Set up with mise.dev"),
+        description: t(
+          "Installs the tool too, and keeps the setup in one project folder.",
+        ),
+      },
+    ],
+  },
+  addresses: {
+    title: t("Addresses"),
+    description: [
+      t(
+        "Enter one of them where the tool asks for a base URL or API address, with your hub key as the API key.",
+      ),
+    ],
+  },
+} satisfies Record<string, FieldHelp>;

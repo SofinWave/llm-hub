@@ -391,4 +391,27 @@ describe("Keys screen", () => {
     expect(await screen.findByText(/named set of permissions/)).toBeVisible();
     expect(screen.queryByText(/never expires/)).toBeNull();
   });
+
+  it("closes only the help on a click beside the form", async () => {
+    const user = userEvent.setup();
+    renderApp("/app/keys", {
+      "GET /api/admin/keys": () => json([]),
+      "GET /api/admin/roles": () => json([]),
+    });
+    await user.click(await screen.findByRole("button", { name: "Create key" }));
+    const form = screen.getByRole("dialog", { name: "Create key" });
+    const openHelp = () =>
+      user.click(within(form).getByRole("button", { name: "Help: Name" }));
+
+    await openHelp();
+    await user.type(within(form).getByLabelText("Name"), "laptop");
+    expect(screen.queryByText(/tell keys apart/)).toBeNull();
+
+    await openHelp();
+    expect(screen.getByText(/tell keys apart/)).toBeInTheDocument();
+    const overlay = document.querySelector("[data-slot=dialog-overlay]");
+    await user.click(overlay as Element);
+    expect(screen.queryByText(/tell keys apart/)).toBeNull();
+    expect(within(form).getByLabelText("Name")).toHaveValue("laptop");
+  });
 });

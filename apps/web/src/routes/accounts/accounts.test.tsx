@@ -542,9 +542,7 @@ describe("Credentials screen", () => {
     expect(options).toHaveLength(3);
     expect(options[0]).toHaveTextContent(/^Enabled.*Selected/);
 
-    // The form stays usable, and another "?" switches the same panel.
-    await user.type(form.getByLabelText("Anthropic base URL"), "x");
-    expect(panel).toBeInTheDocument();
+    // Another "?" switches the same panel.
     await user.click(form.getByRole("button", { name: "Help: Auth type" }));
     expect(
       await screen.findByRole("dialog", { name: "Auth type" }),

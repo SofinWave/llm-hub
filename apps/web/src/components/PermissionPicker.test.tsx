@@ -82,7 +82,7 @@ describe("PermissionPicker", () => {
       "a{Enter}",
     );
     expect(chosen()).toBe("llm.invoke:a");
-    await user.click(screen.getByRole("button", { name: "Close" }));
+    // Clicking the field closed the help.
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
