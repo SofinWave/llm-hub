@@ -244,7 +244,7 @@ in the organisation's S3 state bucket under `llm-hub/`:
 | Stack | Manages |
 |---|---|
 | `infra/live/prod/dns` | the `A` record of `llm-hub.kingnnt.org` (never proxied) |
-| `infra/live/prod/downloads` | the R2 bucket `llm-hub-downloads`, public at `dl.kingnnt.org` |
+| `infra/live/prod/downloads` | the R2 bucket `llm-hub-downloads`, public at `download.kingnnt.org` |
 
 It needs the AWS profile named in `infra/mise.toml` (for the state) and a Cloudflare API token
 that can read the zone, edit its DNS and edit R2 storage. Put the token in the gitignored

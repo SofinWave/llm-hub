@@ -15,7 +15,7 @@ redir @old_ui /app/{re.old_ui.1} 308
 # Release files, in the R2 bucket (infra/live/prod/downloads). A redirect, so
 # the files do not pass through this server.
 @download path_regexp download ^/download/(.+)$
-redir @download https://dl.kingnnt.org/{re.download.1} 302
+redir @download https://download.kingnnt.org/{re.download.1} 302
 
 # The homepage (apps/site): English at /, Vietnamese at /vi/.
 @site path / /vi/ /install.sh /site/*

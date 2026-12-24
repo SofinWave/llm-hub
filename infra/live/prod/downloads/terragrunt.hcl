@@ -10,5 +10,5 @@ terraform {
 
 inputs = {
   bucket_name = "llm-hub-downloads"
-  domain      = "dl.kingnnt.org"
+  domain      = "download.kingnnt.org"
 }
