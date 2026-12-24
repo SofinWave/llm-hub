@@ -4,7 +4,7 @@
 //!
 //! Two strategies per model:
 //! - **failover** (default) — always try the first target, then the rest
-//!   in order on transport error or buffered 5xx.
+//!   in order on transport error or buffered 429 / 5xx.
 //! - **round_robin** — rotate across all providers in the pool. On 429 or
 //!   5xx, mark that provider as cooling down and try next.
 //!
@@ -1018,7 +1018,7 @@ impl RoutingProvider {
             .collect()
     }
 
-    /// Failover: try pool[0] first, then pool[1..] on 5xx/error.
+    /// Failover: try pool[0] first, then pool[1..] on 429/5xx/error.
     /// `client_format` is the API format the client used (Anthropic or OpenAI).
     /// `model` is the model going upstream — leaves may serve it in a narrower
     /// set of formats than they advertise overall.
@@ -1082,7 +1082,7 @@ impl RoutingProvider {
                     body: resp_body,
                     provider_id,
                     ..
-                }) if status >= 500 => {
+                }) if status == 429 || status >= 500 => {
                     let preview =
                         String::from_utf8_lossy(&resp_body[..resp_body.len().min(200)]).to_string();
                     tracing::warn!(
@@ -1090,10 +1090,10 @@ impl RoutingProvider {
                         status,
                         body = %preview,
                         attempt = i,
-                        "upstream 5xx; trying next fallback"
+                        "upstream 429 or 5xx; trying next fallback"
                     );
                     if i + 1 == total {
-                        // Return the last 5xx — apply translation anyway so the client
+                        // Return the last failure — apply translation anyway so the client
                         // gets the shape it expects.
                         let translated = Self::translate_upstream_response(
                             UpstreamResponse::Buffered {

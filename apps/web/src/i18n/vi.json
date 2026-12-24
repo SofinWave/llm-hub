@@ -774,6 +774,6 @@
   "Copy the example request": "Sao chép lệnh mẫu",
   "Advanced": "Nâng cao",
   "glm-5, or * for the same name": "glm-5, hoặc * để giữ nguyên tên",
-  "Always starts with the first target. Goes to the next when one is unreachable, answers with a server error (5xx), or is over its limit on the Quota screen. When the provider itself says “too many requests” (429), the app gets that answer.": "Luôn bắt đầu từ nơi đầu tiên. Chuyển sang nơi kế khi không kết nối được, provider báo lỗi máy chủ (5xx), hoặc vượt giới hạn ở trang Quota. Khi chính provider báo “quá nhiều request” (429), app sẽ nhận lỗi đó.",
+  "Always starts with the first target. Goes to the next when one is unreachable, answers “too many requests” (429) or with a server error (5xx), or is over its limit on the Quota screen.": "Luôn bắt đầu từ nơi đầu tiên. Chuyển sang nơi kế khi không kết nối được, provider báo hết lượt (429) hoặc lỗi máy chủ (5xx), hoặc vượt giới hạn ở trang Quota.",
   "Requests take turns. A target that fails or answers “too many requests” (429) rests for a while, and the next one takes over. With sticky sessions on, a conversation keeps its target.": "Request lần lượt qua từng nơi. Nơi nào lỗi hoặc báo “quá nhiều request” (429) thì nghỉ một lúc và nơi kế làm thay. Khi bật giữ phiên cố định, mỗi cuộc hội thoại ở yên một nơi."
 }

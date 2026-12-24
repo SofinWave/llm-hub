@@ -221,6 +221,45 @@ async fn alias_fails_over_to_second_target_on_5xx() {
 }
 
 #[tokio::test]
+async fn alias_fails_over_when_the_account_is_rate_limited() {
+    let limited = upstream(429).await;
+    let healthy = upstream(200).await;
+    let credentials = vec![
+        credential("limited", &limited, ProviderMode::Enabled),
+        credential("healthy", &healthy, ProviderMode::Enabled),
+    ];
+    let cfg = config(
+        credentials.clone(),
+        vec![],
+        vec![alias(
+            "smart",
+            RoutingStrategy::Failover,
+            &[("limited", "a"), ("healthy", "b")],
+        )],
+    );
+    for streaming in [false, true] {
+        let resp = send(&cfg, "smart", streaming).await;
+        assert_eq!(status(&resp), 200, "streaming: {streaming}");
+        assert_eq!(header(&resp, "x-cli-router-provider"), Some("healthy"));
+    }
+    assert_eq!(models_received(&limited).await, vec!["a", "a"]);
+
+    // With nowhere left to go, the client sees the provider's own answer.
+    let cfg = config(
+        credentials,
+        vec![],
+        vec![alias(
+            "smart",
+            RoutingStrategy::Failover,
+            &[("limited", "a"), ("limited", "c")],
+        )],
+    );
+    let resp = send(&cfg, "smart", false).await;
+    assert_eq!(status(&resp), 429);
+    assert_eq!(header(&resp, "x-cli-router-model"), Some("c"));
+}
+
+#[tokio::test]
 async fn alias_with_two_models_on_one_provider_fails_over_between_them() {
     let server = MockServer::start().await;
     Mock::given(matchers::method("POST"))
