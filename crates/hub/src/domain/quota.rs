@@ -148,6 +148,10 @@ impl RingBuffer {
         }
     }
 
+    pub fn duration_ms(&self) -> u64 {
+        self.duration_ms
+    }
+
     pub fn add(&mut self, now_ms: u64, requests: u64, input_tokens: u64, output_tokens: u64) {
         let bidx = (now_ms / BUCKET_GRANULARITY_MS) * BUCKET_GRANULARITY_MS;
         let slot = ((now_ms / BUCKET_GRANULARITY_MS) as usize) % self.buckets.len();

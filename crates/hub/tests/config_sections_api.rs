@@ -34,10 +34,8 @@ async fn start() -> String {
         Quirks::none(),
         http.clone(),
     ));
-    let live = Arc::new(LiveProvider::new(
-        stub,
-        Arc::new(hub::adapters::quota::NoopQuota),
-    ));
+    let quota = Arc::new(hub::adapters::quota::InMemoryQuota::new(vec![]));
+    let live = Arc::new(LiveProvider::new(stub, quota.clone()).with_request_log(read.clone()));
     let repo_cfg: Arc<dyn ConfigRepository> =
         Arc::new(InMemoryConfigRepository::new(hub::config::Config::default()));
     let oauth = Arc::new(OAuthSessionStore::new());
@@ -97,9 +95,7 @@ async fn start() -> String {
             ),
             Arc::new(hub::adapters::pricing::PricingSnapshot::default()),
         )),
-        quota_status: Arc::new(GetQuotaStatus::new(Arc::new(
-            hub::adapters::quota::InMemoryQuota::new(vec![]),
-        ))),
+        quota_status: Arc::new(GetQuotaStatus::new(quota)),
         account_usage: Arc::new(GetAccountUsage::new(
             Arc::new(std::collections::HashMap::new()),
             read,
@@ -268,7 +264,7 @@ async fn a_quota_limit_too_large_to_store_is_refused() {
     let put = async |limit: u64, field: &str| {
         let r = http
             .put(format!("{base}/api/admin/quota"))
-            .json(&json!({"quota": [{"provider": "base", "window": "1h", field: limit}]}))
+            .json(&json!({"quota": [{"provider": "base", "window": "rolling:1h", field: limit}]}))
             .send()
             .await
             .unwrap();
@@ -286,13 +282,51 @@ async fn a_quota_limit_too_large_to_store_is_refused() {
     }
 }
 
+/// Saved rules used to wait for a restart, and a window the hub could not
+/// read was saved and then kept it from starting.
+#[tokio::test]
+async fn quota_rules_apply_on_save_and_bad_windows_are_refused() {
+    let base = start().await;
+    let http = reqwest::Client::new();
+    let put = async |window: &str| {
+        let rule = json!({"provider": "base", "window": window, "max_requests": 5});
+        http.put(format!("{base}/api/admin/quota"))
+            .json(&json!({"quota": [rule]}))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
+    };
+    for bad in [
+        "1h",
+        "rolling:x",
+        "rolling:0s",
+        "rolling:400d",
+        "calendar:week",
+    ] {
+        assert_eq!(put(bad).await, 400, "{bad}");
+    }
+    assert_eq!(put("rolling:5h").await, 200);
+    let status: hub_api::QuotaStatusListDto = http
+        .get(format!("{base}/api/admin/quota/status"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(status.quotas.len(), 1);
+    assert_eq!(status.quotas[0].window, "rolling:5h");
+}
+
 /// Deleting a credential that a model target or a quota rule still names
 /// is refused with 409, and the message lists every offender.
 #[tokio::test]
 async fn deleting_a_credential_in_use_returns_409_listing_the_offenders() {
     let base = start().await;
     let c = reqwest::Client::new();
-    let body = json!({"quota": [{"provider": "base", "window": "1h", "max_requests": 5}]});
+    let body = json!({"quota": [{"provider": "base", "window": "rolling:1h", "max_requests": 5}]});
     let r = c
         .put(format!("{base}/api/admin/quota"))
         .json(&body)

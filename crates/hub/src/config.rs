@@ -56,6 +56,8 @@ pub struct RouterSettings {
 pub const MAX_RETRIES: u32 = 5;
 /// Highest `RouterSettings::request_timeout_secs` accepted.
 pub const MAX_REQUEST_TIMEOUT_SECS: u64 = 3600;
+/// A rolling window keeps one counter per minute in memory.
+pub const MAX_QUOTA_WINDOW_MS: u64 = 366 * 24 * 60 * 60 * 1_000;
 
 /// One upstream account or key: who the proxy is when it talks to that
 /// upstream. Per-model settings (thinking, wire format) live on a
@@ -598,7 +600,7 @@ pub enum RoutingStrategy {
     RoundRobin,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QuotaRule {
     pub provider: String,
@@ -694,6 +696,13 @@ impl Config {
             )));
         }
         for (i, rule) in self.quota.iter().enumerate() {
+            // A window the hub cannot read would stop its next start.
+            let window_ms = rule.to_domain()?.window.duration_ms();
+            if !(1..=MAX_QUOTA_WINDOW_MS).contains(&window_ms) {
+                return Err(ConfigError::Validation(format!(
+                    "quota rule {i}: window must be longer than 0 and at most 366 days"
+                )));
+            }
             for (field, limit) in [
                 ("max_requests", rule.max_requests),
                 ("max_input_tokens", rule.max_input_tokens),

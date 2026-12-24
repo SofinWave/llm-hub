@@ -906,6 +906,12 @@ mod tests {
             crate::domain::quota::QuotaCheck::Ok
         }
         fn record(&self, _: &str, _: &crate::domain::RequestUsage) {}
+        fn set_rules(
+            &self,
+            _: Vec<crate::domain::quota::QuotaConfig>,
+            _: &[crate::application::ports::QuotaSeedRow],
+        ) {
+        }
         fn snapshot(&self) -> Vec<crate::domain::quota::QuotaSnapshot> {
             vec![]
         }
