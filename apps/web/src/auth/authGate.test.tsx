@@ -9,31 +9,31 @@ const unauthorized = () =>
 
 describe("Auth gate", () => {
   it("sends a signed-out visitor to the login page", async () => {
-    const { router } = renderApp("/admin/status", {
+    const { router } = renderApp("/app/admin/status", {
       "GET /auth/me": unauthorized,
     });
     expect(
       await screen.findByRole("button", { name: "Sign in" }),
     ).toBeInTheDocument();
-    expect(router.history.location.pathname).toBe("/admin/login");
-    expect(router.state.location.search).toEqual({ redirect: "/status" });
+    expect(router.history.location.pathname).toBe("/app/login");
+    expect(router.state.location.search).toEqual({ redirect: "/admin/status" });
   });
 
   it("sends the user to the login page when a request answers 401", async () => {
-    const { router } = renderApp("/admin/status", {
+    const { router } = renderApp("/app/admin/status", {
       "GET /api/admin/status": unauthorized,
       "GET /api/admin/usage/summary": unauthorized,
       "GET /api/admin/requests/recent": unauthorized,
     });
     await waitFor(() =>
-      expect(router.history.location.pathname).toBe("/admin/login"),
+      expect(router.history.location.pathname).toBe("/app/login"),
     );
   });
 
   it("signs out from the sidebar", async () => {
     const user = userEvent.setup();
     let calls = 0;
-    const { router } = renderApp("/admin/status", {
+    const { router } = renderApp("/app/admin/status", {
       "GET /api/admin/status": () => json({}),
       "GET /api/admin/usage/summary": () =>
         json({ from_ms: 0, to_ms: 0, daily: [], models: [] }),
@@ -47,7 +47,7 @@ describe("Auth gate", () => {
     expect(await screen.findByText("admin")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() =>
-      expect(router.history.location.pathname).toBe("/admin/login"),
+      expect(router.history.location.pathname).toBe("/app/login"),
     );
     expect(calls).toBe(1);
   });
@@ -55,7 +55,7 @@ describe("Auth gate", () => {
   it("offers a retry when the session check fails for another reason", async () => {
     const user = userEvent.setup();
     let up = false;
-    const { router } = renderApp("/admin/settings/account", {
+    const { router } = renderApp("/app/settings/account", {
       "GET /auth/me": () =>
         up
           ? json(adminMe)
@@ -64,7 +64,7 @@ describe("Auth gate", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "database is down",
     );
-    expect(router.history.location.pathname).toBe("/admin/settings/account");
+    expect(router.history.location.pathname).toBe("/app/settings/account");
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
 
     up = true;
@@ -77,7 +77,7 @@ describe("Auth gate", () => {
     async (status) => {
       let calls = 0;
       renderApp(
-        "/admin/settings/account",
+        "/app/settings/account",
         {
           "GET /auth/me": () => {
             calls += 1;
@@ -96,7 +96,7 @@ describe("Auth gate", () => {
   it("repeats a session check that failed on the server or the network", async () => {
     let calls = 0;
     renderApp(
-      "/admin/settings/account",
+      "/app/settings/account",
       {
         "GET /auth/me": () => {
           calls += 1;
@@ -113,21 +113,21 @@ describe("Auth gate", () => {
 
   it("stays signed in and says so when signing out fails", async () => {
     const user = userEvent.setup();
-    const { router } = renderApp("/admin/settings/account", {
+    const { router } = renderApp("/app/settings/account", {
       "POST /auth/logout": () =>
         json({ error: "database is down" }, { status: 503 }),
     });
     await user.click(await screen.findByRole("button", { name: "Sign out" }));
     expect(await screen.findByText("Not signed out")).toBeInTheDocument();
     expect(screen.getByText("database is down")).toBeInTheDocument();
-    expect(router.history.location.pathname).toBe("/admin/settings/account");
+    expect(router.history.location.pathname).toBe("/app/settings/account");
     expect(screen.getByText("Profile")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled();
   });
 
   it("counts an already ended session as signed out", async () => {
     const user = userEvent.setup();
-    const { router } = renderApp("/admin/settings/account", {
+    const { router } = renderApp("/app/settings/account", {
       "POST /auth/logout": unauthorized,
     });
     await user.click(await screen.findByRole("button", { name: "Sign out" }));

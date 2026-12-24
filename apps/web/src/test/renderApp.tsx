@@ -32,7 +32,7 @@ export const adminMe: MeResponse = {
 };
 
 /**
- * Renders the full app at `path` (e.g. "/admin/status") against faked routes.
+ * Renders the full app at `path` (e.g. "/app/admin/status") against faked routes.
  * `GET /auth/me` answers with `adminMe` unless `routes` overrides it.
  * Failures are not retried; pass `defaultOptions` to test the app's own policy.
  */

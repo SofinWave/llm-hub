@@ -56,7 +56,8 @@ const summary: Summary = {
 
 function setup(body: Summary) {
   const queries: URLSearchParams[] = [];
-  const view = renderApp("/admin/usage", {
+  const view = renderApp("/app/admin/usage", {
+    "GET /api/admin/users": () => json([]),
     "GET /api/admin/usage/summary": (req) => {
       queries.push(new URL(req.url).searchParams);
       return json<Summary>(body);
@@ -87,7 +88,7 @@ describe("Usage screen", () => {
     const main = within(screen.getByRole("main"));
     expect(
       main.getByRole("link", { name: "Balances & limits" }),
-    ).toHaveAttribute("href", "/admin/balances");
+    ).toHaveAttribute("href", "/app/admin/balances");
   });
 
   it("sorts models by cost (default) and by tokens", async () => {
@@ -145,7 +146,8 @@ describe("Usage screen", () => {
   it("recovers from a failure and refreshes on demand", async () => {
     const user = userEvent.setup();
     let calls = 0;
-    renderApp("/admin/usage", {
+    renderApp("/app/admin/usage", {
+      "GET /api/admin/users": () => json([]),
       "GET /api/admin/usage/summary": () => {
         calls += 1;
         return calls === 1

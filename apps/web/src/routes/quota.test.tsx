@@ -19,7 +19,7 @@ const noUsage = {
 function setup(current: ConfigPayload, status = 200, message = "") {
   const user = userEvent.setup();
   const bodies: Section[] = [];
-  const view = renderApp("/admin/quota", {
+  const view = renderApp("/app/admin/quota", {
     ...noUsage,
     "GET /api/admin/config": () => json<ConfigPayload>(current),
     "PUT /api/admin/quota": async (req) => {
@@ -198,7 +198,7 @@ describe("Quota screen", () => {
   it("offers no editor until the config loads, and retries", async () => {
     const user = userEvent.setup();
     let allowed = false;
-    renderApp("/admin/quota", {
+    renderApp("/app/admin/quota", {
       ...noUsage,
       "GET /api/admin/config": () =>
         allowed
@@ -262,7 +262,7 @@ describe("Quota screen", () => {
       );
 
     function setupUsage(routes = {}) {
-      renderApp("/admin/quota", {
+      renderApp("/app/admin/quota", {
         "GET /api/admin/config": () =>
           json<ConfigPayload>({ ...config, quota: [rule] }),
         "GET /api/admin/quota/status": () => json({ quotas: [counter()] }),

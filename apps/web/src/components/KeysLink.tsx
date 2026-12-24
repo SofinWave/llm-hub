@@ -9,7 +9,7 @@ export function KeysLink() {
   if (!useCan("keys.manage")) return null;
   return (
     <Button size="sm" variant="outline" asChild>
-      <Link to="/settings/keys">
+      <Link to="/keys">
         <KeySquare aria-hidden />
         {t("Manage keys")}
       </Link>

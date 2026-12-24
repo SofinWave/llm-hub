@@ -15,7 +15,7 @@ function setup(login: (req: Request) => Response | Promise<Response>) {
   const user = userEvent.setup();
   const bodies: Schemas["LoginRequest"][] = [];
   let signedIn = false;
-  const view = renderApp("/admin/login?redirect=%2Fsettings", {
+  const view = renderApp("/app/login?redirect=%2Fsettings", {
     "GET /auth/me": () =>
       signedIn ? json<Schemas["MeResponse"]>(adminMe) : unauthorized(),
     "POST /auth/login": async (req) => {
@@ -43,7 +43,7 @@ describe("Login screen", () => {
     );
     await signIn(user);
     await waitFor(() =>
-      expect(router.history.location.pathname).toBe("/admin/settings/account"),
+      expect(router.history.location.pathname).toBe("/app/settings/account"),
     );
     expect(bodies).toEqual([{ username: "admin", password: "hunter22" }]);
   });
@@ -54,7 +54,7 @@ describe("Login screen", () => {
     expect(
       await screen.findByText("Wrong username or password"),
     ).toBeInTheDocument();
-    expect(router.history.location.pathname).toBe("/admin/login");
+    expect(router.history.location.pathname).toBe("/app/login");
   });
 
   it("says so when rate-limited", async () => {

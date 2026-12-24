@@ -18,23 +18,27 @@ export type CollectedUsageFilter = {
   source?: string;
   model?: string;
   project?: string;
+  user?: number;
 };
 
 export const queryKeys = {
   status: ["status"],
   config: ["config"],
   credentialKinds: ["credential-kinds"],
-  requests: (limit: number, offset: number, key?: number) =>
-    ["requests", limit, offset, key ?? null] as const,
-  usage: (from: number, to: number) => ["usage", from, to] as const,
+  requests: (limit: number, offset: number, user?: number, key?: number) =>
+    ["requests", limit, offset, user ?? null, key ?? null] as const,
+  usage: (from: number, to: number, user?: number) =>
+    ["usage", from, to, user ?? null] as const,
   collectedUsage: (from: number, to: number, filter: CollectedUsageFilter) =>
     ["collected-usage", from, to, filter] as const,
   accountUsage: ["account-usage"],
   quotaStatus: ["quota-status"],
   extension: ["extension"],
   mcpTools: ["mcp", "tools"],
-  mcpCalls: ["mcp", "calls"],
+  mcpCalls: (user?: number) => ["mcp", "calls", user ?? null] as const,
+  myModels: ["config", "my-models"],
   keys: ["keys"],
+  userKeys: (user: number) => ["keys", user] as const,
   newKeySecrets: ["new-key-secrets"],
   users: ["users"],
   roles: ["roles"],
@@ -253,45 +257,46 @@ export const useUpdateSettings = () =>
     unwrap(await api.PUT("/api/admin/settings", { body })),
   );
 
+/** Whose rows to read (missing: all the caller may see), and how often. */
+type Scope = {
+  user?: number;
+  enabled?: boolean;
+  refetchInterval?: number | false;
+};
+
 export function useRecentRequests(
   limit: number,
   offset: number,
-  key?: number,
-  options?: { enabled?: boolean; refetchInterval?: number | false },
+  { user, key, ...options }: Scope & { key?: number } = {},
 ) {
   return useQuery({
-    queryKey: queryKeys.requests(limit, offset, key),
+    queryKey: queryKeys.requests(limit, offset, user, key),
     queryFn: async () =>
       unwrap(
         await api.GET("/api/admin/requests/recent", {
-          params: {
-            query:
-              key === undefined ? { limit, offset } : { limit, offset, key },
-          },
+          params: { query: { limit, offset, user, key } },
         }),
       ),
     placeholderData: keepPreviousData,
-    enabled: options?.enabled,
-    refetchInterval: options?.refetchInterval,
+    ...options,
   });
 }
 
 export function useUsageSummary(
   from: number,
   to: number,
-  options?: { enabled?: boolean; refetchInterval?: number | false },
+  { user, ...options }: Scope = {},
 ) {
   return useQuery({
-    queryKey: queryKeys.usage(from, to),
+    queryKey: queryKeys.usage(from, to, user),
     queryFn: async () =>
       unwrap(
         await api.GET("/api/admin/usage/summary", {
-          params: { query: { from, to } },
+          params: { query: { from, to, user } },
         }),
       ),
     placeholderData: keepPreviousData,
-    enabled: options?.enabled,
-    refetchInterval: options?.refetchInterval,
+    ...options,
   });
 }
 
@@ -370,12 +375,39 @@ export function useSetMcpTool() {
   });
 }
 
-/** The latest calls: the user's own, or everyone's with `usage.read_all`. */
-export function useMcpCalls() {
+/** The latest calls of `user`, or without one of everyone the caller may see. */
+export function useMcpCalls(user?: number) {
   return useQuery({
-    queryKey: queryKeys.mcpCalls,
-    queryFn: async () => unwrap(await api.GET("/api/admin/mcp/calls")),
+    queryKey: queryKeys.mcpCalls(user),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/admin/mcp/calls", { params: { query: { user } } }),
+      ),
     refetchInterval: STATUS_REFRESH_MS,
+  });
+}
+
+/** The model names the user may ask for. Under `config`, so a save asks again. */
+export function useMyModels() {
+  return useQuery({
+    queryKey: queryKeys.myModels,
+    queryFn: async () => unwrap(await api.GET("/api/admin/my-models")),
+  });
+}
+
+/** Another user's keys (`users.manage`). Under `keys`, so a revoke asks again. */
+export function useUserKeys(user: number | undefined) {
+  return useQuery({
+    queryKey: queryKeys.userKeys(user ?? -1),
+    queryFn:
+      user === undefined
+        ? skipToken
+        : async () =>
+            unwrap(
+              await api.GET("/api/admin/users/{id}/keys", {
+                params: { path: { id: user } },
+              }),
+            ),
   });
 }
 
@@ -442,10 +474,12 @@ export const useRevokeKey = () =>
     ),
   );
 
-export function useUsers() {
+/** Users (`users.manage`). Pass `enabled: false` to skip the fetch. */
+export function useUsers(enabled = true) {
   return useQuery({
     queryKey: queryKeys.users,
     queryFn: async () => unwrap(await api.GET("/api/admin/users")),
+    enabled,
   });
 }
 

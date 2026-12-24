@@ -7,6 +7,7 @@ import { adminMe, renderApp } from "@/test/renderApp";
 import { MCP_CLIENTS } from "./mcpClients";
 
 const URL = "http://127.0.0.1:8787/mcp";
+const ADMIN = "/app/admin/integrations";
 const BEARER = "Authorization: Bearer sk-hub-YOUR-KEY";
 
 type Schemas = components["schemas"];
@@ -41,8 +42,9 @@ const calls: Schemas["McpCallList"] = {
   ],
 };
 
-const open = (over: FakeRoutes = {}) =>
-  renderApp("/admin/mcp", {
+const open = (over: FakeRoutes = {}, path = "/app/mcp") =>
+  renderApp(path, {
+    "GET /api/admin/extension": () => json({}, { status: 500 }),
     "GET /api/admin/mcp/tools": () => json(tools()),
     "GET /api/admin/mcp/calls": () => json(calls),
     ...over,
@@ -66,7 +68,7 @@ describe("MCP screen", () => {
     open();
     expect(
       await screen.findByRole("link", { name: "Manage keys" }),
-    ).toHaveAttribute("href", "/admin/settings/keys");
+    ).toHaveAttribute("href", "/app/keys");
   });
 
   it("writes configs the apps can read", () => {
@@ -88,12 +90,15 @@ describe("MCP screen", () => {
   it("turns a tool off", async () => {
     const user = userEvent.setup();
     const sent: unknown[] = [];
-    open({
-      "PUT /api/admin/mcp/tools/muse_list_videos": async (req) => {
-        sent.push(await req.json());
-        return json(tools(false));
+    open(
+      {
+        "PUT /api/admin/mcp/tools/muse_list_videos": async (req) => {
+          sent.push(await req.json());
+          return json(tools(false));
+        },
       },
-    });
+      ADMIN,
+    );
     const tool = await screen.findByRole("switch", {
       name: "List recent videos",
     });
@@ -106,22 +111,23 @@ describe("MCP screen", () => {
 
   it("says why a tool could not be turned off", async () => {
     const user = userEvent.setup();
-    open({
-      "PUT /api/admin/mcp/tools/muse_list_videos": () =>
-        json({ error: "database is down" }, { status: 503 }),
-    });
+    open(
+      {
+        "PUT /api/admin/mcp/tools/muse_list_videos": () =>
+          json({ error: "database is down" }, { status: 503 }),
+      },
+      ADMIN,
+    );
     const tool = await screen.findByRole("switch", {
       name: "List recent videos",
     });
     await user.click(tool);
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "database is down",
-    );
+    expect(await screen.findByText(/database is down/)).toBeInTheDocument();
     expect(tool).toBeChecked();
   });
 
   it("lists who called what and how it went", async () => {
-    open();
+    open({}, ADMIN);
     const failed = within(await screen.findByRole("row", { name: /ann/ }));
     expect(failed.getByText("laptop")).toBeInTheDocument();
     expect(failed.getByText("Failed")).toBeInTheDocument();
@@ -132,15 +138,19 @@ describe("MCP screen", () => {
     ).toBeInTheDocument();
   });
 
-  it("only shows, to a user who may just use MCP, their own part", async () => {
+  it("shows the user their own calls, and which tools are on", async () => {
+    let asked: string | null = null;
     open({
-      "GET /auth/me": () => json({ ...adminMe, permissions: ["mcp.use"] }),
-      "GET /api/admin/mcp/calls": () => json({ calls: [] }),
+      "GET /api/admin/mcp/calls": (req) => {
+        asked = new globalThis.URL(req.url).searchParams.get("user");
+        return json({ calls: [] });
+      },
+      "GET /api/admin/mcp/tools": () => json(tools(false)),
     });
     expect(await screen.findByText("No calls yet.")).toBeInTheDocument();
-    expect(
-      await screen.findByRole("switch", { name: "List recent videos" }),
-    ).toBeDisabled();
-    expect(screen.queryByRole("link", { name: "Manage keys" })).toBeNull();
+    expect(asked).toBe(String(adminMe.id));
+    expect(await screen.findByText("Off")).toBeInTheDocument();
+    expect(screen.getByText("On")).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).toBeNull();
   });
 });

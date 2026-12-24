@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMcpCalls, useMcpTools, useSetMcpTool } from "@/api/queries";
-import { useCan } from "@/auth/session";
+import { useMyId } from "@/auth/session";
 import { ChoiceGroup } from "@/components/common/ChoiceGroup";
 import { CopyBlock } from "@/components/common/CopyBlock";
 import { ErrorBanner } from "@/components/ErrorBanner";
@@ -75,16 +75,19 @@ const TOOL_TITLES: Record<string, string> = {
   muse_bridge_status: t("Check the browser connection"),
 };
 
-function ToolsSection() {
+export function ToolsSection({ editable }: { editable?: boolean }) {
   const tools = useMcpTools();
   const set = useSetMcpTool();
-  const canSet = useCan("settings.write");
   return (
     <SectionCard
       title={t("Tools")}
-      description={t(
-        "What connected apps may use. Turning a tool off applies to everyone at once.",
-      )}
+      description={
+        editable
+          ? t(
+              "What connected apps may use. Turning a tool off applies to everyone at once.",
+            )
+          : t("What connected apps may use.")
+      }
     >
       {tools.error && (
         <ErrorBanner error={tools.error} onRetry={() => void tools.refetch()} />
@@ -104,14 +107,20 @@ function ToolsSection() {
                   {tool.name}
                 </code>
               </div>
-              <Switch
-                aria-label={title}
-                checked={tool.enabled}
-                disabled={!canSet || set.isPending}
-                onCheckedChange={(enabled) =>
-                  set.mutate({ name: tool.name, enabled })
-                }
-              />
+              {editable ? (
+                <Switch
+                  aria-label={title}
+                  checked={tool.enabled}
+                  disabled={set.isPending}
+                  onCheckedChange={(enabled) =>
+                    set.mutate({ name: tool.name, enabled })
+                  }
+                />
+              ) : (
+                <Badge variant={tool.enabled ? "secondary" : "outline"}>
+                  {tool.enabled ? t("On") : t("Off")}
+                </Badge>
+              )}
             </li>
           );
         })}
@@ -120,9 +129,10 @@ function ToolsSection() {
   );
 }
 
-function CallsSection() {
-  const calls = useMcpCalls();
-  const everyone = useCan("usage.read_all");
+/** The calls of `user`, or without one of everyone. */
+export function CallsSection({ user }: { user?: number }) {
+  const calls = useMcpCalls(user);
+  const everyone = user === undefined;
   return (
     <SectionCard
       title={t("Recent calls")}
@@ -182,6 +192,7 @@ function CallsSection() {
 }
 
 export function McpScreen() {
+  const me = useMyId();
   return (
     <div className="space-y-6">
       <PageHeader
@@ -192,7 +203,7 @@ export function McpScreen() {
       />
       <ConnectSection />
       <ToolsSection />
-      <CallsSection />
+      <CallsSection user={me} />
     </div>
   );
 }

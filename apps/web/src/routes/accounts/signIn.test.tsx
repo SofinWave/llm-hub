@@ -76,7 +76,7 @@ function renderSignIn(extra: FakeRoutes, opts: { fakeTimers?: boolean } = {}) {
     opts.fakeTimers ? { advanceTimers: vi.advanceTimersByTime } : {},
   );
   let configFetches = 0;
-  const view = renderApp("/admin/credentials", {
+  const view = renderApp("/app/admin/credentials", {
     "GET /api/admin/config": () => {
       configFetches += 1;
       return json<ConfigPayload>(signInConfig);

@@ -1,13 +1,18 @@
+import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import {
   useCreateUser,
   usePermissionCatalogue,
+  useRevokeKey,
   useRoles,
   useUpdateUser,
+  useUserKeys,
   useUsers,
 } from "@/api/queries";
 import type { components } from "@/api/schema";
+import { useCan } from "@/auth/session";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PasswordInput } from "@/components/common/PasswordInput";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { notifySaved } from "@/components/notify";
@@ -39,12 +44,15 @@ import { formatDateTime } from "@/lib/format";
 import { FieldHelpProvider } from "./accounts/FieldHelpPanel";
 import { Field } from "./accounts/fields";
 import { USER_HELP } from "./formHelp";
+import { keyStatus } from "./keys";
 import { RolesField } from "./RolesField";
 
 type Schemas = components["schemas"];
 type User = Schemas["UserPayload"];
 
 const MIN_PASSWORD = 8;
+/** Seeded by the hub: what someone who only uses it needs. */
+const USER_ROLE = "user";
 
 function Names({ names }: { names: string[] }) {
   if (names.length === 0)
@@ -124,7 +132,10 @@ function CreateUserDialog({
   const create = useCreateUser();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [roles, setRoles] = useState<string[]>([]);
+  // Most people only use the hub, so that is where a new user starts.
+  const [chosen, setRoles] = useState<string[]>();
+  const roles =
+    chosen ?? options.roleNames.filter((name) => name === USER_ROLE);
   const [permissions, setPermissions] = useState<string[]>([]);
 
   const submit = (e: FormEvent) => {
@@ -194,6 +205,9 @@ function UserDialog({
   const active = useUpdateUser();
   const [roles, setRoles] = useState(user.roles);
   const [permissions, setPermissions] = useState(user.permissions);
+  const canRead = useCan("usage.read");
+  const canReadAll = useCan("usage.read_all");
+  const seesUsage = canRead && canReadAll;
   const [resetting, setResetting] = useState(false);
 
   if (resetting)
@@ -242,10 +256,18 @@ function UserDialog({
         >
           {user.is_active ? t("Deactivate") : t("Activate")}
         </Button>
+        {seesUsage && (
+          <Button size="sm" variant="outline" asChild>
+            <Link to="/admin/usage" search={{ user: user.id }}>
+              {t("View usage")}
+            </Link>
+          </Button>
+        )}
       </div>
       {active.error && (
         <ErrorBanner error={active.error} title={t("Not saved")} />
       )}
+      <UserKeys user={user} />
       <FieldHelpProvider>
         <form className="space-y-4" onSubmit={submit}>
           <AccessFields
@@ -266,6 +288,74 @@ function UserDialog({
         </form>
       </FieldHelpProvider>
     </DialogContent>
+  );
+}
+
+/** The user's keys, to look at and revoke; only they can make one. */
+function UserKeys({ user }: { user: User }) {
+  const { data, error, refetch } = useUserKeys(user.id);
+  const revoke = useRevokeKey();
+  const [revoking, setRevoking] = useState<Schemas["ApiKeyPayload"] | null>(
+    null,
+  );
+  const now = Date.now();
+  return (
+    <section aria-label={t("Keys")} className="space-y-2 border-b pb-4">
+      <h3 className="font-medium text-sm">{t("Keys")}</h3>
+      {error && <ErrorBanner error={error} onRetry={() => void refetch()} />}
+      {data?.length === 0 && (
+        <p className="text-muted-foreground text-sm">{t("No keys yet")}</p>
+      )}
+      <ul className="max-h-44 divide-y overflow-y-auto">
+        {data?.map((key) => (
+          <li
+            key={key.id}
+            className="flex items-center justify-between gap-3 py-2"
+          >
+            <div className="min-w-0">
+              <p className="truncate text-sm">{key.name}</p>
+              <p className="text-muted-foreground text-xs">
+                {key.last_used_at_ms == null
+                  ? t("Never used")
+                  : t("Last used {when}", {
+                      when: formatDateTime(key.last_used_at_ms),
+                    })}
+              </p>
+            </div>
+            {key.revoked_at_ms == null ? (
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label={t("Revoke {name}", { name: key.name })}
+                onClick={() => {
+                  revoke.reset();
+                  setRevoking(key);
+                }}
+              >
+                {t("Revoke")}
+              </Button>
+            ) : (
+              <Badge variant="outline">{keyStatus(key, now)}</Badge>
+            )}
+          </li>
+        ))}
+      </ul>
+      <ConfirmDialog
+        open={revoking !== null}
+        onOpenChange={(open) => !open && setRevoking(null)}
+        title={t("Revoke {name}?", { name: revoking?.name ?? "key" })}
+        description={t("Requests with this key stop working right away.")}
+        confirmLabel={t("Revoke")}
+        destructive
+        pending={revoke.isPending}
+        error={revoke.error}
+        errorTitle={t("Not revoked")}
+        onConfirm={() => {
+          if (revoking)
+            revoke.mutate(revoking.id, { onSuccess: () => setRevoking(null) });
+        }}
+      />
+    </section>
   );
 }
 

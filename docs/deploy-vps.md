@@ -4,7 +4,7 @@ The VPS runs four containers from `deploy/compose.yml`:
 
 | service    | what it does                                                        | reachable from |
 |------------|---------------------------------------------------------------------|----------------|
-| `caddy`    | web UI at `/admin`, proxies the rest to the hub (plain HTTP)            | the shared edge proxy |
+| `caddy`    | web UI at `/app`, proxies the rest to the hub (plain HTTP)            | the shared edge proxy |
 | `proxy`    | the hub (`llm-hub`), non-root, read-only root FS                    | Caddy only     |
 | `postgres` | config, users, keys, request log, pricing                           | hub and backup |
 | `backup`   | a `pg_dump` per day into `shared/backups/db`, kept 14 days          | —              |
@@ -106,7 +106,7 @@ After changing a value on Infisical, run `mise run vps:up`.
 
 ## 3. First sign-in and a virtual key
 
-1. Open `https://<your domain>/admin/` and sign in with `LLM_HUB_ADMIN_USERNAME` /
+1. Open `https://<your domain>/app/` and sign in with `LLM_HUB_ADMIN_USERNAME` /
    `LLM_HUB_ADMIN_PASSWORD`. The admin is created only while the database has no users; change the
    password in the web UI afterwards.
 2. Add credentials and models (or import them, step 4).

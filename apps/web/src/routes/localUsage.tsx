@@ -5,7 +5,9 @@ import {
   useCollectedUsageSummary,
 } from "@/api/queries";
 import type { components } from "@/api/schema";
+import { useMyId } from "@/auth/session";
 import { FilterSelect } from "@/components/common/FilterSelect";
+import { UserFilter, useUserFilter } from "@/components/common/UserFilter";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ListEmpty } from "@/components/ListEmpty";
 import { PageHeader } from "@/components/PageHeader";
@@ -293,13 +295,29 @@ function Filters({
   );
 }
 
-export function LocalUsageScreen() {
+/** What the signed-in user's own machines sent. */
+export function MyLocalUsageScreen() {
+  return <LocalUsage user={useMyId()} />;
+}
+
+/** What everyone's machines sent, or one user's. */
+export function AllLocalUsageScreen() {
+  return <LocalUsage user={useUserFilter()} everyone />;
+}
+
+function LocalUsage({
+  user,
+  everyone,
+}: {
+  user: number | undefined;
+  everyone?: boolean;
+}) {
   const [range, setRange] = useState<Range>("30 days");
   const [filter, setFilter] = useState<CollectedUsageFilter>({});
   const today = startOfToday();
   const { from, to } = useMemo(() => rangeWindow(range, today), [range, today]);
   const { data, error, isPending, isFetching, refetch } =
-    useCollectedUsageSummary(from, to, filter);
+    useCollectedUsageSummary(from, to, { ...filter, user });
   const newestFirst = useMemo(() => [...(data?.daily ?? [])].reverse(), [data]);
   const filtered = Object.values(filter).some((v) => v !== undefined);
 
@@ -312,6 +330,7 @@ export function LocalUsageScreen() {
         )}
         actions={
           <>
+            {everyone && <UserFilter onChange={() => setFilter({})} />}
             <ToggleGroup
               type="single"
               variant="outline"

@@ -39,7 +39,7 @@ function setup(total: number, firstPage: Item[] = []) {
     offset: string | null;
     key: string | null;
   }[] = [];
-  const view = renderApp("/admin/requests", {
+  const view = renderApp("/app/requests", {
     "GET /api/admin/keys": () => json<Schemas["ApiKeyPayload"][]>(keys),
     "GET /api/admin/requests/recent": (req) => {
       const q = new URL(req.url).searchParams;
@@ -173,7 +173,7 @@ describe("Requests screen", () => {
   it("moves to the last page when the log shrinks past the offset", async () => {
     let total = 120;
     const offsets: string[] = [];
-    const view = renderApp("/admin/requests", {
+    const view = renderApp("/app/requests", {
       "GET /api/admin/keys": () => json<Schemas["ApiKeyPayload"][]>(keys),
       "GET /api/admin/requests/recent": (req) => {
         const offset = Number(new URL(req.url).searchParams.get("offset"));
@@ -278,7 +278,7 @@ describe("Requests screen", () => {
   });
 
   it("does not offer the key filter without keys.manage", async () => {
-    renderApp("/admin/requests", {
+    renderApp("/app/requests", {
       "GET /auth/me": () =>
         json<Schemas["MeResponse"]>({
           id: 2,
@@ -295,7 +295,7 @@ describe("Requests screen", () => {
   it("clears the key filter from an empty result", async () => {
     const user = userEvent.setup();
     const seen: (string | null)[] = [];
-    const { router } = renderApp("/admin/requests?key=9", {
+    const { router } = renderApp("/app/requests?key=9", {
       "GET /api/admin/keys": () => json(keys),
       "GET /api/admin/requests/recent": (req) => {
         const key = new URL(req.url).searchParams.get("key");
@@ -319,7 +319,7 @@ describe("Requests screen", () => {
   it("shows a failure and loads on retry", async () => {
     const user = userEvent.setup();
     let up = false;
-    renderApp("/admin/requests", {
+    renderApp("/app/requests", {
       "GET /api/admin/keys": () => json(keys),
       "GET /api/admin/requests/recent": () =>
         up

@@ -6,18 +6,10 @@ import { adminMe, renderApp } from "@/test/renderApp";
 import { CONNECT_TOOLS } from "./connectTools";
 
 const ORIGIN = window.location.origin;
-const target = { credential: "a", model: "x" };
-const config = {
-  port: 8787,
-  credentials: [],
-  models: [
-    { name: "glm-*", targets: [target] },
-    { name: "smart", targets: [target] },
-    { name: "fast", targets: [target] },
-  ],
-};
-const open = () =>
-  renderApp("/admin/connect", { "GET /api/admin/config": () => json(config) });
+const open = (path = "/app/connect") =>
+  renderApp(path, {
+    "GET /api/admin/my-models": () => json(["glm-*", "smart", "fast"]),
+  });
 const tool = (id: string) => {
   const found = CONNECT_TOOLS.find((c) => c.id === id);
   if (!found) throw new Error(id);
@@ -78,12 +70,18 @@ describe("Connect screen", () => {
     );
   });
 
-  it("works for someone who may not read the config", async () => {
-    renderApp("/admin/connect", {
+  it("starts on the model a link names", async () => {
+    open("/app/connect?model=fast");
+    const command = await screen.findByLabelText("Command for Claude Code");
+    await waitFor(() =>
+      expect(command).toHaveTextContent("ANTHROPIC_MODEL=fast "),
+    );
+  });
+
+  it("asks for a name when the user has no models", async () => {
+    renderApp("/app/connect", {
       "GET /auth/me": () => json({ ...adminMe, permissions: [] }),
-      "GET /api/admin/config": () => {
-        throw new Error("must not be asked");
-      },
+      "GET /api/admin/my-models": () => json([]),
     });
     expect(await screen.findByLabelText("Model name")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Manage keys" })).toBeNull();

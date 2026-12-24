@@ -139,14 +139,14 @@ export function RolesScreen() {
                   className="cursor-pointer"
                   onClick={() =>
                     void navigate({
-                      to: "/settings/roles/$roleId",
+                      to: "/admin/roles/$roleId",
                       params: { roleId: String(role.id) },
                     })
                   }
                 >
                   <TableCell>
                     <Link
-                      to="/settings/roles/$roleId"
+                      to="/admin/roles/$roleId"
                       params={{ roleId: String(role.id) }}
                       className="font-medium underline-offset-4 hover:underline"
                       onClick={(e) => e.stopPropagation()}
@@ -173,7 +173,7 @@ export function RolesScreen() {
 }
 
 export function RoleScreen() {
-  const { roleId } = useParams({ from: "/app/settings/roles/$roleId" });
+  const { roleId } = useParams({ from: "/app/admin/roles/$roleId" });
   return <RoleDetail key={roleId} id={Number(roleId)} />;
 }
 
@@ -213,7 +213,7 @@ function RoleDetail({ id }: { id: number }) {
   return (
     <>
       <UnsavedGuard dirty={dirty} />
-      <BackLink to="/settings/roles" label={t("Roles")} />
+      <BackLink to="/admin/roles" label={t("Roles")} />
       {roles.error && (
         <ErrorBanner error={roles.error} onRetry={() => void roles.refetch()} />
       )}
@@ -305,7 +305,7 @@ function RoleDetail({ id }: { id: number }) {
         onConfirm={() =>
           remove.mutate(id, {
             onSuccess: () =>
-              void navigate({ to: "/settings/roles", replace: true }),
+              void navigate({ to: "/admin/roles", replace: true }),
           })
         }
       />

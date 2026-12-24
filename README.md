@@ -87,7 +87,7 @@ upgrades and restores.
 The project uses [mise](https://mise.jdx.dev/) for development, install, and Docker tasks:
 
 ```bash
-mise run local:docker:up     # Dev stack in Docker (dev Postgres, hot reload) — http://127.0.0.1:8788/admin/
+mise run local:docker:up     # Dev stack in Docker (dev Postgres, hot reload) — http://127.0.0.1:8788/app/
 mise run local:docker:down   # Stop the dev stack
 mise run dev:hub-tui         # Run hub-tui against the dev proxy
 mise run dev:import          # Import the prod SQLite DBs into the dev Postgres

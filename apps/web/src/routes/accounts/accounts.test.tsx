@@ -24,7 +24,7 @@ const baseRoutes: FakeRoutes = {
 
 function renderAccounts(extra: FakeRoutes = {}) {
   const user = userEvent.setup();
-  const view = renderApp("/admin/credentials", { ...baseRoutes, ...extra });
+  const view = renderApp("/app/admin/credentials", { ...baseRoutes, ...extra });
   return { user, ...view };
 }
 

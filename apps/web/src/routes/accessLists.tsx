@@ -12,7 +12,7 @@ const None = () => <p className="text-muted-foreground text-sm">{t("None")}</p>;
 export function PermissionLink({ name }: { name: string }) {
   return (
     <Link
-      to="/settings/permissions/detail"
+      to="/admin/permissions/detail"
       search={{ name }}
       className="font-mono text-xs underline-offset-4 hover:underline"
     >

@@ -1,6 +1,6 @@
+import { useSearch } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
-import { useConfig } from "@/api/queries";
-import { useCan } from "@/auth/session";
+import { useMyModels } from "@/api/queries";
 import { ChoiceGroup } from "@/components/common/ChoiceGroup";
 import { CopyBlock } from "@/components/common/CopyBlock";
 import { KeysLink } from "@/components/KeysLink";
@@ -17,36 +17,37 @@ const OTHER = "other";
 const TYPED = "type a name";
 
 export function ConnectScreen() {
-  const canRead = useCan("credentials.read");
+  const { model } = useSearch({ from: "/app/connect" });
+  const { data } = useMyModels();
+  // The guide is of use without the list, so it does not wait for it.
+  const names = (data ?? []).filter((name) => !isWildcard(name));
   return (
     <div className="space-y-6">
       <PageHeader
         title={t("Connect a tool")}
         description={t(
-          "Point a coding tool at the hub, and it uses the models you set up here.",
+          "Point a coding tool at the hub, and it uses the models set up here.",
         )}
       />
-      {canRead ? <WithModelList /> : <Guide names={[]} />}
+      <Guide names={names} asked={model} />
       <Problems />
     </div>
   );
 }
 
-function WithModelList() {
-  const config = useConfig();
-  // The guide is of use without the list, so it does not wait for it.
-  const names = (config.data?.models ?? [])
-    .map((m) => m.name)
-    .filter((name) => !isWildcard(name));
-  return <Guide names={names} />;
-}
-
-function Guide({ names }: { names: readonly string[] }) {
+function Guide({
+  names,
+  asked,
+}: {
+  names: readonly string[];
+  asked: string | undefined;
+}) {
   const origin = window.location.origin;
   const [toolId, setToolId] = useState(CONNECT_TOOLS[0].id);
   const [picked, setPicked] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
-  const choice = picked ?? names[0] ?? TYPED;
+  const linked = names.find((name) => name === asked);
+  const choice = picked ?? linked ?? names[0] ?? TYPED;
   const model = (choice === TYPED ? typed.trim() : choice) || "smart";
   const tool = CONNECT_TOOLS.find((c) => c.id === toolId);
   const label = tool?.label ?? "curl";

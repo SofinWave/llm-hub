@@ -103,7 +103,7 @@ function baseRoutes(overrides: Partial<Record<string, () => Response>> = {}) {
 
 describe("Status screen", () => {
   it("renders uptime and total requests", async () => {
-    renderApp("/admin/status", baseRoutes());
+    renderApp("/app/admin/status", baseRoutes());
 
     expect(await screen.findByText("1h 2m")).toBeInTheDocument();
     expect(screen.getAllByText("42").length).toBeGreaterThanOrEqual(1);
@@ -111,7 +111,7 @@ describe("Status screen", () => {
 
   it("shows operational health, derived rates, shares, and affinity details", async () => {
     renderApp(
-      "/admin/status",
+      "/app/admin/status",
       baseRoutes({
         "GET /api/admin/status": () =>
           json<StatusResponse>({ ...status, managed_by_container: true }),
@@ -130,7 +130,7 @@ describe("Status screen", () => {
 
   it("marks status as degraded when error rate is high", async () => {
     renderApp(
-      "/admin/status",
+      "/app/admin/status",
       baseRoutes({
         "GET /api/admin/status": () =>
           json<StatusResponse>({
@@ -148,7 +148,7 @@ describe("Status screen", () => {
   it("renders 7-day traffic chart and recent activity rows", async () => {
     const user = userEvent.setup();
     renderApp(
-      "/admin/status",
+      "/app/admin/status",
       baseRoutes({
         "GET /api/admin/usage/summary": () =>
           json<UsageSummaryResponse>(populatedUsage),
@@ -178,7 +178,7 @@ describe("Status screen", () => {
 
   it("renders clean empty states when no requests exist yet", async () => {
     renderApp(
-      "/admin/status",
+      "/app/admin/status",
       baseRoutes({
         "GET /api/admin/status": () =>
           json<StatusResponse>({
@@ -216,7 +216,7 @@ describe("Status screen", () => {
     const recentHandler = vi.fn(() =>
       json<RecentRequestsResponse>(emptyRecent),
     );
-    renderApp("/admin/status", {
+    renderApp("/app/admin/status", {
       "GET /api/admin/status": statusHandler,
       "GET /api/admin/usage/summary": usageHandler,
       "GET /api/admin/requests/recent": recentHandler,
@@ -241,7 +241,7 @@ describe("Status screen", () => {
 
   it("shows an error banner when the status request fails", async () => {
     renderApp(
-      "/admin/status",
+      "/app/admin/status",
       baseRoutes({
         "GET /api/admin/status": () =>
           json<components["schemas"]["ErrorEnvelope"]>(
@@ -259,12 +259,12 @@ describe("Status screen", () => {
     const { router } = renderApp("/admin", baseRoutes());
 
     expect(await screen.findByText("1h 2m")).toBeInTheDocument();
-    expect(router.history.location.pathname).toBe("/admin/status");
+    expect(router.history.location.pathname).toBe("/app/admin/status");
   });
 
   it("explains a mostly failing translation layer and unknown labels", async () => {
     renderApp(
-      "/admin/status",
+      "/app/admin/status",
       baseRoutes({
         "GET /api/admin/status": () =>
           json<StatusResponse>({
@@ -290,7 +290,7 @@ describe("Status screen", () => {
     const user = userEvent.setup();
     let up = true;
     renderApp(
-      "/admin/status",
+      "/app/admin/status",
       baseRoutes({
         "GET /api/admin/status": () =>
           up
@@ -315,9 +315,9 @@ describe("Status screen", () => {
     const user = userEvent.setup();
     let reads = 0;
     // No usage or request routes: asking for them would fail the test.
-    renderApp("/admin/status", {
+    renderApp("/app/admin/status", {
       "GET /auth/me": () =>
-        json({ id: 2, username: "ops", permissions: ["credentials.read"] }),
+        json({ id: 2, username: "ops", permissions: ["usage.read_all"] }),
       "GET /api/admin/status": () => {
         reads += 1;
         return json<StatusResponse>(status);
@@ -333,7 +333,7 @@ describe("Status screen", () => {
   it("retries the traffic and activity cards on their own", async () => {
     const user = userEvent.setup();
     let up = false;
-    renderApp("/admin/status", {
+    renderApp("/app/admin/status", {
       "GET /api/admin/status": () => json<StatusResponse>(status),
       "GET /api/admin/usage/summary": () =>
         up
@@ -375,7 +375,7 @@ describe("Status screen", () => {
 
   it("keeps the chart metric when it is pressed again", async () => {
     const user = userEvent.setup();
-    renderApp("/admin/status", baseRoutes());
+    renderApp("/app/admin/status", baseRoutes());
     const requests = await screen.findByRole("radio", { name: "Requests" });
     await user.click(requests);
     expect(requests).toBeChecked();
@@ -388,7 +388,7 @@ describe("Status screen", () => {
     try {
       const user = userEvent.setup();
       renderApp(
-        "/admin/status",
+        "/app/admin/status",
         baseRoutes({
           "GET /api/admin/usage/summary": () =>
             json<UsageSummaryResponse>(populatedUsage),
@@ -422,7 +422,7 @@ describe("Status screen", () => {
     });
     try {
       const windows: number[][] = [];
-      renderApp("/admin/status", {
+      renderApp("/app/admin/status", {
         ...baseRoutes(),
         "GET /api/admin/usage/summary": (req: Request) => {
           const query = new URL(req.url).searchParams;

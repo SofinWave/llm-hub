@@ -43,7 +43,7 @@ type Key = Schemas["ApiKeyPayload"];
 const when = (ms?: number | null, none = "-") =>
   ms == null ? none : formatDateTime(ms);
 
-function keyStatus(key: Key, now: number) {
+export function keyStatus(key: Key, now: number) {
   if (key.revoked_at_ms != null) return t("Revoked");
   if (key.expires_at_ms != null && key.expires_at_ms <= now)
     return t("Expired");

@@ -24,7 +24,7 @@ function setup() {
   let keys: Key[] = [existing];
   const created: Schemas["CreateApiKeyRequest"][] = [];
   const deleted: string[] = [];
-  const view = renderApp("/admin/settings/keys", {
+  const view = renderApp("/app/keys", {
     "GET /api/admin/keys": () => json<Key[]>(keys),
     "GET /api/admin/roles": () =>
       json<Schemas["RolePayload"][]>([
@@ -133,7 +133,7 @@ describe("Keys screen", () => {
 
   it("offers only the caller's own permissions, and no roles without users.manage", async () => {
     const user = userEvent.setup();
-    renderApp("/admin/settings/keys", {
+    renderApp("/app/keys", {
       "GET /auth/me": () =>
         json<Schemas["MeResponse"]>({
           id: 2,
@@ -154,7 +154,7 @@ describe("Keys screen", () => {
 
   it("keeps the form when creation is refused, and forgets it once closed", async () => {
     const user = userEvent.setup();
-    renderApp("/admin/settings/keys", {
+    renderApp("/app/keys", {
       "GET /api/admin/keys": () => json<Key[]>([existing]),
       "GET /api/admin/roles": () => json([]),
       "POST /api/admin/keys": () =>
@@ -200,7 +200,7 @@ describe("Keys screen", () => {
   });
 
   it("tells expired keys from ones that still work", async () => {
-    renderApp("/admin/settings/keys", {
+    renderApp("/app/keys", {
       "GET /api/admin/keys": () =>
         json<Key[]>([
           { ...existing, id: 1, name: "old", expires_at_ms: 1_700_000_000_001 },
@@ -216,7 +216,7 @@ describe("Keys screen", () => {
   it("keeps the key when revoking is cancelled or fails", async () => {
     const user = userEvent.setup();
     let deletes = 0;
-    renderApp("/admin/settings/keys", {
+    renderApp("/app/keys", {
       "GET /api/admin/keys": () => json<Key[]>([existing]),
       "DELETE /api/admin/keys/3": () => {
         deletes += 1;
@@ -239,7 +239,7 @@ describe("Keys screen", () => {
   it("shows a refusal and loads the list on retry", async () => {
     const user = userEvent.setup();
     let allowed = false;
-    renderApp("/admin/settings/keys", {
+    renderApp("/app/keys", {
       "GET /api/admin/keys": () =>
         allowed
           ? json<Key[]>([existing])
@@ -281,7 +281,8 @@ describe("Keys screen", () => {
   function setupSlow() {
     const user = userEvent.setup();
     const answers: (() => void)[] = [];
-    const view = renderApp("/admin/settings/keys", {
+    const view = renderApp("/app/keys", {
+      "GET /api/admin/my-models": () => json([]),
       "GET /api/admin/keys": () => json<Key[]>([existing]),
       "GET /api/admin/roles": () => json([]),
       "POST /api/admin/keys": () =>
@@ -323,7 +324,7 @@ describe("Keys screen", () => {
   ])("reports a refusal that arrives after %s", async (_, reopen) => {
     const user = userEvent.setup();
     let refuse = () => {};
-    renderApp("/admin/settings/keys", {
+    renderApp("/app/keys", {
       "GET /api/admin/keys": () => json<Key[]>([existing]),
       "GET /api/admin/roles": () => json([]),
       "POST /api/admin/keys": () =>
@@ -348,8 +349,10 @@ describe("Keys screen", () => {
     const { user, answers, submit } = setupSlow();
     await submit("ci");
     await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("link", { name: "My account" }));
-    expect(await screen.findByText("Profile")).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Connect a tool" }));
+    expect(
+      await screen.findByText("When it does not work"),
+    ).toBeInTheDocument();
     answers[0]();
     expect(await screen.findByText(`${SECRET}-0`)).toBeInTheDocument();
   });
@@ -373,7 +376,7 @@ describe("Keys screen", () => {
 
   it("explains the fields of a new key", async () => {
     const user = userEvent.setup();
-    renderApp("/admin/settings/keys", {
+    renderApp("/app/keys", {
       "GET /api/admin/keys": () => json([]),
       "GET /api/admin/roles": () => json([]),
     });

@@ -33,7 +33,7 @@ function setup(path: string, overrides: FakeRoutes = {}) {
     { id: 2, name: "viewer", permissions: ["usage.read"] },
   ];
   const sent: { call: string; body?: unknown }[] = [];
-  const view = renderApp(`/admin/settings/${path}`, {
+  const view = renderApp(`/app/admin/${path}`, {
     "GET /api/admin/users": () => json<User[]>(users),
     "GET /api/admin/roles": () => json<Role[]>(roles),
     "GET /api/admin/permissions": () =>
@@ -83,7 +83,7 @@ describe("Roles screen", () => {
     expect(
       await screen.findByRole("heading", { name: "viewer" }),
     ).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/settings/roles/2");
+    expect(router.state.location.pathname).toBe("/admin/roles/2");
     expect(screen.getByRole("link", { name: "Users" })).toBeInTheDocument();
   });
 
@@ -92,7 +92,7 @@ describe("Roles screen", () => {
     const row = await screen.findByRole("row", { name: /^viewer/ });
     await user.click(within(row).getByRole("cell", { name: "1" }));
     await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/settings/roles/2"),
+      expect(router.state.location.pathname).toBe("/admin/roles/2"),
     );
   });
 
@@ -216,7 +216,7 @@ describe("Role detail", () => {
     const confirm = within(await screen.findByRole("alertdialog"));
     await user.click(confirm.getByRole("button", { name: "Delete" }));
     await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/settings/roles"),
+      expect(router.state.location.pathname).toBe("/admin/roles"),
     );
     expect(sent).toEqual([{ call: "DELETE" }]);
     expect(
@@ -276,7 +276,7 @@ describe("Permissions screens", () => {
     const roles = await card("Roles with this permission");
     await user.click(roles.getByRole("link", { name: "viewer" }));
     await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/settings/roles/2"),
+      expect(router.state.location.pathname).toBe("/admin/roles/2"),
     );
   });
 
@@ -293,7 +293,7 @@ describe("Permissions screens", () => {
   it("goes to the list when no permission is named", async () => {
     const { router } = setup("permissions/detail");
     await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/settings/permissions"),
+      expect(router.state.location.pathname).toBe("/admin/permissions"),
     );
   });
 

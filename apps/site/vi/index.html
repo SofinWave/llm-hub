@@ -20,7 +20,7 @@
         <a href="#downloads">Tải về</a>
         <a href="https://github.com/SofinWave/llm-hub">GitHub</a>
         <a href="/" hreflang="en" lang="en">English</a>
-        <a href="/admin/">Đăng nhập</a>
+        <a href="/app/">Đăng nhập</a>
       </nav>
     </header>
 
@@ -96,7 +96,7 @@ cp .env.example .env &amp;&amp; chmod 600 .env</pre></div>
           <li><div>
             <h3>Khởi động</h3>
             <div class="cmd"><pre>docker compose up -d</pre></div>
-            <p>Mở <a href="http://127.0.0.1:8787/admin/">http://127.0.0.1:8787/admin/</a> và đăng nhập bằng tài khoản <code>admin</code>. Cổng này chỉ mở trên chính máy đó; muốn truy cập từ nơi khác, hãy đặt một reverse proxy HTTPS phía trước. Nếu Safari không giữ đăng nhập qua HTTP, hãy dùng Chrome hoặc Firefox.</p>
+            <p>Mở <a href="http://127.0.0.1:8787/app/">http://127.0.0.1:8787/app/</a> và đăng nhập bằng tài khoản <code>admin</code>. Cổng này chỉ mở trên chính máy đó; muốn truy cập từ nơi khác, hãy đặt một reverse proxy HTTPS phía trước. Nếu Safari không giữ đăng nhập qua HTTP, hãy dùng Chrome hoặc Firefox.</p>
           </div></li>
           <li><div>
             <h3>Kết nối công cụ</h3>
@@ -115,7 +115,7 @@ cp .env.example .env &amp;&amp; chmod 600 .env</pre></div>
     }
   }
 }</pre></div>
-            <p>Công cụ tương thích OpenAI dùng base URL <code>http://127.0.0.1:8787/v1</code> và cùng key đó. Với Codex, OpenCode và công cụ khác, mục <strong>Tích hợp → Kết nối công cụ</strong> trong giao diện web cho sẵn cấu hình đã điền địa chỉ và model của bạn.</p>
+            <p>Công cụ tương thích OpenAI dùng base URL <code>http://127.0.0.1:8787/v1</code> và cùng key đó. Với Codex, OpenCode và công cụ khác, mục <strong>Kết nối công cụ</strong> trong giao diện web cho sẵn cấu hình đã điền địa chỉ và model của bạn.</p>
           </div></li>
         </ol>
       </section>

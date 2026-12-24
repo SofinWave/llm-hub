@@ -1,12 +1,16 @@
 # Routes shared by the local site (Caddyfile, :80) and the VPS site
 # (Caddyfile.vps). Imported inside a site block.
 
-@assets path /admin/assets/*
-@not_assets not path /admin/assets/*
-@file path_regexp ^/admin/.+\.[^/]+$
+@assets path /app/assets/*
+@not_assets not path /app/assets/*
+@file path_regexp ^/app/.+\.[^/]+$
 
-redir /admin /admin/ 308
+redir /app /app/ 308
 redir /vi /vi/ 308
+
+# Where the web UI lived before; it sends moved pages on itself.
+@old_ui path_regexp old_ui ^/admin(?:/(.*))?$
+redir @old_ui /app/{re.old_ui.1} 308
 
 # Release files, in the R2 bucket (infra/live/prod/downloads). A redirect, so
 # the files do not pass through this server.
@@ -23,7 +27,7 @@ handle @site {
 }
 
 # The web UI. The hub's admin API is under /api/admin, not here.
-handle /admin/* {
+handle /app/* {
     import ui_{$UI_MODE}
 }
 

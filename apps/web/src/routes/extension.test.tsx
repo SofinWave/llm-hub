@@ -58,11 +58,12 @@ const info = (patch: Partial<Info> = {}): Info => ({
   ...patch,
 });
 
-function setup(stored: Info = info()) {
+function setup(stored: Info = info(), path = "/app/extension") {
   const user = userEvent.setup();
   let current = stored;
   const calls: string[] = [];
-  const view = renderApp("/admin/extension", {
+  const view = renderApp(path, {
+    ...mcpRoutes,
     "GET /api/admin/status": () => json({}),
     "GET /api/admin/extension": () => json<Info>(current),
     "PUT /api/admin/extension/muse-video/settings": async (req) => {
@@ -74,6 +75,13 @@ function setup(stored: Info = info()) {
   });
   return { user, calls, ...view };
 }
+
+/** The timeout applies to everyone, so it is set on the admin page. */
+const ADMIN = "/app/admin/integrations";
+const mcpRoutes = {
+  "GET /api/admin/mcp/tools": () => json({ tools: [] }),
+  "GET /api/admin/mcp/calls": () => json({ calls: [] }),
+};
 
 describe("Extension screen", () => {
   it("shows the bridge status", async () => {
@@ -120,12 +128,12 @@ describe("Extension screen", () => {
     setup();
     expect(
       await screen.findByRole("link", { name: "Manage keys" }),
-    ).toHaveAttribute("href", "/admin/settings/keys");
+    ).toHaveAttribute("href", "/app/keys");
     expect(screen.queryByRole("button", { name: "Create key" })).toBeNull();
   });
 
   it("hides keys and the timeout from a user who may not manage them", async () => {
-    renderApp("/admin/extension", {
+    renderApp("/app/extension", {
       "GET /auth/me": () =>
         json({ ...adminMe, permissions: ["extension.connect"] }),
       "GET /api/admin/extension": () => json<Info>(info()),
@@ -136,7 +144,7 @@ describe("Extension screen", () => {
   });
 
   it("validates and saves the job timeout", async () => {
-    const { user, calls } = setup();
+    const { user, calls } = setup(info(), ADMIN);
     const input = await screen.findByLabelText("Timeout (seconds)");
     expect(input).toHaveValue("900");
     await user.clear(input);
@@ -233,7 +241,8 @@ describe("Extension screen", () => {
 
   it("keeps the typed timeout and shows why it was not saved", async () => {
     const user = userEvent.setup();
-    renderApp("/admin/extension", {
+    renderApp(ADMIN, {
+      ...mcpRoutes,
       "GET /api/admin/extension": () => json<Info>(info()),
       "PUT /api/admin/extension/muse-video/settings": () =>
         json({ error: "database is locked" }, { status: 500 }),
@@ -252,7 +261,7 @@ describe("Extension screen", () => {
   it("shows a refusal and loads on retry", async () => {
     const user = userEvent.setup();
     let allowed = false;
-    renderApp("/admin/extension", {
+    renderApp("/app/extension", {
       "GET /api/admin/extension": () =>
         allowed
           ? json<Info>(info())

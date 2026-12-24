@@ -6,8 +6,8 @@ function env(name: string): string {
   return value;
 }
 
-async function signIn(page: Page, password: string) {
-  await page.getByLabel("Username").fill("root");
+async function signIn(page: Page, password: string, username = "root") {
+  await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
 }
@@ -19,7 +19,7 @@ const menu = (page: Page, name: string) =>
     .click();
 
 test("a wrong password stays on the login page", async ({ page }) => {
-  await page.goto("settings/keys");
+  await page.goto("keys");
   await signIn(page, "wrong");
   await expect(page.getByText("Wrong username or password")).toBeVisible();
   await expect(page).toHaveURL(/\/login/);
@@ -36,9 +36,9 @@ test("from an empty hub to a served, logged and revoked key", async ({
     });
 
   // Signing in returns to the page first asked for.
-  await page.goto("credentials");
+  await page.goto("admin/credentials");
   await signIn(page, env("E2E_PASSWORD"));
-  await expect(page).toHaveURL(/\/admin\/credentials/);
+  await expect(page).toHaveURL(/\/app\/admin\/credentials/);
 
   await page.getByRole("button", { name: "Add credential" }).click();
   const form = page.getByRole("dialog");
@@ -74,7 +74,7 @@ test("from an empty hub to a served, logged and revoked key", async ({
   await page.getByRole("button", { name: "Check" }).click();
   await expect(page.getByRole("status")).toContainText("mock (e2e-upstream)");
 
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("radio", { name: "Personal", exact: true }).click();
   await menu(page, "Keys");
   await page.getByRole("button", { name: "Create key" }).click();
   const create = page.getByRole("dialog");
@@ -114,7 +114,41 @@ test("from an empty hub to a served, logged and revoked key", async ({
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByLabel("Password")).toBeVisible();
-  await page.goto("settings/keys");
+  await page.goto("keys");
   // The session check retries its 401 for about seven seconds first.
   await expect(page).toHaveURL(/\/login/, { timeout: 15_000 });
+});
+
+test("someone with the user role sees only their own side", async ({
+  page,
+}) => {
+  // An address from before the two areas.
+  await page.goto("settings/users");
+  await signIn(page, env("E2E_PASSWORD"));
+  await expect(page).toHaveURL(/\/app\/admin\/users/);
+  await page.getByRole("button", { name: "Add user" }).click();
+  const form = page.getByRole("dialog");
+  await form.getByLabel("Username", { exact: true }).fill("bob");
+  await form.getByLabel("Password", { exact: true }).fill("bobs password");
+  await expect(
+    form.getByRole("checkbox", { name: "user", exact: true }),
+  ).toBeChecked();
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toBeHidden();
+  await page.getByRole("button", { name: "Sign out" }).click();
+
+  await signIn(page, "bobs password", "bob");
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Admin" })).toHaveCount(0);
+  await page.getByRole("link", { name: "1. Create a key" }).click();
+  await page.getByRole("button", { name: "Create key" }).click();
+  const create = page.getByRole("dialog");
+  await create.getByLabel("Name", { exact: true }).fill("laptop");
+  await create.getByRole("checkbox", { name: "llm.invoke:*" }).click();
+  await create.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("row", { name: /laptop/ })).toBeVisible();
+
+  await page.goto("admin/users");
+  await expect(page.getByText("You may not open this page")).toBeVisible();
 });

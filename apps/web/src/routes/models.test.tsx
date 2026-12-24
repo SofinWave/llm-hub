@@ -59,7 +59,7 @@ function setup(
 ) {
   const user = userEvent.setup();
   const bodies: Section[] = [];
-  const view = renderApp("/admin/models", {
+  const view = renderApp("/app/admin/models", {
     "GET /api/admin/config": () => json<ConfigPayload>(current),
     "GET /api/admin/credential-kinds": kindsResponse,
     "PUT /api/admin/models": async (req) => {
@@ -544,7 +544,7 @@ describe("Models screen", () => {
   it("offers no editor until the config loads, and retries", async () => {
     const user = userEvent.setup();
     let allowed = false;
-    renderApp("/admin/models", {
+    renderApp("/app/admin/models", {
       "GET /api/admin/credential-kinds": () => json(kinds),
       "GET /api/admin/config": () =>
         allowed
@@ -703,7 +703,7 @@ describe("Models screen", () => {
   ] as const)("asks the hub where %s goes", async (name, route, answer) => {
     const user = userEvent.setup();
     const asked: (string | null)[] = [];
-    renderApp("/admin/models", {
+    renderApp("/app/admin/models", {
       "GET /api/admin/credential-kinds": () => json(kinds),
       "GET /api/admin/config": () => json<ConfigPayload>(withModel),
       "GET /api/admin/models/route": (req) => {
