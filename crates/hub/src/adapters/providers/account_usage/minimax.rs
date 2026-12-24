@@ -98,7 +98,6 @@ fn five_hour_window(m: &ModelRemains) -> UsageWindow {
             },
             used: used_count,
         }],
-        is_balance_info: false,
     }
 }
 
@@ -134,7 +133,6 @@ fn weekly_window(m: &ModelRemains) -> UsageWindow {
                 used: used_count,
             }]
         },
-        is_balance_info: false,
     }
 }
 

@@ -701,13 +701,24 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description Money on a pay-as-you-go account, as the provider itself counts it. */
-        AccountBillingDto: {
+        AccountBalanceDto: {
             /**
              * Format: double
-             * @description What is left to spend; negative when money is owed.
+             * @description Negative when money is owed.
              */
-            balance_usd?: number | null;
+            amount: number;
+            /** @description ISO 4217 code, e.g. "USD". */
+            currency: string;
+            /**
+             * Format: double
+             * @description The part of `amount` the provider gave away.
+             */
+            granted?: number | null;
+        };
+        /** @description Money on a pay-as-you-go account, as the provider itself counts it. */
+        AccountBillingDto: {
+            /** @description What is left to spend, per currency. */
+            balances: components["schemas"]["AccountBalanceDto"][];
             /** @description The permission the key lacks to read `period`. */
             missing_permission?: string | null;
             period?: null | components["schemas"]["BilledPeriodDto"];
@@ -1635,8 +1646,6 @@ export interface components {
             to_ms: number;
         };
         UsageWindowDto: {
-            /** @description True when this window shows balance info (text) instead of a quota bar. */
-            is_balance_info?: boolean;
             label: string;
             /** Format: int64 */
             limit?: number | null;

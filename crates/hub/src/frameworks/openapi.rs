@@ -233,6 +233,7 @@ pub struct CountTokensRequest {
             hub_api::AccountUsageResponse,
             hub_api::ProviderAccountUsageDto,
             hub_api::AccountBillingDto,
+            hub_api::AccountBalanceDto,
             hub_api::BilledPeriodDto,
             hub_api::BilledModelDto,
             hub_api::ProviderUsageStatus,

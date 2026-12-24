@@ -162,7 +162,6 @@ fn to_window(label: &str, d: &WindowDetail) -> UsageWindow {
             .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
             .map(|dt| dt.timestamp_millis()),
         sub_items: Vec::new(),
-        is_balance_info: false,
     }
 }
 
@@ -252,7 +251,6 @@ mod tests {
         let w = to_window("Monthly", &d);
         assert_eq!(w.used, None);
         assert_eq!(w.limit, None);
-        assert!(!w.is_balance_info);
         assert!(w.sub_items.is_empty());
     }
 

@@ -1358,8 +1358,8 @@ fn payload_to_auth(a: AuthPayload) -> AuthConfig {
 use crate::application::ports::AccountUsageRegistry;
 use crate::domain::account_usage::{AccountBilling, AccountUsageStatus, ProviderAccountUsage};
 use hub_api::{
-    AccountBillingDto, AccountUsageResponse, BilledModelDto, BilledPeriodDto, ModelUsageDto,
-    ProviderAccountUsageDto, ProviderUsageStatus, UsageSubItemDto, UsageWindowDto,
+    AccountBalanceDto, AccountBillingDto, AccountUsageResponse, BilledModelDto, BilledPeriodDto,
+    ModelUsageDto, ProviderAccountUsageDto, ProviderUsageStatus, UsageSubItemDto, UsageWindowDto,
 };
 
 pub struct GetAccountUsage {
@@ -1379,40 +1379,43 @@ impl GetAccountUsage {
             .as_millis() as i64;
         let from_ms = now_ms - 24 * 3600 * 1000;
 
-        // Pull the live adapter map — picks up providers added at runtime.
-        let adapters = self.registry.adapters();
-        let fetched: Vec<(String, ProviderAccountUsageDto)> = adapters
-            .iter()
+        // The adapters block, so each gets its own thread: the page then waits
+        // for the slowest provider, not for all of them in turn.
+        let asked: Vec<_> = self
+            .registry
+            .adapters()
+            .into_iter()
             .map(|(name, adapter)| {
-                let dto = match adapter.fetch_usage() {
-                    None => ProviderAccountUsageDto {
-                        provider: name.clone(),
-                        status: ProviderUsageStatus::NotSupported,
-                        plan: None,
-                        windows: vec![],
-                        model_usage: None,
-                        error_message: None,
-                        monthly_cost_usd: None,
-                        billing: None,
-                    },
-                    Some(Ok(usage)) => account_usage_to_dto(usage),
-                    Some(Err(e)) => {
-                        tracing::warn!(error = %e, "account usage fetch failed");
-                        ProviderAccountUsageDto {
-                            provider: name.clone(),
-                            status: ProviderUsageStatus::Error,
-                            plan: None,
-                            windows: vec![],
-                            model_usage: None,
-                            error_message: Some(e.to_string()),
-                            monthly_cost_usd: None,
-                            billing: None,
-                        }
-                    }
-                };
-                (name.clone(), dto)
+                (
+                    name,
+                    tokio::task::spawn_blocking(move || adapter.fetch_usage()),
+                )
             })
             .collect();
+        let mut fetched: Vec<(String, ProviderAccountUsageDto)> = Vec::with_capacity(asked.len());
+        for (name, answer) in asked {
+            let no_data = |status, error_message| ProviderAccountUsageDto {
+                provider: name.clone(),
+                status,
+                plan: None,
+                windows: vec![],
+                model_usage: None,
+                error_message,
+                monthly_cost_usd: None,
+                billing: None,
+            };
+            let failed = |e: String| {
+                tracing::warn!(error = %e, provider = %name, "account usage fetch failed");
+                no_data(ProviderUsageStatus::Error, Some(e))
+            };
+            let dto = match answer.await {
+                Ok(None) => no_data(ProviderUsageStatus::NotSupported, None),
+                Ok(Some(Ok(usage))) => account_usage_to_dto(usage),
+                Ok(Some(Err(e))) => failed(e.to_string()),
+                Err(e) => failed(e.to_string()),
+            };
+            fetched.push((name, dto));
+        }
 
         let mut providers = Vec::with_capacity(fetched.len());
         for (name, mut dto) in fetched {
@@ -1484,7 +1487,15 @@ impl GetAccountUsage {
 
 fn billing_to_dto(b: AccountBilling) -> AccountBillingDto {
     AccountBillingDto {
-        balance_usd: b.balance_usd,
+        balances: b
+            .balances
+            .into_iter()
+            .map(|m| AccountBalanceDto {
+                currency: m.currency,
+                amount: m.amount,
+                granted: m.granted,
+            })
+            .collect(),
         spend_limit_usd: b.spend_limit_usd,
         suspend_reason: b.suspend_reason,
         missing_permission: b.missing_permission,
@@ -1557,7 +1568,6 @@ fn account_usage_to_dto(u: ProviderAccountUsage) -> ProviderAccountUsageDto {
                         used: s.used,
                     })
                     .collect(),
-                is_balance_info: w.is_balance_info,
             })
             .collect(),
         model_usage: u.model_usage.map(|m| ModelUsageDto {
@@ -2161,7 +2171,6 @@ mod tests {
                 limit: Some(40_000_000),
                 resets_at_ms: Some(1_746_300_000_000),
                 sub_items: vec![],
-                is_balance_info: false,
             }],
             model_usage: None,
             billing: None,
