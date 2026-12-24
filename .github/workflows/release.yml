@@ -145,38 +145,42 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macos-arm64
-            target: aarch64-apple-darwin
-            runner: macos-15
-          - name: macos-x64
-            target: x86_64-apple-darwin
+          # Both Macs on one runner: GitHub often has none to spare, and a
+          # release waits for every build.
+          - os: macos
+            builds: macos-arm64=aarch64-apple-darwin macos-x64=x86_64-apple-darwin
             runner: macos-15
           # musl: one static binary for every distribution.
-          - name: linux-x64
-            target: x86_64-unknown-linux-musl
+          - os: linux-x64
+            builds: linux-x64=x86_64-unknown-linux-musl
             runner: ubuntu-24.04
-          - name: linux-arm64
-            target: aarch64-unknown-linux-musl
+          - os: linux-arm64
+            builds: linux-arm64=aarch64-unknown-linux-musl
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - name: Install musl tools
-        if: contains(matrix.target, 'musl')
+        if: contains(matrix.builds, 'musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - uses: oven-sh/setup-bun@v2
       - name: Build the collector's UI
         working-directory: apps/web
         run: bun install --frozen-lockfile && bun run build:collector
-      - run: rustup target add ${{ matrix.target }}
-      - run: cargo build --release --locked -p collector --target ${{ matrix.target }}
+      - name: Build and pack
         env:
+          BUILDS: ${{ matrix.builds }}
           LLM_HUB_REQUIRE_UI: "1"
-      - name: Pack
-        run: scripts/pack-collector.sh ${{ matrix.target }} ${{ matrix.name }} dist
+        run: |
+          for build in $BUILDS; do
+            name="${build%%=*}" target="${build#*=}"
+            rustup target add "$target"
+            cargo build --release --locked -p collector --target "$target"
+            scripts/pack-collector.sh "$target" "$name" dist
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: collector_${{ matrix.name }}
+          name: collector_${{ matrix.os }}
           path: dist/*
           if-no-files-found: error
 
