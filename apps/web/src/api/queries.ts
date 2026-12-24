@@ -32,6 +32,8 @@ export const queryKeys = {
   accountUsage: ["account-usage"],
   quotaStatus: ["quota-status"],
   extension: ["extension"],
+  mcpTools: ["mcp", "tools"],
+  mcpCalls: ["mcp", "calls"],
   keys: ["keys"],
   newKeySecrets: ["new-key-secrets"],
   users: ["users"],
@@ -323,6 +325,36 @@ export function useUpdateMuseVideoSettings() {
         await api.PUT("/api/admin/extension/muse-video/settings", { body }),
       ),
     onSuccess: (info) => queryClient.setQueryData(queryKeys.extension, info),
+  });
+}
+
+export function useMcpTools() {
+  return useQuery({
+    queryKey: queryKeys.mcpTools,
+    queryFn: async () => unwrap(await api.GET("/api/admin/mcp/tools")),
+  });
+}
+
+export function useSetMcpTool() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ name, enabled }: { name: string; enabled: boolean }) =>
+      unwrap(
+        await api.PUT("/api/admin/mcp/tools/{name}", {
+          params: { path: { name } },
+          body: { enabled },
+        }),
+      ),
+    onSuccess: (tools) => queryClient.setQueryData(queryKeys.mcpTools, tools),
+  });
+}
+
+/** The latest calls: the user's own, or everyone's with `usage.read_all`. */
+export function useMcpCalls() {
+  return useQuery({
+    queryKey: queryKeys.mcpCalls,
+    queryFn: async () => unwrap(await api.GET("/api/admin/mcp/calls")),
+    refetchInterval: STATUS_REFRESH_MS,
   });
 }
 

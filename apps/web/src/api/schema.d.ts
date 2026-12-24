@@ -180,6 +180,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/mcp/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["calls_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/mcp/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tools_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/mcp/tools/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["set_tool_handler"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/models": {
         parameters: {
             query?: never;
@@ -1055,6 +1103,39 @@ export interface components {
         LoginResponse: {
             token: string;
             user: components["schemas"]["MeResponse"];
+        };
+        McpCallDto: {
+            /** Format: int64 */
+            called_at_ms: number;
+            /** Format: int64 */
+            duration_ms: number;
+            /** @description Why it failed; absent when it worked. */
+            error?: string | null;
+            /** Format: int64 */
+            id: number;
+            /** @description Absent once the key is deleted. */
+            key_name?: string | null;
+            tool: string;
+            /** @description Absent once the user is deleted. */
+            username?: string | null;
+        };
+        /** @description `GET /api/admin/mcp/calls`, newest first. */
+        McpCallList: {
+            calls: components["schemas"]["McpCallDto"][];
+        };
+        McpToolDto: {
+            /** @description Off tools are not offered to clients and refuse calls. */
+            enabled: boolean;
+            name: string;
+            title: string;
+        };
+        /** @description `GET /api/admin/mcp/tools` */
+        McpToolList: {
+            tools: components["schemas"]["McpToolDto"][];
+        };
+        /** @description `PUT /api/admin/mcp/tools/{name}` */
+        McpToolRequest: {
+            enabled: boolean;
         };
         /** @description `GET /auth/me`, and the user part of a login response. */
         MeResponse: {
@@ -1994,6 +2075,80 @@ export interface operations {
                 content?: never;
             };
             /** @description No live key with this id (or owned by another user without users.manage) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    calls_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The latest tool calls: the caller's own, or everyone's with usage.read_all */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpCallList"];
+                };
+            };
+        };
+    };
+    tools_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tools MCP clients can be offered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpToolList"];
+                };
+            };
+        };
+    };
+    set_tool_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tool name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpToolRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved; every tool as it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpToolList"];
+                };
+            };
+            /** @description No such tool */
             404: {
                 headers: {
                     [name: string]: unknown;

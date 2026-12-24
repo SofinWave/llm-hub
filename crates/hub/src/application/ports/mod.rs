@@ -3,6 +3,7 @@
 pub mod account_usage;
 pub mod collected_usage;
 pub mod config;
+pub mod mcp;
 pub mod muse_bridge;
 pub mod provider;
 pub mod quota;
@@ -14,6 +15,7 @@ pub mod usage_parser;
 pub use account_usage::{AccountUsagePort, AccountUsageRegistry};
 pub use collected_usage::CollectedUsagePort;
 pub use config::ConfigRepository;
+pub use mcp::{McpCall, McpCallRecord, McpStore};
 pub use muse_bridge::{
     BridgeStatus, InputImage, MuseBridgeSettings, RenderFailure, RenderedVideo, SavedVideo,
     TabState, VideoBridge, VideoFiles, VideoSpec,

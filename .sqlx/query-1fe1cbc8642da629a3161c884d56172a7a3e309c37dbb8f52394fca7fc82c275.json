@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, u.username AS \"username?\", k.name AS \"key_name?\", c.tool, c.error,\n                      c.duration_ms, c.called_at\n               FROM mcp_calls c\n               LEFT JOIN users u ON u.id = c.user_id\n               LEFT JOIN api_keys k ON k.id = c.api_key_id\n               WHERE $1::bigint IS NULL OR c.user_id = $1\n               ORDER BY c.called_at DESC, c.id DESC\n               LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "username?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "key_name?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "tool",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "error",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "duration_ms",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 6,
+        "name": "called_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "1fe1cbc8642da629a3161c884d56172a7a3e309c37dbb8f52394fca7fc82c275"
+}

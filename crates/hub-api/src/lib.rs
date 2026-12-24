@@ -718,6 +718,46 @@ pub struct MuseVideoJobDto {
     pub error: Option<String>,
 }
 
+/// `GET /api/admin/mcp/tools`
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
+pub struct McpToolList {
+    pub tools: Vec<McpToolDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
+pub struct McpToolDto {
+    pub name: String,
+    pub title: String,
+    /// Off tools are not offered to clients and refuse calls.
+    pub enabled: bool,
+}
+
+/// `PUT /api/admin/mcp/tools/{name}`
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
+pub struct McpToolRequest {
+    pub enabled: bool,
+}
+
+/// `GET /api/admin/mcp/calls`, newest first.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
+pub struct McpCallList {
+    pub calls: Vec<McpCallDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
+pub struct McpCallDto {
+    pub id: i64,
+    /// Absent once the user is deleted.
+    pub username: Option<String>,
+    /// Absent once the key is deleted.
+    pub key_name: Option<String>,
+    pub tool: String,
+    /// Why it failed; absent when it worked.
+    pub error: Option<String>,
+    pub duration_ms: i64,
+    pub called_at_ms: i64,
+}
+
 /// `GET /api/admin/extension`: the caller's browser extension.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
 pub struct ExtensionInfo {

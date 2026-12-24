@@ -13,8 +13,8 @@ use hub::adapters::pricing::{PricingSnapshot, PricingStore, run_pricing_sync};
 use hub::adapters::providers::{LiveProvider, build_from_config};
 use hub::adapters::quota::InMemoryQuota;
 use hub::adapters::storage::pg::{
-    self, config::PgConfigRepository, muse_bridge::PgMuseBridgeStore, pricing::PgPricingStore,
-    request_log::PgRequestLog,
+    self, config::PgConfigRepository, mcp::PgMcpStore, muse_bridge::PgMuseBridgeStore,
+    pricing::PgPricingStore, request_log::PgRequestLog,
 };
 use hub::adapters::storage::secrets::SecretBox;
 use hub::adapters::storage::{AsyncRequestLog, FsVideoFiles};
@@ -420,6 +420,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             50,
         )),
         settings: muse_settings,
+        mcp: Arc::new(PgMcpStore::new(pool.clone())),
         authenticator: admin.authenticator.clone(),
         generate_wait: std::time::Duration::from_secs(45),
         heartbeat: std::time::Duration::from_secs(20),

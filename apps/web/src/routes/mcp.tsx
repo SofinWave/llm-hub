@@ -1,10 +1,24 @@
 import { useState } from "react";
+import { useMcpCalls, useMcpTools, useSetMcpTool } from "@/api/queries";
+import { useCan } from "@/auth/session";
 import { CopyButton } from "@/components/CopyButton";
 import { ChoiceGroup } from "@/components/common/ChoiceGroup";
+import { ErrorBanner } from "@/components/ErrorBanner";
 import { KeysLink } from "@/components/KeysLink";
 import { PageHeader } from "@/components/PageHeader";
 import { SectionCard } from "@/components/SectionCard";
+import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { rich, t } from "@/i18n";
+import { formatDateTime } from "@/lib/format";
 import { KEY_PLACEHOLDER, MCP_CLIENTS, type McpClientId } from "./mcpClients";
 
 const WHERE: Record<McpClientId, string> = {
@@ -62,6 +76,121 @@ function ConnectSection() {
   );
 }
 
+/** Tools this UI knows by name; others show the title the hub gives. */
+const TOOL_TITLES: Record<string, string> = {
+  muse_generate_video: t("Make a video with Muse"),
+  muse_get_video: t("Wait for a video"),
+  muse_list_videos: t("List recent videos"),
+  muse_cancel_video: t("Cancel a video"),
+  muse_bridge_status: t("Check the browser connection"),
+};
+
+function ToolsSection() {
+  const tools = useMcpTools();
+  const set = useSetMcpTool();
+  const canSet = useCan("settings.write");
+  return (
+    <SectionCard
+      title={t("Tools")}
+      description={t(
+        "What connected apps may use. Turning a tool off applies to everyone at once.",
+      )}
+    >
+      {tools.error && (
+        <ErrorBanner error={tools.error} onRetry={() => void tools.refetch()} />
+      )}
+      {set.error && <ErrorBanner error={set.error} title={t("Not saved")} />}
+      <ul className="divide-y">
+        {tools.data?.tools.map((tool) => {
+          const title = TOOL_TITLES[tool.name] ?? tool.title;
+          return (
+            <li
+              key={tool.name}
+              className="flex items-center justify-between gap-4 py-2"
+            >
+              <div className="min-w-0">
+                <p className="text-sm">{title}</p>
+                <code className="text-muted-foreground text-xs">
+                  {tool.name}
+                </code>
+              </div>
+              <Switch
+                aria-label={title}
+                checked={tool.enabled}
+                disabled={!canSet || set.isPending}
+                onCheckedChange={(enabled) =>
+                  set.mutate({ name: tool.name, enabled })
+                }
+              />
+            </li>
+          );
+        })}
+      </ul>
+    </SectionCard>
+  );
+}
+
+function CallsSection() {
+  const calls = useMcpCalls();
+  const everyone = useCan("usage.read_all");
+  return (
+    <SectionCard
+      title={t("Recent calls")}
+      description={t(
+        "The 50 latest. What the app sent, such as a prompt, is not kept.",
+      )}
+    >
+      {calls.error && (
+        <ErrorBanner error={calls.error} onRetry={() => void calls.refetch()} />
+      )}
+      {calls.data?.calls.length === 0 && (
+        <p className="text-muted-foreground text-sm">{t("No calls yet.")}</p>
+      )}
+      {calls.data && calls.data.calls.length > 0 && (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("Time")}</TableHead>
+              <TableHead>{t("Tool")}</TableHead>
+              {everyone && <TableHead>{t("User")}</TableHead>}
+              <TableHead>{t("Key")}</TableHead>
+              <TableHead>{t("Result")}</TableHead>
+              <TableHead className="text-right">{t("Duration")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {calls.data.calls.map((c) => (
+              <TableRow key={c.id}>
+                <TableCell className="whitespace-nowrap">
+                  {formatDateTime(c.called_at_ms)}
+                </TableCell>
+                <TableCell className="font-mono text-xs">{c.tool}</TableCell>
+                {everyone && <TableCell>{c.username ?? "-"}</TableCell>}
+                <TableCell>{c.key_name ?? "-"}</TableCell>
+                <TableCell className="min-w-56 max-w-sm whitespace-normal">
+                  {c.error == null ? (
+                    <Badge variant="secondary">{t("OK")}</Badge>
+                  ) : (
+                    <>
+                      <Badge variant="destructive">{t("Failed")}</Badge>
+                      <p className="mt-1 text-muted-foreground text-xs">
+                        {c.error}
+                      </p>
+                    </>
+                  )}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {(c.duration_ms / 1000).toFixed(1)}s
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </SectionCard>
+  );
+}
+
 export function McpScreen() {
   return (
     <div className="space-y-6">
@@ -72,6 +201,8 @@ export function McpScreen() {
         )}
       />
       <ConnectSection />
+      <ToolsSection />
+      <CallsSection />
     </div>
   );
 }

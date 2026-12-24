@@ -539,6 +539,90 @@
         }
       }
     },
+    "/api/admin/mcp/calls": {
+      "get": {
+        "tags": [
+          "MCP"
+        ],
+        "operationId": "calls_handler",
+        "responses": {
+          "200": {
+            "description": "The latest tool calls: the caller's own, or everyone's with usage.read_all",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpCallList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/mcp/tools": {
+      "get": {
+        "tags": [
+          "MCP"
+        ],
+        "operationId": "tools_handler",
+        "responses": {
+          "200": {
+            "description": "The tools MCP clients can be offered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpToolList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/mcp/tools/{name}": {
+      "put": {
+        "tags": [
+          "MCP"
+        ],
+        "operationId": "set_tool_handler",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Tool name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpToolRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved; every tool as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpToolList"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such tool"
+          }
+        }
+      }
+    },
     "/api/admin/models": {
       "put": {
         "tags": [
@@ -2679,6 +2763,115 @@
           }
         }
       },
+      "McpCallDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "tool",
+          "duration_ms",
+          "called_at_ms"
+        ],
+        "properties": {
+          "called_at_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed; absent when it worked."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "key_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent once the key is deleted."
+          },
+          "tool": {
+            "type": "string"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent once the user is deleted."
+          }
+        }
+      },
+      "McpCallList": {
+        "type": "object",
+        "description": "`GET /api/admin/mcp/calls`, newest first.",
+        "required": [
+          "calls"
+        ],
+        "properties": {
+          "calls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpCallDto"
+            }
+          }
+        }
+      },
+      "McpToolDto": {
+        "type": "object",
+        "required": [
+          "name",
+          "title",
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Off tools are not offered to clients and refuse calls."
+          },
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "McpToolList": {
+        "type": "object",
+        "description": "`GET /api/admin/mcp/tools`",
+        "required": [
+          "tools"
+        ],
+        "properties": {
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpToolDto"
+            }
+          }
+        }
+      },
+      "McpToolRequest": {
+        "type": "object",
+        "description": "`PUT /api/admin/mcp/tools/{name}`",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
       "MeResponse": {
         "type": "object",
         "description": "`GET /auth/me`, and the user part of a login response.",
@@ -4004,6 +4197,10 @@
     {
       "name": "Access",
       "description": "API keys, users and roles"
+    },
+    {
+      "name": "MCP",
+      "description": "Tools offered to MCP clients, and who called them"
     },
     {
       "name": "Extension",
