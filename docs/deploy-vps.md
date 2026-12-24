@@ -26,8 +26,9 @@ and the `vps:*` tasks of that release. `vps:deploy` extracts it and runs the sta
   shared/codex/             optional auth.json for OpenAI OAuth
 ```
 
-To run llm-hub on another server, without the kit, the edge proxy or Infisical, use
-`llm-hub-server.tar.gz` from a release; the homepage has the steps.
+To run llm-hub on another server, without the kit, the edge proxy or Infisical, pack
+the compose files with `scripts/pack-server.sh <tag> <dir>`. Releases do not offer them, and the
+images need a GitHub login that can read them.
 
 No service publishes a port. The server's **shared edge proxy** (`host/edge` in the
 infrastructure repo, installed at `/app/edge`) owns 80/443, gets the certificates and forwards

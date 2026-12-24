@@ -107,8 +107,8 @@ external `edge` network as `llm-hub-gateway`; the shared edge proxy there termin
 `vps:deploy` publishes `LLM_HUB_DOMAIN` on it. The
 hub (service `proxy`) is non-root with a read-only root FS; Postgres and `backup` sit on an
 internal network. Guide and cutover: `docs/deploy-vps.md`. A `v*` tag also attaches collector binaries
-(macOS, static Linux; packed with `scripts/collector-schedule.sh`) and `llm-hub-server.tar.gz` (the compose files, set to run
-standalone by `deploy/compose.standalone.yml`) to a GitHub release, and copies them to R2.
+(macOS, static Linux; packed with `scripts/collector-schedule.sh`) to a GitHub release and copies them to R2. The server is
+not offered for download; `scripts/pack-server.sh` packs its compose files by hand.
 `.github/workflows/ci.yml` runs the gates. Caddy routes are shared by both sites in `.docker/caddy/routes.caddy` + `snippets.caddy`.
 
 **Stack layout:**

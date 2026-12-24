@@ -13,8 +13,8 @@ redir /vi /vi/ 308
 redir @old_ui /app/{re.old_ui.1} 308
 
 # Release files, in the R2 bucket (infra/live/prod/downloads). A redirect, so
-# the files do not pass through this server.
-@download path_regexp download ^/download/(.+)$
+# the files do not pass through this server. Only the collector is offered.
+@download path_regexp download ^/download/([^/]+/(?:llm-hub-collector-[a-z0-9-]+\.tar\.gz|SHA256SUMS))$
 redir @download https://download.kingnnt.org/{re.download.1} 302
 
 # The homepage (apps/site): English at /, Vietnamese at /vi/.
