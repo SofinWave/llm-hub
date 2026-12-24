@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { json } from "@/test/fakeFetch";
 import { adminMe, renderApp } from "@/test/renderApp";
-import { CONNECT_TOOLS } from "./connectTools";
+import { CONNECT_TOOLS, miseConfig } from "./connectTools";
 
 const ORIGIN = window.location.origin;
 const open = (path = "/app/connect") =>
@@ -20,7 +20,7 @@ describe("Connect screen", () => {
   it("fills in the address and the chosen model for each tool", async () => {
     const user = userEvent.setup();
     open();
-    const command = await screen.findByLabelText("Command for Claude Code");
+    const command = await screen.findByLabelText("Variables for Claude Code");
     expect(command).toHaveTextContent(`ANTHROPIC_BASE_URL=${ORIGIN} `);
     // The first name a tool can ask for as it is; `glm-*` is a pattern.
     await waitFor(() =>
@@ -29,17 +29,17 @@ describe("Connect screen", () => {
 
     await user.click(screen.getByLabelText("Model"));
     await user.click(await screen.findByRole("option", { name: "fast" }));
-    await user.click(screen.getByRole("radio", { name: "Codex" }));
+    await user.click(screen.getByRole("tab", { name: "Codex" }));
     expect(screen.getByLabelText("Config for Codex")).toHaveTextContent(
       `model = "fast"`,
     );
     expect(screen.getByLabelText("Config for Codex")).toHaveTextContent(
       `base_url = "${ORIGIN}/v1"`,
     );
-    await user.click(screen.getByRole("radio", { name: "pi" }));
+    await user.click(screen.getByRole("tab", { name: "Pi.dev" }));
     expect(screen.getByText("~/.pi/agent/models.json")).toBeInTheDocument();
-    expect(screen.getByLabelText("Command for pi")).toHaveTextContent(
-      "pi --provider llm-hub --model fast",
+    expect(screen.getByLabelText("Variables for Pi.dev")).toHaveTextContent(
+      "export LLM_HUB_API_KEY=",
     );
   });
 
@@ -51,17 +51,56 @@ describe("Connect screen", () => {
       await screen.findByRole("option", { name: "Another name…" }),
     );
     await user.type(screen.getByLabelText("Model name"), "my$model");
-    expect(screen.getByLabelText("Command for Claude Code")).toHaveTextContent(
-      "ANTHROPIC_MODEL='my$model'",
+    expect(
+      screen.getByLabelText("Variables for Claude Code"),
+    ).toHaveTextContent("ANTHROPIC_MODEL='my$model'");
+  });
+
+  it("points Antigravity at the hub in the OpenAI format", async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(await screen.findByRole("tab", { name: "Antigravity" }));
+    const command = screen.getByLabelText("Variables for Antigravity");
+    expect(command).toHaveTextContent(`AGY_LLM_GATEWAY_URL=${ORIGIN} `);
+    expect(command).toHaveTextContent("AGY_LLM_GATEWAY_WIRE_PROTOCOL=openai ");
+    expect(command).toHaveTextContent(
+      "AGY_LLM_GATEWAY_API_KEY=$LLM_HUB_API_KEY",
     );
+  });
+
+  it("sets a tool up with mise", async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(
+      await screen.findByRole("tab", { name: "Set up with mise.dev" }),
+    );
+    const config = screen.getByLabelText("mise.toml for Claude Code");
+    expect(config).toHaveTextContent('claude = "latest"');
+    expect(config).toHaveTextContent(`ANTHROPIC_BASE_URL = "${ORIGIN}"`);
+    expect(config).toHaveTextContent(
+      'ANTHROPIC_AUTH_TOKEN = "{{env.LLM_HUB_API_KEY}}"',
+    );
+    expect(screen.getByLabelText("Command for Claude Code")).toHaveTextContent(
+      "mise exec -- claude",
+    );
+
+    // Codex still needs its own file; mise only installs it.
+    await user.click(screen.getByRole("tab", { name: "Codex" }));
+    expect(screen.getByLabelText("Config for Codex")).toBeInTheDocument();
+    expect(
+      screen.getByLabelText("mise.toml for Codex").textContent,
+    ).not.toContain("[env]");
+
+    await user.click(screen.getByRole("tab", { name: "Another tool" }));
+    expect(
+      screen.queryByRole("tab", { name: "Set up with mise.dev" }),
+    ).toBeNull();
   });
 
   it("gives both addresses for another tool", async () => {
     const user = userEvent.setup();
     open();
-    await user.click(
-      await screen.findByRole("radio", { name: "Another tool" }),
-    );
+    await user.click(await screen.findByRole("tab", { name: "Another tool" }));
     expect(
       screen.getByLabelText("Address for Anthropic tools").textContent,
     ).toBe(ORIGIN);
@@ -72,7 +111,7 @@ describe("Connect screen", () => {
 
   it("starts on the model a link names", async () => {
     open("/app/connect?model=fast");
-    const command = await screen.findByLabelText("Command for Claude Code");
+    const command = await screen.findByLabelText("Variables for Claude Code");
     await waitFor(() =>
       expect(command).toHaveTextContent("ANTHROPIC_MODEL=fast "),
     );
@@ -94,7 +133,7 @@ describe("Connect screen", () => {
 
   it("never puts a key in a config", () => {
     for (const c of CONNECT_TOOLS) {
-      const text = `${c.config?.("https://h", "m") ?? ""}${c.run("https://h", "m")}`;
+      const text = `${c.config?.("https://h", "m") ?? ""}${miseConfig(c, "https://h", "m")}`;
       expect(text).not.toContain("sk-hub");
     }
   });
