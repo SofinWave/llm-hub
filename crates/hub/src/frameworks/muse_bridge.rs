@@ -22,7 +22,7 @@ use crate::adapters::bridge::protocol::{FromExtension, ToExtension};
 use crate::adapters::bridge::{BridgeHub, BridgeRegistry};
 use crate::application::auth::{Authenticator, Principal};
 use crate::application::errors::ProxyError;
-use crate::application::ports::{BridgeStatus, MuseBridgeSettings};
+use crate::application::ports::{BridgeStatus, McpStore, MuseBridgeSettings};
 use crate::application::use_cases::{JobView, MuseVideoJobs};
 use crate::frameworks::auth::{
     bearer, require_api_key, require_session, session_token, with_permissions,
@@ -42,6 +42,7 @@ pub struct MuseState {
     pub bridges: Arc<BridgeRegistry>,
     pub jobs: Arc<MuseVideoJobs>,
     pub settings: Arc<dyn MuseBridgeSettings>,
+    pub mcp: Arc<dyn McpStore>,
     pub authenticator: Arc<dyn Authenticator>,
     /// How long `muse_generate_video` waits before returning a job id.
     pub generate_wait: Duration,
@@ -61,6 +62,7 @@ pub fn build_muse_router(state: MuseState) -> Router {
         ),
         &["settings.write"],
     ))
+    .merge(crate::frameworks::mcp::admin_routes())
     .route_layer(axum::middleware::from_fn_with_state(
         state.authenticator.clone(),
         require_session,

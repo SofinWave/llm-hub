@@ -6,20 +6,27 @@ use std::time::Duration;
 
 use axum::Extension;
 use axum::body::Bytes;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use axum::routing::{get, put};
+use axum::{Json, Router};
+use hub_api::{McpCallDto, McpCallList, McpToolDto, McpToolList, McpToolRequest};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::application::auth::Principal;
 use crate::application::errors::ProxyError;
+use crate::application::ports::{McpCall, McpCallRecord};
 use crate::application::use_cases::{JobState, JobView, StartVideo};
+use crate::frameworks::auth::with_permissions;
 use crate::frameworks::muse_bridge::{MuseState, status_dto};
 
 const PROTOCOL_VERSION: &str = "2025-06-18";
 const SUPPORTED_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_GET_WAIT_SECS: u64 = 50;
+const MAX_ERROR_CHARS: usize = 300;
+const SHOWN_CALLS: i64 = 50;
 
 pub async fn mcp_handler(
     State(s): State<MuseState>,
@@ -70,18 +77,169 @@ pub async fn mcp_handler(
             resp
         }
         "ping" => rpc_result(id, json!({})),
-        "tools/list" => rpc_result(id, json!({ "tools": tool_definitions() })),
+        "tools/list" => match enabled_tools(&s).await {
+            Ok(tools) => rpc_result(id, json!({ "tools": tools })),
+            Err(e) => rpc_error(id, -32603, &e.to_string()),
+        },
         "tools/call" => {
             let Some(name) = params.get("name").and_then(Value::as_str) else {
                 return rpc_error(id, -32602, "tools/call needs a tool name");
             };
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
-            match call_tool(&s, caller.user_id, name, args, &host).await {
+            if !is_tool(name) {
+                return rpc_error(id, -32602, &format!("unknown tool: {name}"));
+            }
+            match logged_call(&s, &caller, name, args, &host).await {
                 Ok(result) => rpc_result(id, result),
                 Err(ToolCallError::Params(m)) => rpc_error(id, -32602, &m),
             }
         }
         _ => rpc_error(id, -32601, &format!("method not found: {method}")),
+    }
+}
+
+fn is_tool(name: &str) -> bool {
+    let tools = tool_definitions();
+    tools
+        .as_array()
+        .is_some_and(|t| t.iter().any(|t| t["name"] == name))
+}
+
+async fn enabled_tools(s: &MuseState) -> Result<Vec<Value>, ProxyError> {
+    let off = s.mcp.disabled_tools().await?;
+    let mut tools = tool_definitions();
+    let tools = tools.as_array_mut().map(std::mem::take).unwrap_or_default();
+    Ok(tools
+        .into_iter()
+        .filter(|t| t["name"].as_str().is_some_and(|n| !off.contains(n)))
+        .collect())
+}
+
+/// Runs the tool unless it is turned off, and adds the call to the history.
+async fn logged_call(
+    s: &MuseState,
+    caller: &Principal,
+    name: &str,
+    arguments: Value,
+    host: &str,
+) -> Result<Value, ToolCallError> {
+    let began = std::time::Instant::now();
+    let result = match s.mcp.disabled_tools().await {
+        Ok(off) if off.contains(name) => Ok(tool_error(&ProxyError::BadRequest(format!(
+            "{name} is turned off on this hub."
+        )))),
+        Ok(_) => call_tool(s, caller.user_id, name, arguments, host).await,
+        Err(e) => Ok(tool_error(&e)),
+    };
+    let error = match &result {
+        Ok(v) if v["isError"] == true => v["content"][0]["text"].as_str(),
+        Ok(_) => None,
+        Err(ToolCallError::Params(m)) => Some(m.as_str()),
+    };
+    let call = McpCall {
+        user_id: caller.user_id,
+        api_key_id: caller.api_key_id,
+        tool: name.to_string(),
+        error: error.map(|e| e.chars().take(MAX_ERROR_CHARS).collect()),
+        duration_ms: began.elapsed().as_millis() as i64,
+    };
+    if let Err(e) = s.mcp.record_call(call).await {
+        tracing::warn!(error = %e, tool = name, "could not record an MCP call");
+    }
+    result
+}
+
+/// Session routes for the web UI's MCP page.
+pub fn admin_routes() -> Router<MuseState> {
+    with_permissions(
+        Router::new()
+            .route("/api/admin/mcp/tools", get(tools_handler))
+            .route("/api/admin/mcp/calls", get(calls_handler)),
+        &["mcp.use"],
+    )
+    .merge(with_permissions(
+        Router::new().route("/api/admin/mcp/tools/:name", put(set_tool_handler)),
+        &["settings.write"],
+    ))
+}
+
+async fn tool_list(s: &MuseState) -> Result<Json<McpToolList>, ProxyError> {
+    let off = s.mcp.disabled_tools().await?;
+    let text = |t: &Value, field: &str| t[field].as_str().unwrap_or_default().to_string();
+    let tools = tool_definitions()
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|t| McpToolDto {
+            name: text(t, "name"),
+            title: text(t, "title"),
+            enabled: !off.contains(&text(t, "name")),
+        })
+        .collect();
+    Ok(Json(McpToolList { tools }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/admin/mcp/tools",
+    responses((status = 200, description = "The tools MCP clients can be offered", body = McpToolList)),
+    tag = "MCP"
+)]
+pub(crate) async fn tools_handler(
+    State(s): State<MuseState>,
+) -> Result<Json<McpToolList>, ProxyError> {
+    tool_list(&s).await
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/admin/mcp/tools/{name}",
+    params(("name" = String, Path, description = "Tool name")),
+    request_body = McpToolRequest,
+    responses(
+        (status = 200, description = "Saved; every tool as it is now", body = McpToolList),
+        (status = 404, description = "No such tool"),
+    ),
+    tag = "MCP"
+)]
+pub(crate) async fn set_tool_handler(
+    State(s): State<MuseState>,
+    Path(name): Path<String>,
+    Json(req): Json<McpToolRequest>,
+) -> Result<Response, ProxyError> {
+    if !is_tool(&name) {
+        return Ok(StatusCode::NOT_FOUND.into_response());
+    }
+    s.mcp.set_tool_enabled(&name, req.enabled).await?;
+    Ok(tool_list(&s).await?.into_response())
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/admin/mcp/calls",
+    responses((status = 200, description = "The latest tool calls: the caller's own, or everyone's with usage.read_all", body = McpCallList)),
+    tag = "MCP"
+)]
+pub(crate) async fn calls_handler(
+    State(s): State<MuseState>,
+    Extension(caller): Extension<Principal>,
+) -> Result<Json<McpCallList>, ProxyError> {
+    let own = (!caller.permissions.has("usage.read_all")).then_some(caller.user_id);
+    let calls = s.mcp.recent_calls(own, SHOWN_CALLS).await?;
+    Ok(Json(McpCallList {
+        calls: calls.into_iter().map(call_dto).collect(),
+    }))
+}
+
+fn call_dto(c: McpCallRecord) -> McpCallDto {
+    McpCallDto {
+        id: c.id,
+        username: c.username,
+        key_name: c.key_name,
+        tool: c.tool,
+        error: c.error,
+        duration_ms: c.duration_ms,
+        called_at_ms: c.called_at_ms,
     }
 }
 

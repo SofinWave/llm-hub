@@ -9,6 +9,7 @@ use std::time::Duration;
 use futures::{SinkExt, StreamExt};
 use hub::adapters::bridge::BridgeRegistry;
 use hub::adapters::storage::FsVideoFiles;
+use hub::adapters::storage::memory_mcp::InMemoryMcpStore;
 use hub::adapters::storage::memory_muse_bridge::InMemoryMuseBridgeStore;
 use hub::application::auth::{Authenticator, PermissionSet, Principal};
 use hub::application::errors::ProxyError;
@@ -57,8 +58,16 @@ impl Authenticator for TestAuth {
 
     async fn by_session(&self, token: Option<&str>) -> Result<Principal, ProxyError> {
         match token {
-            Some(ADMIN_SESSION) => someone(1, &["extension.connect", "settings.write"]),
-            Some(VIEWER_SESSION) => someone(2, &["usage.read"]),
+            Some(ADMIN_SESSION) => someone(
+                1,
+                &[
+                    "extension.connect",
+                    "mcp.use",
+                    "settings.write",
+                    "usage.read_all",
+                ],
+            ),
+            Some(VIEWER_SESSION) => someone(2, &["mcp.use"]),
             _ => Err(ProxyError::Unauthorized("not signed in".into())),
         }
     }
@@ -88,6 +97,7 @@ async fn start(generate_wait: Duration) -> App {
             50,
         )),
         settings,
+        mcp: Arc::new(InMemoryMcpStore::default()),
         authenticator: auth.clone(),
         generate_wait,
         heartbeat: Duration::from_millis(100),
@@ -685,4 +695,87 @@ async fn malformed_rpc_gets_a_json_rpc_error() {
         "params": {"name": "muse_fly"}});
     let v: Value = mcp(&app, unknown).await.json().await.unwrap();
     assert_eq!(v["error"]["code"], -32602);
+}
+
+// ── MCP admin ──────────────────────────────────────────────────────────
+
+async fn admin(app: &App, method: &str, path: &str, session: &str, body: Value) -> (u16, Value) {
+    let resp = reqwest::Client::new()
+        .request(method.parse().unwrap(), format!("{}{path}", app.base))
+        .bearer_auth(session)
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status().as_u16();
+    (status, resp.json().await.unwrap_or_default())
+}
+
+#[tokio::test]
+async fn a_tool_turned_off_is_neither_offered_nor_run() {
+    let app = start(Duration::from_secs(1)).await;
+    let path = "/api/admin/mcp/tools/muse_list_videos";
+    let off = json!({"enabled": false});
+    let (status, _) = admin(&app, "PUT", path, VIEWER_SESSION, off.clone()).await;
+    assert_eq!(status, 403);
+    let (status, _) = admin(
+        &app,
+        "PUT",
+        "/api/admin/mcp/tools/x",
+        ADMIN_SESSION,
+        off.clone(),
+    )
+    .await;
+    assert_eq!(status, 404);
+
+    let (status, saved) = admin(&app, "PUT", path, ADMIN_SESSION, off).await;
+    assert_eq!(status, 200);
+    let tool = |v: &Value| {
+        let tools = v["tools"].as_array().unwrap().clone();
+        tools
+            .into_iter()
+            .find(|t| t["name"] == "muse_list_videos")
+            .unwrap()
+    };
+    assert_eq!(tool(&saved)["enabled"], false);
+    let list = json!({"jsonrpc":"2.0","id":2,"method":"tools/list"});
+    let v: Value = mcp(&app, list).await.json().await.unwrap();
+    assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 4);
+    let v = call(&app, "muse_list_videos", json!({})).await;
+    assert!(tool_text(&v).contains("turned off"), "{v}");
+
+    admin(&app, "PUT", path, ADMIN_SESSION, json!({"enabled": true})).await;
+    let v = call(&app, "muse_list_videos", json!({})).await;
+    assert_eq!(v["isError"], false);
+}
+
+#[tokio::test]
+async fn calls_are_recorded_and_shown_to_their_owner() {
+    let app = start(Duration::from_secs(1)).await;
+    call(&app, "muse_list_videos", json!({})).await;
+    call(&app, "muse_get_video", json!({})).await;
+    call(&app, "no_such_tool", json!({})).await;
+    call_as(
+        &app,
+        BOB_KEY,
+        "muse_generate_video",
+        json!({"prompt": "secret"}),
+    )
+    .await;
+
+    let path = "/api/admin/mcp/calls";
+    let (_, all) = admin(&app, "GET", path, ADMIN_SESSION, Value::Null).await;
+    let calls = all["calls"].as_array().unwrap();
+    let tools: Vec<&str> = calls.iter().map(|c| c["tool"].as_str().unwrap()).collect();
+    assert_eq!(
+        tools,
+        ["muse_generate_video", "muse_get_video", "muse_list_videos"]
+    );
+    assert!(calls[0]["error"].as_str().unwrap().contains("Open Chrome"));
+    assert!(calls[1]["error"].as_str().unwrap().contains("job_id"));
+    assert_eq!(calls[2]["error"], Value::Null);
+    assert!(!all.to_string().contains("secret"), "prompts are not kept");
+
+    let (_, bobs) = admin(&app, "GET", path, VIEWER_SESSION, Value::Null).await;
+    assert_eq!(bobs["calls"].as_array().unwrap().len(), 1);
 }
