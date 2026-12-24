@@ -33,6 +33,8 @@ export type FieldHelp = {
   /** One entry per paragraph. */
   description: string[];
   options?: HelpOption[];
+  /** The heading over `options`, when it is not "Options". */
+  optionsTitle?: string;
   /** The option the form currently holds. */
   selected?: string;
 };

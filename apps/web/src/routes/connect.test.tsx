@@ -131,6 +131,38 @@ describe("Connect screen", () => {
     expect(JSON.stringify(JSON.parse(text))).toContain('odd\\"name');
   });
 
+  it("explains the fields and each line of a config", async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(await screen.findByRole("tab", { name: "Codex" }));
+    await user.click(
+      screen.getByRole("button", { name: "Help: Config for Codex" }),
+    );
+    const panel = await screen.findByRole("dialog");
+    expect(panel).toHaveTextContent("env_key");
+    expect(panel).toHaveTextContent("not the key itself");
+
+    await user.click(screen.getByRole("button", { name: "Help: Model" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "The models you may use",
+    );
+
+    await user.click(screen.getByText("When it does not work"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("explains exactly the settings it shows", () => {
+    for (const c of CONNECT_TOOLS) {
+      const env = Object.keys(c.env?.("https://h", "m") ?? {});
+      if (c.keyEnv) env.push(c.keyEnv);
+      expect(Object.keys(c.envHelp ?? {}).sort()).toEqual(env.sort());
+      const config = c.config?.("https://h", "m") ?? "";
+      expect(Boolean(c.configHelp)).toBe(config !== "");
+      for (const name of Object.keys(c.configHelp ?? {}))
+        expect(config).toMatch(new RegExp(`^\\s*"?${name}"?( =|:)`, "m"));
+    }
+  });
+
   it("never puts a key in a config", () => {
     for (const c of CONNECT_TOOLS) {
       const text = `${c.config?.("https://h", "m") ?? ""}${miseConfig(c, "https://h", "m")}`;

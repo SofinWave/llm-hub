@@ -9,15 +9,21 @@ import { SectionCard } from "@/components/SectionCard";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { rich, t } from "@/i18n";
+import { FieldHelpProvider, HelpButton } from "./accounts/FieldHelpPanel";
+import type { FieldHelp } from "./accounts/fieldHelp";
 import { Field, SelectField } from "./accounts/fields";
 import {
   CONNECT_TOOLS,
   type ConnectTool,
+  configHelp,
   KEY_COMMAND,
   miseCommand,
   miseConfig,
+  miseHelp,
   terminalVariables,
+  variablesHelp,
 } from "./connectTools";
+import { CONNECT_HELP } from "./formHelp";
 import { exampleRequest, isWildcard } from "./modelsModel";
 
 const OTHER = "other";
@@ -37,8 +43,31 @@ export function ConnectScreen() {
           "Point a coding tool at the hub, and it uses the models set up here.",
         )}
       />
-      <Guide names={names} asked={model} />
+      <FieldHelpProvider>
+        <Guide names={names} asked={model} />
+      </FieldHelpProvider>
       <Problems />
+    </div>
+  );
+}
+
+/** A line of text with a "?" that explains what follows it. */
+function Explained({
+  label,
+  help,
+  children,
+}: {
+  /** What the "?" explains, for screen readers. */
+  label: string;
+  help: FieldHelp;
+  children: ReactNode;
+}) {
+  return (
+    <div className="text-sm">
+      {children}{" "}
+      <span className="inline-block align-middle">
+        <HelpButton topic={help} label={label} />
+      </span>
     </div>
   );
 }
@@ -61,22 +90,28 @@ function Guide({
   return (
     <Tabs value={toolId} onValueChange={setToolId} className="gap-6">
       <SectionCard title={t("1. Choose the tool and the model")}>
-        <TabsList
-          aria-label={t("Tool")}
-          className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto"
-        >
-          {[...CONNECT_TOOLS, { id: OTHER, label: t("Another tool") }].map(
-            ({ id, label }) => (
-              <TabsTrigger key={id} value={id} className="h-7 flex-none px-3">
-                {label}
-              </TabsTrigger>
-            ),
-          )}
-        </TabsList>
+        <div className="grid gap-1.5">
+          <Explained label={t("Tool")} help={CONNECT_HELP.tool}>
+            <span className="font-medium">{t("Tool")}</span>
+          </Explained>
+          <TabsList
+            aria-label={t("Tool")}
+            className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto"
+          >
+            {[...CONNECT_TOOLS, { id: OTHER, label: t("Another tool") }].map(
+              ({ id, label }) => (
+                <TabsTrigger key={id} value={id} className="h-7 flex-none px-3">
+                  {label}
+                </TabsTrigger>
+              ),
+            )}
+          </TabsList>
+        </div>
         <div className="grid items-start gap-3 sm:grid-cols-2">
           {names.length > 0 && (
             <SelectField
               label={t("Model")}
+              help={CONNECT_HELP.model}
               value={choice}
               options={[
                 ...names.map((name) => ({ value: name, label: name })),
@@ -88,6 +123,7 @@ function Guide({
           {choice === TYPED && (
             <Field
               label={t("Model name")}
+              help={CONNECT_HELP.modelName}
               hint={t(
                 "A name from the Models screen, or credential/model to use one account directly.",
               )}
@@ -114,7 +150,12 @@ function Guide({
         )}
         action={<KeysLink />}
       >
-        <CopyBlock label={t("Key variable")} value={KEY_COMMAND} />
+        <div className="space-y-1.5">
+          <Explained label="LLM_HUB_API_KEY" help={CONNECT_HELP.key}>
+            <code>LLM_HUB_API_KEY</code>
+          </Explained>
+          <CopyBlock label={t("Key variable")} value={KEY_COMMAND} />
+        </div>
       </SectionCard>
 
       <SectionCard title={t("3. Set it up and run it")}>
@@ -151,12 +192,12 @@ function ToolSetup({
   const app = tool.label;
   const config = tool.config && (
     <>
-      <p>
+      <Explained label={t("Config for {app}", { app })} help={configHelp(tool)}>
         {rich(
           "Add this to {file}. If the file has settings already, keep them and add these.",
           { file: <code>{tool.file}</code> },
         )}
-      </p>
+      </Explained>
       <CopyBlock
         label={t("Config for {app}", { app })}
         value={tool.config(origin, model)}
@@ -168,19 +209,27 @@ function ToolSetup({
   );
   return (
     <Tabs defaultValue="terminal" className="gap-4">
-      <TabsList aria-label={t("How to set it up")}>
-        <TabsTrigger value="terminal" className="px-2 sm:px-3">
-          <SquareTerminal aria-hidden className="max-sm:hidden" />
-          {t("Run now in a terminal")}
-        </TabsTrigger>
-        <TabsTrigger value="mise" className="px-2 sm:px-3">
-          <Package aria-hidden className="max-sm:hidden" />
-          {t("Set up with mise.dev")}
-        </TabsTrigger>
-      </TabsList>
+      <div className="flex items-center gap-1">
+        <TabsList aria-label={t("How to set it up")}>
+          <TabsTrigger value="terminal" className="px-2 sm:px-3">
+            <SquareTerminal aria-hidden className="max-sm:hidden" />
+            {t("Run now in a terminal")}
+          </TabsTrigger>
+          <TabsTrigger value="mise" className="px-2 sm:px-3">
+            <Package aria-hidden className="max-sm:hidden" />
+            {t("Set up with mise.dev")}
+          </TabsTrigger>
+        </TabsList>
+        <HelpButton topic={CONNECT_HELP.setup} label={t("How to set it up")} />
+      </div>
       <TabsContent value="terminal" className="space-y-3">
         {config}
-        <p>{t("Set this in the terminal, then open {app} there:", { app })}</p>
+        <Explained
+          label={t("Variables in the terminal")}
+          help={variablesHelp(tool)}
+        >
+          {t("Set this in the terminal, then open {app} there:", { app })}
+        </Explained>
         <CopyBlock
           label={t("Variables for {app}", { app })}
           value={terminalVariables(tool, origin, model)}
@@ -189,7 +238,10 @@ function ToolSetup({
       </TabsContent>
       <TabsContent value="mise" className="space-y-3">
         {config}
-        <p>
+        <Explained
+          label={t("mise.toml for {app}", { app })}
+          help={miseHelp(tool)}
+        >
           {rich(
             "With {mise} installed, put this in {file} in your project. It installs {app} and applies only in that folder.",
             {
@@ -207,7 +259,7 @@ function ToolSetup({
               app,
             },
           )}
-        </p>
+        </Explained>
         <CopyBlock
           label={t("mise.toml for {app}", { app })}
           value={miseConfig(tool, origin, model)}
@@ -226,9 +278,9 @@ function ToolSetup({
 function Addresses({ origin }: { origin: string }) {
   return (
     <>
-      <p className="text-sm">
+      <Explained label={t("Addresses")} help={CONNECT_HELP.addresses}>
         {t("Use the address for the kind of API the tool speaks:")}
-      </p>
+      </Explained>
       <CopyBlock label={t("Address for Anthropic tools")} value={origin} />
       <CopyBlock label={t("Address for OpenAI tools")} value={`${origin}/v1`} />
       <p className="text-muted-foreground text-sm">
