@@ -110,7 +110,7 @@ After changing a value on Infisical, run `mise run vps:up`.
    `LLM_HUB_ADMIN_PASSWORD`. The admin is created only while the database has no users; change the
    password in the web UI afterwards.
 2. Add credentials and models (or import them, step 4).
-3. **Keys** → create a key with the models it may call (`llm.invoke:*` for all, or globs such
+3. **Settings → Keys** → create a key with the models it may call (`llm.invoke:*` for all, or globs such
    as `llm.invoke:glm-*`). The secret is shown once.
 4. Point clients at the hub:
 

@@ -11,7 +11,7 @@ export function RootLayout() {
     <TooltipProvider delayDuration={0}>
       <SidebarProvider>
         <AppSidebar />
-        <SidebarInset>
+        <SidebarInset className="min-w-0">
           <MobileHeader />
           <div className="mx-auto w-full max-w-6xl space-y-6 p-4 md:p-8">
             <Outlet />

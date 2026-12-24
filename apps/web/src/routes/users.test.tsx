@@ -27,8 +27,7 @@ function setup() {
   const user = userEvent.setup();
   let users: User[] = [alice];
   const updates: Schemas["UpdateUserRequest"][] = [];
-  const deletedRoles: string[] = [];
-  const view = renderApp("/admin/users", {
+  const view = renderApp("/admin/settings/users", {
     "GET /api/admin/users": () => json<User[]>(users),
     "GET /api/admin/roles": () => json<Role[]>(roles),
     "GET /api/admin/permissions": () =>
@@ -43,12 +42,8 @@ function setup() {
       );
       return json<User>(users[0]);
     },
-    "DELETE /api/admin/roles/2": (req) => {
-      deletedRoles.push(new URL(req.url).pathname);
-      return new Response(null, { status: 204 });
-    },
   });
-  return { user, updates, deletedRoles, ...view };
+  return { user, updates, ...view };
 }
 
 /** Records every create and update, answering with success unless overridden. */
@@ -63,7 +58,7 @@ function setupForms(overrides: FakeRoutes = {}) {
       sent.push({ call: `${req.method} ${new URL(req.url).pathname}`, body });
       return respond(body);
     };
-  const view = renderApp("/admin/users", {
+  const view = renderApp("/admin/settings/users", {
     "GET /api/admin/users": () => json<User[]>(users),
     "GET /api/admin/roles": () => json<Role[]>(roles),
     "GET /api/admin/permissions": () =>
@@ -76,15 +71,12 @@ function setupForms(overrides: FakeRoutes = {}) {
       return json<User>(bob, { status: 201 });
     }),
     "PUT /api/admin/users/2": record(() => json<User>(alice)),
-    "POST /api/admin/roles": record(() =>
-      json<Role>({ id: 9, name: "ops", permissions: [] }, { status: 201 }),
-    ),
     ...overrides,
   });
   return { user, sent, ...view };
 }
 
-describe("Users & Roles screen", () => {
+describe("Users screen", () => {
   it("deactivates a user", async () => {
     const { user, updates } = setup();
     await user.click(
@@ -94,26 +86,6 @@ describe("Users & Roles screen", () => {
     expect(
       await screen.findByRole("button", { name: "Activate alice" }),
     ).toBeInTheDocument();
-  });
-
-  it("offers no delete for the admin role", async () => {
-    setup();
-    expect(
-      await screen.findByRole("button", { name: "Delete role viewer" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Delete role admin" }),
-    ).toBeNull();
-  });
-
-  it("deletes a role after confirming", async () => {
-    const { user, deletedRoles } = setup();
-    await user.click(
-      await screen.findByRole("button", { name: "Delete role viewer" }),
-    );
-    const confirm = await screen.findByRole("alertdialog");
-    await user.click(within(confirm).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(deletedRoles).toEqual(["/api/admin/roles/2"]));
   });
 
   it("creates a user with the chosen role, permission and model glob", async () => {
@@ -128,7 +100,10 @@ describe("Users & Roles screen", () => {
     await user.click(dialog.getByRole("checkbox", { name: "keys.manage" }));
     await user.click(dialog.getByRole("checkbox", { name: "usage.read" }));
     await user.click(dialog.getByRole("checkbox", { name: "usage.read" }));
-    await user.type(dialog.getByLabelText("Model glob"), "glm-*{Enter}");
+    await user.type(
+      dialog.getByLabelText("Allow only some models"),
+      "glm-*{Enter}",
+    );
     expect(sent).toEqual([]);
     await user.click(dialog.getByRole("button", { name: "Save" }));
 
@@ -262,95 +237,6 @@ describe("Users & Roles screen", () => {
     ).toBeEnabled();
   });
 
-  it("creates a role", async () => {
-    const { user, sent } = setupForms();
-    await user.click(await screen.findByRole("button", { name: "Add role" }));
-    const dialog = within(
-      await screen.findByRole("dialog", { name: "Add role" }),
-    );
-    expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
-    await user.type(dialog.getByLabelText("Name"), " ops ");
-    await user.click(dialog.getByRole("checkbox", { name: "usage.read" }));
-    await user.click(dialog.getByRole("button", { name: "Save" }));
-
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
-    expect(sent).toEqual([
-      {
-        call: "POST /api/admin/roles",
-        body: { name: "ops", permissions: ["usage.read"] },
-      },
-    ]);
-  });
-
-  it("edits a role, and keeps the dialog open when that fails", async () => {
-    let refuse = true;
-    const bodies: unknown[] = [];
-    const { user } = setupForms({
-      "PUT /api/admin/roles/2": async (req) => {
-        bodies.push(await req.json());
-        return refuse
-          ? json({ error: "name is taken" }, { status: 409 })
-          : json<Role>(roles[1]);
-      },
-    });
-    await user.click(
-      await screen.findByRole("button", { name: "Edit role viewer" }),
-    );
-    const dialog = within(
-      await screen.findByRole("dialog", { name: "Edit role viewer" }),
-    );
-    expect(dialog.getByRole("checkbox", { name: "usage.read" })).toBeChecked();
-    await user.clear(dialog.getByLabelText("Name"));
-    await user.type(dialog.getByLabelText("Name"), "auditor");
-    await user.click(dialog.getByRole("button", { name: "Save" }));
-    expect(await dialog.findByRole("alert")).toHaveTextContent("name is taken");
-
-    refuse = false;
-    await user.click(dialog.getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
-    const body = { name: "auditor", permissions: ["usage.read"] };
-    expect(bodies).toEqual([body, body]);
-  });
-
-  it("closes the role dialog without saving", async () => {
-    const { user, sent } = setupForms();
-    await user.click(
-      await screen.findByRole("button", { name: "Edit role viewer" }),
-    );
-    await screen.findByRole("dialog");
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(sent).toEqual([]);
-  });
-
-  it("keeps a role when its deletion is cancelled or refused", async () => {
-    let deletes = 0;
-    const { user } = setupForms({
-      "DELETE /api/admin/roles/2": () => {
-        deletes += 1;
-        return json({ error: "role is in use" }, { status: 409 });
-      },
-    });
-    const remove = await screen.findByRole("button", {
-      name: "Delete role viewer",
-    });
-    await user.click(remove);
-    await user.click(await screen.findByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(deletes).toBe(0);
-
-    await user.click(remove);
-    const confirm = within(await screen.findByRole("alertdialog"));
-    await user.click(confirm.getByRole("button", { name: "Delete" }));
-    expect(await confirm.findByRole("alert")).toHaveTextContent(
-      "role is in use",
-    );
-  });
-
   it("shows the refusals to a user without users.manage, and retries", async () => {
     let allowed = false;
     const forbidden = () =>
@@ -375,9 +261,7 @@ describe("Users & Roles screen", () => {
     expect(
       await screen.findByRole("button", { name: "Edit alice" }),
     ).toBeInTheDocument();
-    expect(
-      await screen.findByRole("button", { name: "Edit role viewer" }),
-    ).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
   it("does not create a user named only spaces", async () => {

@@ -4,19 +4,26 @@ import {
   ArrowLeftRight,
   BarChart3,
   Boxes,
+  ChevronRight,
   Clapperboard,
   Gauge,
+  IdCard,
   KeyRound,
   KeySquare,
   Laptop,
+  ListChecks,
   LogOut,
   type LucideIcon,
+  Palette,
   Route,
   Settings,
+  ShieldCheck,
   SlidersHorizontal,
+  UserCog,
   UserRound,
   Users,
 } from "lucide-react";
+import { useId, useState } from "react";
 import { useLogout, useMe } from "@/auth/session";
 import { SidebarEdgeToggle } from "@/components/common/SidebarEdgeToggle";
 import { notifySignOutFailed } from "@/components/notify";
@@ -31,8 +38,13 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { rich, t } from "@/i18n";
+import { cn } from "@/lib/utils";
 
 type NavItem = {
   to: string;
@@ -115,34 +127,76 @@ const GROUPS: { id: string; label: string; items: NavItem[] }[] = [
       },
     ],
   },
+];
+
+type NavFolder = {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  items: NavItem[];
+};
+
+/** Items that open in place to show their pages. */
+const FOLDERS: NavFolder[] = [
   {
-    id: "access",
-    label: t("Access"),
+    id: "settings",
+    label: t("Settings"),
+    icon: Settings,
     items: [
+      { to: "/settings/account", label: t("My account"), icon: UserCog },
+      { to: "/settings/appearance", label: t("Appearance"), icon: Palette },
       {
-        to: "/keys",
+        to: "/settings/keys",
         label: t("Keys"),
         icon: KeySquare,
         permission: "keys.manage",
       },
+    ],
+  },
+  {
+    id: "access",
+    label: t("Access management"),
+    icon: ShieldCheck,
+    items: [
       {
-        to: "/users",
-        label: t("Users & Roles"),
+        to: "/settings/users",
+        label: t("Users"),
         icon: Users,
+        permission: "users.manage",
+      },
+      {
+        to: "/settings/roles",
+        label: t("Roles"),
+        icon: IdCard,
+        permission: "users.manage",
+      },
+      {
+        to: "/settings/permissions",
+        label: t("Permissions"),
+        icon: ListChecks,
         permission: "users.manage",
       },
     ],
   },
 ];
 
+/** Drops the items the user may not open, then the groups left empty. */
+function allowed<T extends { items: NavItem[] }>(
+  groups: T[],
+  held: Set<string>,
+): T[] {
+  return groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((i) => !i.permission || held.has(i.permission)),
+    }))
+    .filter((group) => group.items.length > 0);
+}
+
 export function AppSidebar() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { data: me } = useMe();
   const held = new Set(me?.permissions ?? []);
-  const groups = GROUPS.map((group) => ({
-    ...group,
-    items: group.items.filter((i) => !i.permission || held.has(i.permission)),
-  })).filter((group) => group.items.length > 0);
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
@@ -164,7 +218,7 @@ export function AppSidebar() {
       </SidebarHeader>
       <SidebarContent>
         <nav aria-label={t("Main")}>
-          {groups.map((group) => (
+          {allowed(GROUPS, held).map((group) => (
             <SidebarGroup
               key={group.label}
               role="group"
@@ -195,24 +249,86 @@ export function AppSidebar() {
               </SidebarGroupContent>
             </SidebarGroup>
           ))}
+          <SidebarGroup>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {allowed(FOLDERS, held).map((folder) => (
+                  <Folder key={folder.id} folder={folder} pathname={pathname} />
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
         </nav>
       </SidebarContent>
       <SidebarFooter>
-        <UserMenu username={me?.username} pathname={pathname} />
+        <UserMenu username={me?.username} />
       </SidebarFooter>
       <SidebarEdgeToggle />
     </Sidebar>
   );
 }
 
-/** What every signed-in user gets, whatever their permissions. */
-function UserMenu({
-  username,
+/** True on the page itself and on the detail pages under it. */
+const isOn = (to: string, pathname: string) =>
+  pathname === to || pathname.startsWith(`${to}/`);
+
+/** Open while one of its pages is, until the user opens or closes it. */
+function Folder({
+  folder: { label, icon: Icon, items },
   pathname,
 }: {
-  username?: string;
+  folder: NavFolder;
   pathname: string;
 }) {
+  const { state, isMobile, setOpen: setSidebarOpen } = useSidebar();
+  const [chosen, setChosen] = useState<boolean>();
+  const listId = useId();
+  const active = items.some((i) => isOn(i.to, pathname));
+  const iconOnly = state === "collapsed" && !isMobile;
+  const open = !iconOnly && (chosen ?? active);
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        tooltip={label}
+        isActive={active && !open}
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        onClick={() => {
+          // The icon rail has no room for the pages, so widen it first.
+          if (iconOnly) setSidebarOpen(true);
+          setChosen(!open);
+        }}
+      >
+        <Icon aria-hidden />
+        <span className="group-data-[collapsible=icon]:hidden">{label}</span>
+        <ChevronRight
+          aria-hidden
+          className={cn(
+            "ml-auto transition-transform group-data-[collapsible=icon]:hidden",
+            open && "rotate-90",
+          )}
+        />
+      </SidebarMenuButton>
+      {open && (
+        <SidebarMenuSub id={listId} aria-label={label}>
+          {items.map((item) => (
+            <SidebarMenuSubItem key={item.to}>
+              <SidebarMenuSubButton asChild isActive={isOn(item.to, pathname)}>
+                <Link to={item.to}>
+                  <item.icon aria-hidden />
+                  <span>{item.label}</span>
+                </Link>
+              </SidebarMenuSubButton>
+            </SidebarMenuSubItem>
+          ))}
+        </SidebarMenuSub>
+      )}
+    </SidebarMenuItem>
+  );
+}
+
+/** What every signed-in user gets, whatever their permissions. */
+function UserMenu({ username }: { username?: string }) {
   const navigate = useNavigate();
   const logout = useLogout();
   return (
@@ -225,20 +341,6 @@ function UserMenu({
             </span>
           ),
         })}
-      </SidebarMenuItem>
-      <SidebarMenuItem>
-        <SidebarMenuButton
-          asChild
-          tooltip={t("Settings")}
-          isActive={pathname === "/settings"}
-        >
-          <Link to="/settings">
-            <Settings aria-hidden />
-            <span className="group-data-[collapsible=icon]:hidden">
-              {t("Settings")}
-            </span>
-          </Link>
-        </SidebarMenuButton>
       </SidebarMenuItem>
       <SidebarMenuItem>
         <SidebarMenuButton
