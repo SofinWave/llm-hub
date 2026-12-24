@@ -133,7 +133,7 @@ export const MODEL_HELP = {
         value: "failover",
         label: t("Failover"),
         description: t(
-          "Always starts with the first target. Goes to the next when one is unreachable, answers with a server error (5xx), or is over its limit on the Quota screen. When the provider itself says “too many requests” (429), the app gets that answer.",
+          "Always starts with the first target. Goes to the next when one is unreachable, answers “too many requests” (429) or with a server error (5xx), or is over its limit on the Quota screen.",
         ),
       },
       {

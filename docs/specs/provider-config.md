@@ -587,7 +587,7 @@ hoặc round-robin), hoặc chọn thẳng bằng namespace (`<name>/<model>`):
 }
 ```
 
-Failover (default) thử target theo thứ tự; `round_robin` chia đều và cho target nhận 429 nghỉ (cooldown) một lúc.
+Failover (default) thử target theo thứ tự, sang target kế khi lỗi mạng, 429 hoặc 5xx; `round_robin` chia đều và cho target nhận 429 nghỉ (cooldown) một lúc.
 
 ---
 
