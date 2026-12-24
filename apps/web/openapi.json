@@ -91,6 +91,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "user",
+            "in": "query",
+            "description": "Only this user id; another user's needs usage.read_all",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
           }
         ],
         "responses": {
@@ -545,6 +555,18 @@
           "MCP"
         ],
         "operationId": "calls_handler",
+        "parameters": [
+          {
+            "name": "user",
+            "in": "query",
+            "description": "Only this user id; another user's needs usage.read_all",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "The latest tool calls: the caller's own, or everyone's with usage.read_all",
@@ -687,6 +709,29 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ModelRoutePayload"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/my-models": {
+      "get": {
+        "tags": [
+          "Access"
+        ],
+        "operationId": "my_models_handler",
+        "responses": {
+          "200": {
+            "description": "The model names the caller may ask for, patterns included",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               }
             }
@@ -994,6 +1039,16 @@
             }
           },
           {
+            "name": "user",
+            "in": "query",
+            "description": "Only this user id; another user's needs usage.read_all",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
             "name": "key",
             "in": "query",
             "description": "Only requests made with this API key id",
@@ -1230,6 +1285,16 @@
             }
           },
           {
+            "name": "user",
+            "in": "query",
+            "description": "Only this user id; another user's needs usage.read_all",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
             "name": "key",
             "in": "query",
             "description": "Only requests made with this API key id",
@@ -1352,6 +1417,41 @@
           },
           "404": {
             "description": "No such user"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{id}/keys": {
+      "get": {
+        "tags": [
+          "Access"
+        ],
+        "operationId": "list_user_keys_handler",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "That user's API keys, without their secrets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApiKeyPayload"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -3847,6 +3947,14 @@
               "null"
             ],
             "description": "Model actually sent upstream when it differs from `model` (virtual model names,\n`credential/model` namespaces). `None` for rows recorded before it was\ntracked."
+          },
+          "user_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The user the request is billed to."
           }
         }
       },

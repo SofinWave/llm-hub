@@ -1914,6 +1914,7 @@ mod modal_key_tests {
     fn recent_item(id: &str) -> RecentRequestItem {
         RecentRequestItem {
             id: id.to_string(),
+            user_id: None,
             api_key_id: None,
             started_at_ms: 1_700_000_000_000,
             finished_at_ms: None,

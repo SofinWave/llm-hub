@@ -1050,6 +1050,7 @@ fn now_epoch_ms() -> i64 {
 fn row_to_dto(r: RequestRow) -> RecentRequestItem {
     RecentRequestItem {
         id: r.id,
+        user_id: r.user_id,
         api_key_id: r.api_key_id,
         started_at_ms: r.started_at_ms,
         finished_at_ms: r.finished_at_ms,

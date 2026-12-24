@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashMap};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 
-use crate::application::auth::{AuthRepository, CATALOGUE, RbacRepository};
+use crate::application::auth::{AuthRepository, CATALOGUE, RbacRepository, USER_ROLE_PERMISSIONS};
 use crate::application::errors::ProxyError;
 use crate::domain::auth::{ApiKeyRecord, Role, SessionRecord, SubjectRef, UserRecord};
 
@@ -54,6 +54,15 @@ impl InMemoryAuthRepository {
             id,
             name: "admin".into(),
             permissions: CATALOGUE.iter().map(|s| s.to_string()).collect(),
+        });
+        let id = state.id();
+        state.roles.push(StoredRole {
+            id,
+            name: "user".into(),
+            permissions: USER_ROLE_PERMISSIONS
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
         });
         Self {
             state: Mutex::new(state),
@@ -470,6 +479,12 @@ pub mod contract {
         let roles = r.list_roles().await.unwrap();
         let admin = roles.iter().find(|x| x.name == "admin").expect("admin");
         assert_eq!(admin.permissions.len(), CATALOGUE.len());
+        let user = roles.iter().find(|x| x.name == "user").expect("user");
+        let mut expected = s(USER_ROLE_PERMISSIONS);
+        expected.sort();
+        let mut held = user.permissions.clone();
+        held.sort();
+        assert_eq!(held, expected);
         let reader = r.create_role("reader", &s(&["usage.read"])).await.unwrap();
         assert!(matches!(
             r.create_role("reader", &[]).await,

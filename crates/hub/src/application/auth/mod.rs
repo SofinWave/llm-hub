@@ -5,7 +5,9 @@ pub mod ports;
 pub mod service;
 pub mod use_cases;
 
-pub use permissions::{CATALOGUE, INVOKE_PREFIX, PermissionSet, is_valid_permission};
+pub use permissions::{
+    CATALOGUE, INVOKE_PREFIX, PermissionSet, USER_ROLE_PERMISSIONS, is_valid_permission,
+};
 pub use ports::{
     AuthRepository, Authenticator, PasswordHasher, Principal, RbacRepository, SessionAuth,
     TokenService,

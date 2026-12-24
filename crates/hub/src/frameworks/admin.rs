@@ -8,8 +8,9 @@ use crate::application::errors::ProxyError;
 use crate::application::use_cases::admin::ConfigPatch;
 use crate::application::use_cases::{
     CompleteAnthropicOAuth, CompleteMuseLogin, CompleteOpenAiOAuth, GetAccountUsage, GetConfig,
-    GetCredentialKinds, GetQuotaStatus, GetRecentRequests, GetStatus, GetUsageSummary, PatchConfig,
-    StartAnthropicOAuth, StartMuseLogin, StartOpenAiOAuth, TestCredential, UpdateConfig,
+    GetCredentialKinds, GetQuotaStatus, GetRecentRequests, GetStatus, GetUsageSummary, ListModels,
+    PatchConfig, StartAnthropicOAuth, StartMuseLogin, StartOpenAiOAuth, TestCredential,
+    UpdateConfig,
 };
 use crate::domain::RequestScope;
 use axum::extract::{FromRef, Path, Query, State};
@@ -70,14 +71,14 @@ pub fn build_admin_router(state: AdminState) -> Router {
     use crate::frameworks::auth::{require_session, with_permissions};
     let usage = with_permissions(
         Router::new()
-            .route("/api/admin/status", get(status_handler))
-            .route("/metrics", get(metrics_handler))
             .route("/api/admin/requests/recent", get(recent_handler))
             .route("/api/admin/usage/summary", get(usage_summary_handler)),
         &["usage.read"],
     );
     let usage_all = with_permissions(
         Router::new()
+            .route("/api/admin/status", get(status_handler))
+            .route("/metrics", get(metrics_handler))
             .route("/api/admin/account/usage", get(account_usage_handler))
             .route("/api/admin/quota/status", get(quota_status_handler)),
         &["usage.read_all"],
@@ -145,7 +146,9 @@ pub fn build_admin_router(state: AdminState) -> Router {
         state.authenticator.clone(),
     );
     let authenticator = state.authenticator.clone();
+    let anyone = Router::new().route("/api/admin/my-models", get(my_models_handler));
     usage
+        .merge(anyone)
         .merge(usage_all)
         .merge(credentials_read)
         .merge(credentials_write)
@@ -171,6 +174,22 @@ pub fn build_admin_router(state: AdminState) -> Router {
 )]
 async fn status_handler(State(s): State<AdminState>) -> Result<Json<StatusResponse>, ProxyError> {
     Ok(Json(s.get_status.execute().await?))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/admin/my-models",
+    responses(
+        (status = 200, description = "The model names the caller may ask for, patterns included", body = Vec<String>),
+    ),
+    tag = "Access"
+)]
+async fn my_models_handler(
+    State(s): State<AdminState>,
+    axum::Extension(caller): axum::Extension<crate::application::auth::Principal>,
+) -> Json<Vec<String>> {
+    let models = ListModels::new(s.get_config.config()).execute(&caller);
+    Json(models.into_iter().map(|m| m.id).collect())
 }
 
 #[utoipa::path(
@@ -399,16 +418,20 @@ async fn update_settings_handler(
 struct RecentParams {
     limit: Option<u32>,
     offset: Option<u32>,
+    user: Option<i64>,
     key: Option<i64>,
 }
 
-/// The rows a caller may read: their own unless they hold `usage.read_all`,
-/// narrowed to one key when `key` is given.
-fn scope_for(caller: &crate::application::auth::Principal, key: Option<i64>) -> RequestScope {
-    RequestScope {
-        user_id: (!caller.permissions.has("usage.read_all")).then_some(caller.user_id),
+/// The rows a caller may read, narrowed to a user and a key when given.
+fn scope_for(
+    caller: &crate::application::auth::Principal,
+    user: Option<i64>,
+    key: Option<i64>,
+) -> Result<RequestScope, ProxyError> {
+    Ok(RequestScope {
+        user_id: caller.usage_of(user)?,
         api_key_id: key,
-    }
+    })
 }
 
 #[utoipa::path(
@@ -417,6 +440,7 @@ fn scope_for(caller: &crate::application::auth::Principal, key: Option<i64>) -> 
     params(
         ("limit" = Option<u32>, Query, description = "Max rows to return"),
         ("offset" = Option<u32>, Query, description = "Row offset for pagination"),
+        ("user" = Option<i64>, Query, description = "Only this user id; another user's needs usage.read_all"),
         ("key" = Option<i64>, Query, description = "Only requests made with this API key id"),
     ),
     responses(
@@ -430,7 +454,7 @@ async fn recent_handler(
     axum::Extension(caller): axum::Extension<crate::application::auth::Principal>,
     Query(params): Query<RecentParams>,
 ) -> Result<Json<RecentRequestsResponse>, ProxyError> {
-    let scope = scope_for(&caller, params.key);
+    let scope = scope_for(&caller, params.user, params.key)?;
     Ok(Json(
         s.get_recent
             .execute(params.limit, params.offset, scope)
@@ -442,6 +466,7 @@ async fn recent_handler(
 pub struct UsageSummaryQuery {
     pub from: i64,
     pub to: i64,
+    pub user: Option<i64>,
     pub key: Option<i64>,
 }
 
@@ -451,6 +476,7 @@ pub struct UsageSummaryQuery {
     params(
         ("from" = i64, Query, description = "Start timestamp (epoch ms)"),
         ("to" = i64, Query, description = "End timestamp (epoch ms)"),
+        ("user" = Option<i64>, Query, description = "Only this user id; another user's needs usage.read_all"),
         ("key" = Option<i64>, Query, description = "Only requests made with this API key id"),
     ),
     responses(
@@ -464,7 +490,7 @@ async fn usage_summary_handler(
     axum::Extension(caller): axum::Extension<crate::application::auth::Principal>,
     Query(q): Query<UsageSummaryQuery>,
 ) -> Result<Json<UsageSummaryResponse>, ProxyError> {
-    let scope = scope_for(&caller, q.key);
+    let scope = scope_for(&caller, q.user, q.key)?;
     Ok(Json(uc.execute(q.from, q.to, scope).await?))
 }
 

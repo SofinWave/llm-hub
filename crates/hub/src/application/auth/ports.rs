@@ -16,6 +16,22 @@ pub struct Principal {
     pub permissions: PermissionSet,
 }
 
+impl Principal {
+    /// Whose usage a read covers when it asks for `user`; `None` is everyone.
+    /// Without `usage.read_all` that is only ever the caller.
+    pub fn usage_of(&self, user: Option<i64>) -> Result<Option<i64>, ProxyError> {
+        if self.permissions.has("usage.read_all") {
+            return Ok(user);
+        }
+        match user {
+            Some(id) if id != self.user_id => Err(ProxyError::Forbidden(
+                "reading someone else's usage needs usage.read_all".into(),
+            )),
+            _ => Ok(Some(self.user_id)),
+        }
+    }
+}
+
 /// Result of authenticating a login session. `extended` is true on the
 /// request that slid the session's expiry forward in storage.
 #[derive(Debug, Clone)]

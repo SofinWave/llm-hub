@@ -252,16 +252,16 @@ async fn permission_map_is_enforced() {
     let h = hub().await;
     h.user("reader", &[], &["usage.read"]).await;
     let token = h.token("reader").await;
-    for path in [
-        "/api/admin/requests/recent",
-        "/api/admin/status",
-        "/metrics",
-    ] {
+    for path in ["/api/admin/requests/recent", "/api/admin/my-models"] {
         let r = h.get(path, &token).send().await.unwrap();
         assert_eq!(r.status(), 200, "{path}");
     }
     for path in [
         "/api/admin/config",
+        // Both count everyone's requests.
+        "/api/admin/status",
+        "/metrics",
+        "/api/admin/users/1/keys",
         "/api/admin/account/usage",
         "/api/admin/users",
         "/api/admin/keys",
@@ -475,7 +475,7 @@ async fn healthz_needs_no_auth() {
 #[tokio::test]
 async fn admin_ignores_the_host_header() {
     let h = hub().await;
-    h.user("alice", &[], &["usage.read"]).await;
+    h.user("alice", &[], &["usage.read_all"]).await;
     let token = h.token("alice").await;
     let r = h
         .get("/api/admin/status", &token)
@@ -604,4 +604,67 @@ async fn config_secrets_need_credentials_write() {
         json!(""),
         "editor round-trips the secret: {body}"
     );
+}
+
+#[tokio::test]
+async fn usage_can_be_narrowed_to_one_user_by_those_who_see_everyone() {
+    let h = hub().await;
+    h.user("root", &["admin"], &[]).await;
+    h.user("bob", &["user"], &[]).await;
+    h.call_as("bob").await;
+    h.call_as("root").await;
+    let users = h.access.users.list().await.unwrap();
+    let id = |name: &str| users.iter().find(|u| u.username == name).unwrap().id;
+
+    let root = h.token("root").await;
+    let of_bob = h.recent(&root, &format!("?user={}", id("bob"))).await;
+    assert_eq!(of_bob["total_count"], 1);
+    assert_eq!(of_bob["items"][0]["user_id"], id("bob"));
+
+    let bob = h.token("bob").await;
+    let own = h.recent(&bob, &format!("?user={}", id("bob"))).await;
+    assert_eq!(own["total_count"], 1);
+    let other = id("root");
+    for path in [
+        format!("/api/admin/requests/recent?user={other}"),
+        format!("/api/admin/usage/summary?from=0&to=1&user={other}"),
+        format!("/api/admin/collected-usage/summary?user={other}"),
+    ] {
+        let r = h.get(&path, &bob).send().await.unwrap();
+        assert_eq!(r.status(), 403, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn my_models_lists_what_the_caller_may_ask_for() {
+    let h = hub().await;
+    h.user("bob", &["user"], &[]).await;
+    h.user("none", &[], &[]).await;
+    let names = async |who: &str| -> Vec<String> {
+        let token = h.token(who).await;
+        let r = h.get("/api/admin/my-models", &token).send().await.unwrap();
+        r.json().await.unwrap()
+    };
+    assert!(!names("bob").await.is_empty());
+    assert!(names("none").await.is_empty());
+}
+
+#[tokio::test]
+async fn a_user_manager_reads_the_keys_of_others() {
+    let h = hub().await;
+    h.user("root", &["admin"], &[]).await;
+    h.user("bob", &["user"], &[]).await;
+    let key = h.call_as("bob").await;
+    let users = h.access.users.list().await.unwrap();
+    let bob = users.iter().find(|u| u.username == "bob").unwrap().id;
+    let token = h.token("root").await;
+    let r = h
+        .get(&format!("/api/admin/users/{bob}/keys"), &token)
+        .send()
+        .await
+        .unwrap();
+    let keys: Value = r.json().await.unwrap();
+    assert_eq!(keys.as_array().unwrap().len(), 1);
+    assert_eq!(keys[0]["id"], key);
+    assert!(keys[0].get("key").is_none());
 }

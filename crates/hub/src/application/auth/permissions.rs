@@ -21,6 +21,16 @@ pub const CATALOGUE: &[&str] = &[
     "users.manage",
 ];
 
+/// What the seeded `user` role holds: enough to use the hub, nothing to run it.
+pub const USER_ROLE_PERMISSIONS: &[&str] = &[
+    "llm.invoke:*",
+    "usage.ingest",
+    "usage.read",
+    "extension.connect",
+    "mcp.use",
+    "keys.manage",
+];
+
 /// Prefix of the model-scoped invoke permissions.
 pub const INVOKE_PREFIX: &str = "llm.invoke:";
 

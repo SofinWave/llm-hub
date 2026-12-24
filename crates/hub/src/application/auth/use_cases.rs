@@ -220,10 +220,10 @@ impl ListApiKeys {
         Self { auth, rbac }
     }
 
-    /// The caller's own keys.
-    pub async fn execute(&self, caller: &Principal) -> Result<Vec<ApiKeyView>, ProxyError> {
+    /// The keys of one user.
+    pub async fn execute(&self, user_id: i64) -> Result<Vec<ApiKeyView>, ProxyError> {
         let mut out = Vec::new();
-        for record in self.auth.list_api_keys(Some(caller.user_id)).await? {
+        for record in self.auth.list_api_keys(Some(user_id)).await? {
             let (roles, permissions) = self.rbac.direct_of(SubjectRef::api_key(record.id)).await?;
             out.push(ApiKeyView {
                 record,
