@@ -68,6 +68,19 @@ jobs:
       - run: bun run lint
       - run: bun run test --coverage
 
+  extension:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/extension
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run test
+      - run: bun run build
+
   e2e:
     runs-on: ubuntu-24.04
     services:

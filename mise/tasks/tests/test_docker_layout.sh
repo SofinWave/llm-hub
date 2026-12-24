@@ -46,6 +46,7 @@ if [ -f "$COMPOSE" ]; then
     assert "no localhost-only UI guard" "$(grep -rlF 'foreign_ui' "$ROOT/.docker/caddy" | wc -l | tr -d ' ')" "0"
     assert "vps site sets HSTS" "$(grep -cF 'Strict-Transport-Security' "$ROOT/.docker/caddy/Caddyfile.vps" 2>/dev/null)" "1"
     assert "both caddy sites import the shared routes" "$(grep -lF 'import routes.caddy' "$ROOT/.docker/caddy/Caddyfile" "$ROOT/.docker/caddy/Caddyfile.vps" 2>/dev/null | wc -l | tr -d ' ')" "2"
+    assert "web runner ships the extension the Extension page links to" "$(grep -qF 'llm-hub-extension.zip /srv/admin/' "$ROOT/apps/web/Dockerfile" && grep -qF '}llm-hub-extension.zip`' "$ROOT/apps/web/src/routes/extension.tsx" && echo yes || echo no)" "yes"
     assert "web runner ships Caddyfile.vps" "$(grep -cF '.docker/caddy/' "$ROOT/apps/web/Dockerfile")" "1"
     assert "no healthcheck uses /api/admin/status" "$(cat "$COMPOSE" "$ROOT/docker-compose.override.yml" | grep -cF '/api/admin/status')" "0"
     assert "base compose has a postgres:17 service" "$(grep -qF 'image: postgres:17' "$COMPOSE" && echo yes || echo no)" "yes"
