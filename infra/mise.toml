@@ -2,8 +2,4 @@
 opentofu = "1.13.1"
 terragrunt = "1.1.6"
 
-[env]
-# Holds the state bucket. CLOUDFLARE_API_TOKEN goes in the
-# repository root's mise.local.toml.
-AWS_PROFILE = "admin - Sofinwave"
-AWS_REGION = "ap-southeast-1"
+# CLOUDFLARE_API_TOKEN goes in the repository root's mise.local.toml.
