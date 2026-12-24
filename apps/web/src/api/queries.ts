@@ -297,8 +297,10 @@ export function useAccountUsage() {
   });
 }
 
-export function useQuotaStatus() {
+/** Quota counters (`usage.read_all`). Pass `enabled: false` to skip the fetch. */
+export function useQuotaStatus(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: queryKeys.quotaStatus,
     queryFn: async () => unwrap(await api.GET("/api/admin/quota/status")),
     refetchInterval: ACCOUNT_REFRESH_MS,

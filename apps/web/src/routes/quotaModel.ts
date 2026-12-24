@@ -100,3 +100,33 @@ export function validateQuota(d: QuotaDraft): string | undefined {
     return t("Warn % must be between 0 and 100");
   return undefined;
 }
+
+const UNIT_MS = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 };
+
+/** The daemon reports `rolling:24h` as `rolling:1d`, so compare lengths. */
+function windowKey(window: string): string {
+  const [, n, unit] = window.match(/^rolling:(\d+)([smhd])$/) ?? [];
+  return unit ? `rolling:${Number(n) * UNIT_MS[unit as "s"]}` : window;
+}
+
+type Status = Schemas["QuotaStatusDto"];
+
+/**
+ * Gives each rule the running counter with its credential and window.
+ * `others` holds the counters no rule claims.
+ */
+export function matchUsage(
+  rules: readonly Pick<QuotaPayload, "provider" | "window">[],
+  statuses: readonly Status[],
+) {
+  const others = [...statuses];
+  const byRule = rules.map((rule) => {
+    const at = others.findIndex(
+      (s) =>
+        s.provider === rule.provider &&
+        windowKey(s.window) === windowKey(rule.window),
+    );
+    return at < 0 ? undefined : others.splice(at, 1)[0];
+  });
+  return { byRule, others };
+}

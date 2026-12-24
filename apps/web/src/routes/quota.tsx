@@ -1,6 +1,7 @@
 import { Gauge, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { useConfig, useUpdateQuota } from "@/api/queries";
+import { useConfig, useQuotaStatus, useUpdateQuota } from "@/api/queries";
+import { useCan } from "@/auth/session";
 import { CredentialPicker } from "@/components/CredentialPicker";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ListEmpty } from "@/components/ListEmpty";
@@ -9,6 +10,7 @@ import { OptionSelect } from "@/components/OptionSelect";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { SaveBar } from "@/components/SaveBar";
+import { SectionCard } from "@/components/SectionCard";
 import { UnsavedGuard } from "@/components/UnsavedGuard";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -18,12 +20,14 @@ import { t } from "@/i18n";
 import {
   CALENDAR_UNITS,
   type CalendarUnit,
+  matchUsage,
   newQuota,
   type QuotaDraft,
   toQuotaDraft,
   toQuotaPayload,
   validateQuota,
 } from "./quotaModel";
+import { type QuotaStatus, QuotaUsage } from "./quotaUsage";
 
 export function QuotaScreen() {
   const config = useConfig();
@@ -45,6 +49,11 @@ export function QuotaScreen() {
   } = useSectionDraft(server, (d) => JSON.stringify(section(d)), update);
   const credentials = (config.data?.credentials ?? []).map((p) => p.name);
   const errors = rules?.map(validateQuota) ?? [];
+
+  const status = useQuotaStatus(useCan("usage.read_all"));
+  const running = status.data?.quotas ?? [];
+  const usage = matchUsage(rules ? section(rules) : [], running).byRule;
+  const replaced = matchUsage(server ? section(server) : [], running).others;
 
   const editRule = (index: number, patch: Partial<QuotaDraft>) =>
     rules && edit(rules.map((r, i) => (i === index ? { ...r, ...patch } : r)));
@@ -97,12 +106,20 @@ export function QuotaScreen() {
           <AlertTitle>{t("Restart required")}</AlertTitle>
           <AlertDescription>
             {t(
-              "The saved quota rules take effect after the proxy is restarted. Until then the proxy keeps enforcing its current rules, and the Account screen keeps showing them.",
+              "The saved quota rules take effect after the proxy is restarted. Until then the proxy keeps enforcing its current rules, and this page keeps showing their usage.",
             )}
           </AlertDescription>
         </Alert>
       )}
       {config.isPending && !config.error && <PageSkeleton />}
+
+      {status.error && (
+        <ErrorBanner
+          error={status.error}
+          title={t("Usage not loaded")}
+          onRetry={() => void status.refetch()}
+        />
+      )}
 
       {rules && rules.length === 0 && (
         <ListEmpty
@@ -118,6 +135,7 @@ export function QuotaScreen() {
               key={rule.key}
               rule={rule}
               index={i}
+              usage={usage[i]}
               credentials={credentials}
               error={showErrors ? errors[i] : undefined}
               onChange={(patch) => editRule(i, patch)}
@@ -125,6 +143,24 @@ export function QuotaScreen() {
             />
           ))}
         </ol>
+      )}
+
+      {server && replaced.length > 0 && (
+        <SectionCard
+          title={t("Enforced until the next restart")}
+          description={t(
+            "Rules since changed or deleted that the running proxy still applies.",
+          )}
+        >
+          {replaced.map((s) => (
+            <div key={`${s.provider} ${s.window}`} className="space-y-2">
+              <h3 className="font-medium text-sm">
+                {s.provider} · {s.window}
+              </h3>
+              <QuotaUsage status={s} />
+            </div>
+          ))}
+        </SectionCard>
       )}
 
       <SaveBar
@@ -140,6 +176,8 @@ export function QuotaScreen() {
 type QuotaRowProps = {
   rule: QuotaDraft;
   index: number;
+  /** Absent for a rule the running proxy does not have yet. */
+  usage: QuotaStatus | undefined;
   credentials: readonly string[];
   error: string | undefined;
   onChange: (patch: Partial<QuotaDraft>) => void;
@@ -149,6 +187,7 @@ type QuotaRowProps = {
 function QuotaRow({
   rule,
   index,
+  usage,
   credentials,
   error,
   onChange,
@@ -239,6 +278,7 @@ function QuotaRow({
         />
       </div>
       {error && <p className="text-destructive text-sm">{error}</p>}
+      {usage && <QuotaUsage status={usage} />}
     </li>
   );
 }

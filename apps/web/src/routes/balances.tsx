@@ -1,50 +1,22 @@
-import { RefreshCw, UserRound } from "lucide-react";
-import {
-  ACCOUNT_REFRESH_MS,
-  useAccountUsage,
-  useQuotaStatus,
-} from "@/api/queries";
+import { RefreshCw, Wallet } from "lucide-react";
+import { ACCOUNT_REFRESH_MS, useAccountUsage } from "@/api/queries";
 import type { components } from "@/api/schema";
+import { ProgressBar } from "@/components/common/ProgressBar";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ListEmpty } from "@/components/ListEmpty";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { t } from "@/i18n";
 import { formatCompact, formatCost, formatDuration } from "@/lib/format";
 
 type Schemas = components["schemas"];
 type ProviderUsage = Schemas["ProviderAccountUsageDto"];
 type Window = Schemas["UsageWindowDto"];
-type Metric = Schemas["QuotaMetricDto"];
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-function ProgressBar({ pct, label }: { pct: number; label: string }) {
-  const clamped = Math.min(100, Math.max(0, pct));
-  const color =
-    pct >= 80 ? "bg-destructive" : pct >= 50 ? "bg-amber-500" : "bg-primary";
-  return (
-    <div
-      role="progressbar"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(clamped)}
-      className="h-2 w-full overflow-hidden rounded-full bg-muted"
-    >
-      <div className={`h-full ${color}`} style={{ width: `${clamped}%` }} />
-    </div>
-  );
-}
 
 function WindowRow({ w }: { w: Window }) {
   if (w.is_balance_info) {
@@ -212,91 +184,15 @@ function ProviderCard({ p }: { p: ProviderUsage }) {
   );
 }
 
-const STATE_LABEL = {
-  ok: t("OK"),
-  warn: t("Warning"),
-  rejecting: t("Exceeded"),
-} as const;
-
-function MetricCell({ name, m }: { name: string; m: Metric }) {
-  if (m.state === "unconfigured") {
-    return (
-      <div className="space-y-1 text-sm">
-        <div className="text-muted-foreground">{name}</div>
-        <div className="text-muted-foreground text-xs">{t("No limit")}</div>
-      </div>
-    );
-  }
-  const variant =
-    m.state === "rejecting"
-      ? "destructive"
-      : m.state === "warn"
-        ? "outline"
-        : "secondary";
-  return (
-    <div className="space-y-1 text-sm">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-muted-foreground">{name}</span>
-        <Badge variant={variant}>{STATE_LABEL[m.state]}</Badge>
-      </div>
-      <ProgressBar pct={m.pct} label={t("{name} quota", { name })} />
-      <div className="text-xs tabular-nums">
-        {m.used} / {m.max ?? "-"}
-      </div>
-    </div>
-  );
-}
-
-function QuotaSection() {
-  const { data, error, refetch } = useQuotaStatus();
-  return (
-    <section className="space-y-3">
-      <h2 className="font-semibold text-lg">{t("Local quotas")}</h2>
-      {error && <ErrorBanner error={error} onRetry={() => void refetch()} />}
-      {data && data.quotas.length === 0 && (
-        <p className="text-muted-foreground text-sm">
-          {t("No quota rules configured.")}
-        </p>
-      )}
-      <div className="grid gap-3 md:grid-cols-2">
-        {data?.quotas.map((q) => (
-          <Card
-            key={`${q.provider} ${q.window}`}
-            size="sm"
-            role="group"
-            aria-label={`${q.provider} ${q.window}`}
-          >
-            <CardHeader>
-              <CardTitle>{q.provider}</CardTitle>
-              <CardDescription>
-                {t("{window}, resets in {time}", {
-                  window: q.window,
-                  time: formatDuration(q.window_resets_in_ms),
-                })}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="grid grid-cols-3 gap-3">
-              <MetricCell name={t("Requests")} m={q.requests} />
-              <MetricCell name={t("Input")} m={q.input_tokens} />
-              <MetricCell name={t("Output")} m={q.output_tokens} />
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-export function AccountScreen() {
+export function BalancesScreen() {
   const { data, error, isPending, isFetching, refetch } = useAccountUsage();
-  const quota = useQuotaStatus();
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title={t("Account")}
+        title={t("Balances & limits")}
         description={t(
-          "Balances, plan limits and quota for each provider account.",
+          "What each provider account has left: its balance and plan limits.",
         )}
         actions={
           <>
@@ -309,10 +205,7 @@ export function AccountScreen() {
               variant="outline"
               size="sm"
               disabled={isFetching}
-              onClick={() => {
-                void refetch();
-                void quota.refetch();
-              }}
+              onClick={() => void refetch()}
             >
               <RefreshCw
                 aria-hidden
@@ -328,7 +221,7 @@ export function AccountScreen() {
       {isPending && !error && <PageSkeleton rows={2} />}
       {data && data.providers.length === 0 && (
         <ListEmpty
-          icon={UserRound}
+          icon={Wallet}
           title={t("No providers with account usage.")}
           description={t(
             "Providers whose kind reports balances or plan limits show up here.",
@@ -340,8 +233,6 @@ export function AccountScreen() {
           <ProviderCard key={p.provider} p={p} />
         ))}
       </div>
-
-      <QuotaSection />
     </div>
   );
 }

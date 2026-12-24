@@ -97,7 +97,6 @@ test("from an empty hub to a served, logged and revoked key", async ({
   }).toPass({ timeout: 15_000 });
   await expect(row).toContainText("mock");
 
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await menu(page, "Keys");
   await page.getByRole("button", { name: "Revoke app" }).click();
   await page

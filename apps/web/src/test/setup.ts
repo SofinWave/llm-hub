@@ -31,6 +31,10 @@ globalThis.ResizeObserver ??= class {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  // Where the sidebar remembers its state.
+  localStorage.clear();
+  // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store.
+  document.cookie = "sidebar_state=; path=/; max-age=0";
   assertNoUnmatchedRequests();
 });
 

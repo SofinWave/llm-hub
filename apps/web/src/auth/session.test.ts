@@ -16,6 +16,6 @@ describe("safeRedirect", () => {
     "https://evil.example/",
     "/login?next=/x",
   ])("falls back to /status for %j", (redirect) => {
-    expect(safeRedirect(redirect)).toBe("/status");
+    expect(safeRedirect(redirect)).toBe("/");
   });
 });

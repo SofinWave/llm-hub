@@ -9,32 +9,29 @@ import { renderApp } from "@/test/renderApp";
 type ConfigPayload = components["schemas"]["ConfigPayload"];
 
 describe("App shell", () => {
-  it("groups navigation into Overview and Configure", async () => {
+  it("groups navigation by what the pages are about", async () => {
     renderApp("/admin/proxy", {
       "GET /api/admin/config": () => json<ConfigPayload>(config),
       "GET /api/admin/status": () => json({}),
     });
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    const overview = within(nav).getByRole("group", { name: "Overview" });
-    const configure = within(nav).getByRole("group", { name: "Configure" });
-    const links = (el: HTMLElement) =>
-      within(el)
+    const links = (name: string) =>
+      within(within(nav).getByRole("group", { name }))
         .getAllByRole("link")
         .map((a) => a.textContent);
-    expect(links(overview)).toEqual([
+    expect(links("Overview")).toEqual([
       "Status",
+      "Requests",
       "Usage",
       "Local usage",
-      "Requests",
-      "Account",
     ]);
-    expect(links(configure)).toEqual([
+    expect(links("Providers")).toEqual([
       "Credentials",
-      "Models",
+      "Balances & limits",
       "Quota",
-      "Proxy",
-      "Muse video",
     ]);
+    expect(links("Routing")).toEqual(["Models", "Proxy"]);
+    expect(links("Tools")).toEqual(["Muse video"]);
     expect(within(nav).getByRole("link", { name: "Proxy" })).toHaveAttribute(
       "aria-current",
       "page",
@@ -72,6 +69,23 @@ describe("App shell", () => {
     await user.click(expand);
     expect(
       screen.getByRole("button", { name: "Collapse sidebar" }),
+    ).toBeInTheDocument();
+  });
+
+  it("stays collapsed after a reload", async () => {
+    const user = userEvent.setup();
+    const routes = {
+      "GET /api/admin/config": () => json<ConfigPayload>(config),
+      "GET /api/admin/status": () => json({}),
+    };
+    const { unmount } = renderApp("/admin/proxy", routes);
+    await user.click(
+      await screen.findByRole("button", { name: "Collapse sidebar" }),
+    );
+    unmount();
+    renderApp("/admin/proxy", routes);
+    expect(
+      await screen.findByRole("button", { name: "Expand sidebar" }),
     ).toBeInTheDocument();
   });
 
