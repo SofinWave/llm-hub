@@ -1,7 +1,7 @@
 //! DeepSeek account usage adapter.
 //!
 //! Queries DeepSeek's `/user/balance` endpoint to show account balance
-//! as a usage window. DeepSeek does not expose a public token-usage API.
+//! left to spend. DeepSeek does not expose a public token-usage API.
 
 use std::time::Duration;
 
@@ -10,7 +10,7 @@ use serde::Deserialize;
 use crate::application::errors::ProxyError;
 use crate::application::ports::AccountUsagePort;
 use crate::domain::account_usage::{
-    AccountUsageStatus, ProviderAccountUsage, UsageSubItem, UsageWindow,
+    AccountBalance, AccountBilling, AccountUsageStatus, ProviderAccountUsage,
 };
 
 const BALANCE_URL: &str = "https://api.deepseek.com/user/balance";
@@ -38,35 +38,11 @@ impl DeepSeekAccountUsage {
     }
 }
 
-/// Converts a DeepSeek balance info into a usage window showing the remaining
-/// balance breakdown. DeepSeek does not expose spending history, so we display
-/// the raw balance values as sub-items instead of a progress bar.
-fn balance_to_window(info: &BalanceInfo) -> UsageWindow {
-    let total: f64 = info.total_balance.parse().unwrap_or(0.0);
-    let granted: f64 = info.granted_balance.parse().unwrap_or(0.0);
-    let topped_up: f64 = info.topped_up_balance.parse().unwrap_or(0.0);
-
-    UsageWindow {
-        label: format!("Balance ({})", info.currency),
-        used_pct: 0.0, // DeepSeek only exposes remaining balance, not spending
-        used: None,
-        limit: None,
-        resets_at_ms: None,
-        sub_items: vec![
-            UsageSubItem {
-                label: format!("total: {:.2}", total),
-                used: 0,
-            },
-            UsageSubItem {
-                label: format!("topped-up: {:.2}", topped_up),
-                used: 0,
-            },
-            UsageSubItem {
-                label: format!("granted: {:.2}", granted),
-                used: 0,
-            },
-        ],
-        is_balance_info: true,
+fn account_balance(info: &BalanceInfo) -> AccountBalance {
+    AccountBalance {
+        currency: info.currency.clone(),
+        amount: info.total_balance.parse().unwrap_or(0.0),
+        granted: info.granted_balance.parse().ok().filter(|g| *g > 0.0),
     }
 }
 
@@ -103,19 +79,18 @@ impl AccountUsagePort for DeepSeekAccountUsage {
             }
         };
 
-        let windows: Vec<UsageWindow> = envelope
-            .balance_infos
-            .iter()
-            .map(balance_to_window)
-            .collect();
+        let balances = envelope.balance_infos.iter().map(account_balance).collect();
 
         Some(Ok(ProviderAccountUsage {
             provider: self.provider_name.clone(),
             status: AccountUsageStatus::Available,
             plan: None,
-            windows,
+            windows: vec![],
             model_usage: None,
-            billing: None,
+            billing: Some(AccountBilling {
+                balances,
+                ..AccountBilling::default()
+            }),
         }))
     }
 }
@@ -137,10 +112,7 @@ struct BalanceInfo {
     currency: String,
     total_balance: String,
     #[serde(default)]
-    #[allow(dead_code)]
     granted_balance: String,
-    #[serde(default)]
-    topped_up_balance: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -169,7 +141,6 @@ mod tests {
         assert_eq!(resp.balance_infos.len(), 1);
         assert_eq!(resp.balance_infos[0].currency, "CNY");
         assert_eq!(resp.balance_infos[0].total_balance, "110.00");
-        assert_eq!(resp.balance_infos[0].topped_up_balance, "100.00");
     }
 
     #[test]
@@ -198,59 +169,20 @@ mod tests {
         assert_eq!(resp.balance_infos[0].total_balance, "0.00");
     }
 
-    // ── balance_to_window tests ──
-
     #[test]
-    fn balance_to_window_shows_total_topped_up_granted() {
-        let info = BalanceInfo {
+    fn a_grant_is_only_named_when_there_is_one() {
+        let info = |granted: &str| BalanceInfo {
             currency: "CNY".to_string(),
             total_balance: "110.00".to_string(),
-            granted_balance: "10.00".to_string(),
-            topped_up_balance: "100.00".to_string(),
+            granted_balance: granted.to_string(),
         };
-        let w = balance_to_window(&info);
-        assert_eq!(w.label, "Balance (CNY)");
-        assert_eq!(w.used_pct, 0.0);
-        assert!(w.used.is_none());
-        assert!(w.limit.is_none());
-        assert!(w.resets_at_ms.is_none());
-        assert_eq!(w.sub_items.len(), 3);
-        assert_eq!(w.sub_items[0].label, "total: 110.00");
-        assert_eq!(w.sub_items[1].label, "topped-up: 100.00");
-        assert_eq!(w.sub_items[2].label, "granted: 10.00");
-        assert!(w.is_balance_info);
-    }
-
-    #[test]
-    fn balance_to_window_only_topped_up() {
-        // Most common case: user only topped up, no granted balance.
-        let info = BalanceInfo {
-            currency: "CNY".to_string(),
-            total_balance: "50.00".to_string(),
-            granted_balance: "0.00".to_string(),
-            topped_up_balance: "50.00".to_string(),
-        };
-        let w = balance_to_window(&info);
-        assert_eq!(w.sub_items[0].label, "total: 50.00");
-        assert_eq!(w.sub_items[1].label, "topped-up: 50.00");
-        assert_eq!(w.sub_items[2].label, "granted: 0.00");
-        // used_pct should be 0 — we cannot derive spending from balance alone.
-        assert_eq!(w.used_pct, 0.0);
-        assert!(w.is_balance_info);
-    }
-
-    #[test]
-    fn balance_to_window_handles_zero_balance() {
-        let info = BalanceInfo {
-            currency: "USD".to_string(),
-            total_balance: "0.00".to_string(),
-            granted_balance: "0.00".to_string(),
-            topped_up_balance: "0.00".to_string(),
-        };
-        let w = balance_to_window(&info);
-        assert_eq!(w.label, "Balance (USD)");
-        assert_eq!(w.sub_items[0].label, "total: 0.00");
-        assert!(w.is_balance_info);
+        let balance = account_balance(&info("10.00"));
+        assert_eq!(
+            (balance.currency.as_str(), balance.amount, balance.granted),
+            ("CNY", 110.0, Some(10.0))
+        );
+        assert_eq!(account_balance(&info("0.00")).granted, None);
+        assert_eq!(account_balance(&info("")).granted, None);
     }
 
     use wiremock::matchers::{header, method, path};
@@ -275,7 +207,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fetches_one_balance_window_per_currency() {
+    async fn fetches_one_balance_per_currency() {
         let reply = ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "is_available": true,
             "balance_infos": [
@@ -287,9 +219,10 @@ mod tests {
         }));
         let usage = fetch("ds-key", reply).await.unwrap().unwrap();
         assert_eq!(usage.provider, "ds");
-        assert_eq!(usage.windows.len(), 2);
-        assert_eq!(usage.windows[1].label, "Balance (USD)");
-        assert_eq!(usage.windows[1].sub_items[0].label, "total: 5.50");
+        let balances = usage.billing.unwrap().balances;
+        assert_eq!(balances.len(), 2);
+        assert_eq!(balances[1].currency, "USD");
+        assert_eq!(balances[1].amount, 5.5);
     }
 
     #[tokio::test]

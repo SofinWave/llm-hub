@@ -645,14 +645,24 @@ pub struct ProviderAccountUsageDto {
 /// Money on a pay-as-you-go account, as the provider itself counts it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AccountBillingDto {
-    /// What is left to spend; negative when money is owed.
-    pub balance_usd: Option<f64>,
+    /// What is left to spend, per currency.
+    pub balances: Vec<AccountBalanceDto>,
     pub spend_limit_usd: Option<f64>,
     pub suspend_reason: Option<String>,
     pub period: Option<BilledPeriodDto>,
     /// The permission the key lacks to read `period`.
     pub missing_permission: Option<String>,
     pub period_error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct AccountBalanceDto {
+    /// ISO 4217 code, e.g. "USD".
+    pub currency: String,
+    /// Negative when money is owed.
+    pub amount: f64,
+    /// The part of `amount` the provider gave away.
+    pub granted: Option<f64>,
 }
 
 /// The provider's current billing period, next to the hub's own estimate.
@@ -689,9 +699,6 @@ pub struct UsageWindowDto {
     pub limit: Option<u64>,
     pub resets_at_ms: Option<i64>,
     pub sub_items: Vec<UsageSubItemDto>,
-    /// True when this window shows balance info (text) instead of a quota bar.
-    #[serde(default)]
-    pub is_balance_info: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -869,7 +876,6 @@ mod account_usage_tests {
                         limit: Some(40_000_000),
                         resets_at_ms: Some(1_746_300_000_000),
                         sub_items: vec![],
-                        is_balance_info: false,
                     }],
                     model_usage: Some(ModelUsageDto {
                         total_tokens: 12_500_000,

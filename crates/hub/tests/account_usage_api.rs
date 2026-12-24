@@ -12,8 +12,8 @@ use hub::application::errors::ProxyError;
 use hub::application::ports::{AccountUsagePort, ModelBreakdownRow, RequestLogReadPort};
 use hub::application::use_cases::admin::GetAccountUsage;
 use hub::domain::account_usage::{
-    AccountBilling, AccountUsageStatus, BilledModel, BilledPeriod, ModelUsageSnapshot,
-    ProviderAccountUsage, UsageWindow,
+    AccountBalance, AccountBilling, AccountUsageStatus, BilledModel, BilledPeriod,
+    ModelUsageSnapshot, ProviderAccountUsage, UsageWindow,
 };
 use hub_api::AccountUsageResponse;
 use tower::ServiceExt;
@@ -134,7 +134,6 @@ async fn account_usage_endpoint_returns_merged_providers() {
             limit: Some(40_000_000),
             resets_at_ms: Some(1_746_300_000_000),
             sub_items: vec![],
-            is_balance_info: false,
         }],
         model_usage: Some(ModelUsageSnapshot {
             total_tokens: 12_500_000,
@@ -288,7 +287,11 @@ async fn a_bill_is_set_against_what_went_through_the_hub() {
         windows: vec![],
         model_usage: None,
         billing: Some(AccountBilling {
-            balance_usd: Some(4.74),
+            balances: vec![AccountBalance {
+                currency: "USD".into(),
+                amount: 4.74,
+                granted: None,
+            }],
             period: Some(BilledPeriod {
                 from_ms: 1_000,
                 total_usd: 6.0,
@@ -311,7 +314,7 @@ async fn a_bill_is_set_against_what_went_through_the_hub() {
         .execute()
         .await;
     let billing = out.providers[0].billing.as_ref().unwrap();
-    assert_eq!(billing.balance_usd, Some(4.74));
+    assert_eq!(billing.balances[0].amount, 4.74);
     let period = billing.period.as_ref().unwrap();
     assert_eq!((period.billed_usd, period.hub_usd), (6.0, Some(3.75)));
     let models: Vec<_> = period
@@ -327,4 +330,27 @@ async fn a_bill_is_set_against_what_went_through_the_hub() {
             ("just-now", None, Some(0.25)),
         ]
     );
+}
+
+struct SlowUsage;
+
+impl AccountUsagePort for SlowUsage {
+    fn fetch_usage(&self) -> Option<Result<ProviderAccountUsage, ProxyError>> {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        None
+    }
+}
+
+/// One slow provider must not add its wait to everyone else's.
+#[tokio::test]
+async fn providers_are_asked_at_the_same_time() {
+    let map: HashMap<String, Arc<dyn AccountUsagePort>> = (0..6)
+        .map(|i| (format!("p{i}"), Arc::new(SlowUsage) as _))
+        .collect();
+    let began = std::time::Instant::now();
+    let out = GetAccountUsage::new(Arc::new(map), Arc::new(StubRead::default()))
+        .execute()
+        .await;
+    assert_eq!(out.providers.len(), 6);
+    assert!(began.elapsed() < std::time::Duration::from_millis(1_200));
 }

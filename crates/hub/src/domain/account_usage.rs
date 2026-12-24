@@ -14,8 +14,8 @@ pub struct ProviderAccountUsage {
 /// Money on a pay-as-you-go account, as the provider itself counts it.
 #[derive(Debug, Clone, Default)]
 pub struct AccountBilling {
-    /// What is left to spend; negative when money is owed.
-    pub balance_usd: Option<f64>,
+    /// What is left to spend, per currency.
+    pub balances: Vec<AccountBalance>,
     pub spend_limit_usd: Option<f64>,
     /// Why the provider suspended the account, if it did.
     pub suspend_reason: Option<String>,
@@ -23,6 +23,16 @@ pub struct AccountBilling {
     /// The permission the key lacks to read `period`.
     pub missing_permission: Option<String>,
     pub period_error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AccountBalance {
+    /// ISO 4217 code, e.g. "USD".
+    pub currency: String,
+    /// Negative when money is owed.
+    pub amount: f64,
+    /// The part of `amount` the provider gave away.
+    pub granted: Option<f64>,
 }
 
 /// Cost since the start of the provider's current billing period.
@@ -65,10 +75,6 @@ pub struct UsageWindow {
     pub resets_at_ms: Option<i64>,
     /// Sub-items (e.g. individual MCP tool counts under the MCP window).
     pub sub_items: Vec<UsageSubItem>,
-    /// True when this window represents a balance snapshot (e.g. DeepSeek)
-    /// rather than a usage quota. Balance windows are rendered as text
-    /// instead of a progress bar.
-    pub is_balance_info: bool,
 }
 
 /// A sub-item within a quota window (e.g. "Network Searches: 5678").

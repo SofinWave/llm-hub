@@ -126,9 +126,14 @@ fn render_provider(lines: &mut Vec<ratatui::text::Line>, p: &hub_api::ProviderAc
     }
 
     if let Some(b) = &p.billing {
-        if let Some(balance) = b.balance_usd {
+        for balance in &b.balances {
+            let granted = match balance.granted {
+                Some(g) => format!("  (granted {g:.2})"),
+                None => String::new(),
+            };
             lines.push(ratatui::text::Line::raw(format!(
-                "│  Balance left:  ${balance:.2}"
+                "│  Balance left:  {:.2} {}{granted}",
+                balance.amount, balance.currency,
             )));
         }
         if let Some(period) = &b.period {
@@ -183,28 +188,6 @@ fn render_provider(lines: &mut Vec<ratatui::text::Line>, p: &hub_api::ProviderAc
 }
 
 fn render_window(lines: &mut Vec<ratatui::text::Line>, w: &UsageWindowDto) {
-    // Balance-only mode (e.g. DeepSeek): show label + sub-items as text.
-    if w.is_balance_info {
-        lines.push(ratatui::text::Line::from(vec![
-            ratatui::text::Span::raw(format!("│  {:16} ", w.label)),
-            ratatui::text::Span::styled("balance info", Style::default().fg(Color::DarkGray)),
-        ]));
-        // Sub-items carry the balance details.
-        if !w.sub_items.is_empty() {
-            let sub_line: String = w
-                .sub_items
-                .iter()
-                .map(|s| s.label.clone())
-                .collect::<Vec<_>>()
-                .join("  ");
-            lines.push(ratatui::text::Line::raw(format!(
-                "│  {:16} {}",
-                "", sub_line,
-            )));
-        }
-        return;
-    }
-
     // Normal quota window: progress bar + percentage.
     let bar = progress_bar(w.used_pct);
     let color = if w.used_pct >= 80.0 {
@@ -336,7 +319,6 @@ mod tests {
             limit: None,
             resets_at_ms: None,
             sub_items: vec![],
-            is_balance_info: false,
         }
     }
 
@@ -471,19 +453,31 @@ mod tests {
     }
 
     #[test]
-    fn a_balance_window_has_no_bar() {
+    fn shows_the_balance_and_the_bill() {
         let mut p = provider("deepseek", ProviderUsageStatus::Available);
-        let mut w = window("Balance", 0.0);
-        w.is_balance_info = true;
-        w.sub_items = vec![sub_item("USD 4.20", 0), sub_item("granted 1.00", 0)];
-        p.windows = vec![w];
+        p.billing = Some(hub_api::AccountBillingDto {
+            balances: vec![hub_api::AccountBalanceDto {
+                currency: "CNY".into(),
+                amount: 4.2,
+                granted: Some(1.0),
+            }],
+            spend_limit_usd: None,
+            suspend_reason: None,
+            period: Some(hub_api::BilledPeriodDto {
+                from_ms: 0,
+                billed_usd: 6.25,
+                hub_usd: None,
+                models: vec![],
+            }),
+            missing_permission: None,
+            period_error: None,
+        });
         assert_eq!(
             rows(&loaded(vec![p])),
             [
                 "╭─ deepseek ─",
-                "│  ── upstream API ──",
-                "│  Balance          balance info",
-                "│                   USD 4.20  granted 1.00",
+                "│  Balance left:  4.20 CNY  (granted 1.00)",
+                "│  Billed this month:  $6.25",
                 "╰─",
             ]
         );

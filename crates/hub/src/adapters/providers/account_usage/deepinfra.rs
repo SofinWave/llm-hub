@@ -14,7 +14,8 @@ use serde::de::DeserializeOwned;
 use crate::application::errors::ProxyError;
 use crate::application::ports::AccountUsagePort;
 use crate::domain::account_usage::{
-    AccountBilling, AccountUsageStatus, BilledModel, BilledPeriod, ProviderAccountUsage,
+    AccountBalance, AccountBilling, AccountUsageStatus, BilledModel, BilledPeriod,
+    ProviderAccountUsage,
 };
 
 const BASE_URL: &str = "https://api.deepinfra.com";
@@ -63,7 +64,11 @@ impl DeepInfraAccountUsage {
         let mut billing = AccountBilling {
             // Prepaid money is negative; what was used since the last invoice
             // is not taken off it yet.
-            balance_usd: Some(-account.stripe_balance - account.recent),
+            balances: vec![AccountBalance {
+                currency: "USD".to_string(),
+                amount: -account.stripe_balance - account.recent,
+                granted: None,
+            }],
             spend_limit_usd: account.limit,
             suspend_reason: account.suspend_reason,
             ..AccountBilling::default()
@@ -259,7 +264,7 @@ mod tests {
             }]
         }));
         let billing = fetch(me(), usage).await.unwrap().billing.unwrap();
-        assert!((billing.balance_usd.unwrap() - 4.74).abs() < 1e-9);
+        assert!((billing.balances[0].amount - 4.74).abs() < 1e-9);
         assert_eq!(billing.spend_limit_usd, Some(100.0));
         assert_eq!(billing.missing_permission, None);
         let period = billing.period.unwrap();
@@ -279,7 +284,7 @@ mod tests {
     #[tokio::test]
     async fn a_key_without_billing_read_still_shows_the_balance() {
         let billing = fetch(me(), forbidden()).await.unwrap().billing.unwrap();
-        assert!(billing.balance_usd.is_some());
+        assert_eq!(billing.balances.len(), 1);
         assert_eq!(billing.missing_permission.as_deref(), Some("billing:read"));
         assert!(billing.period.is_none() && billing.period_error.is_none());
     }
@@ -291,7 +296,7 @@ mod tests {
             .unwrap()
             .billing
             .unwrap();
-        assert!(billing.balance_usd.is_some());
+        assert_eq!(billing.balances.len(), 1);
         assert!(billing.period_error.unwrap().contains("500"));
     }
 

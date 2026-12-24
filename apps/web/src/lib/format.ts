@@ -21,6 +21,13 @@ export function formatDateTime(epochMs: number): string {
   return new Date(epochMs).toLocaleString(dateLocale);
 }
 
+export function formatTime(epochMs: number): string {
+  return new Date(epochMs).toLocaleTimeString(dateLocale, {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 /** Compact count: 950 -> "950", 1_234 -> "1.2K", 999_999 -> "1.0M". */
 export function formatCompact(n: number): string {
   const units: [number, string][] = [

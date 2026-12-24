@@ -21,7 +21,8 @@ use serde::Deserialize;
 use crate::application::errors::ProxyError;
 use crate::application::ports::AccountUsagePort;
 use crate::domain::account_usage::{
-    AccountUsageStatus, ProviderAccountUsage, UsageSubItem, UsageWindow,
+    AccountBalance, AccountBilling, AccountUsageStatus, ProviderAccountUsage, UsageSubItem,
+    UsageWindow,
 };
 
 const DEFAULT_BASE_URL: &str = "https://api.moonshot.ai/anthropic";
@@ -116,14 +117,18 @@ impl KimiAccountUsage {
         }))
     }
 
-    fn ok(&self, windows: Vec<UsageWindow>) -> Option<Result<ProviderAccountUsage, ProxyError>> {
+    fn ok(
+        &self,
+        windows: Vec<UsageWindow>,
+        billing: Option<AccountBilling>,
+    ) -> Option<Result<ProviderAccountUsage, ProxyError>> {
         Some(Ok(ProviderAccountUsage {
             provider: self.provider_name.clone(),
             status: AccountUsageStatus::Available,
             plan: None,
             windows,
             model_usage: None,
-            billing: None,
+            billing,
         }))
     }
 }
@@ -161,7 +166,7 @@ impl KimiAccountUsage {
             Ok(p) => p,
             Err(e) => return self.err(format!("usages decode: {e}")),
         };
-        self.ok(payload.into_windows())
+        self.ok(payload.into_windows(), None)
     }
 
     /// Open platform: `GET /v1/users/me/balance` → cash balance snapshot.
@@ -175,12 +180,14 @@ impl KimiAccountUsage {
             Ok(e) => e,
             Err(e) => return self.err(format!("balance decode: {e}")),
         };
-        let windows = envelope
-            .data
-            .as_ref()
-            .map(|d| vec![balance_to_window(d)])
-            .unwrap_or_default();
-        self.ok(windows)
+        let balances = envelope.data.iter().map(|d| account_balance(url, d));
+        self.ok(
+            vec![],
+            Some(AccountBilling {
+                balances: balances.collect(),
+                ..AccountBilling::default()
+            }),
+        )
     }
 }
 
@@ -288,7 +295,6 @@ fn quota_window(label: String, d: &QuotaDetail) -> UsageWindow {
         limit,
         resets_at_ms: parse_rfc3339_to_ms(d.reset_time.as_ref()),
         sub_items,
-        is_balance_info: false,
     }
 }
 
@@ -311,31 +317,13 @@ impl UsagesResponse {
 // Open-platform `/v1/users/me/balance` response
 // ---------------------------------------------------------------------------
 
-/// Converts Moonshot balance data into a balance usage window. Moonshot exposes
-/// only remaining balance (no spend history), so values render as sub-items
-/// rather than a progress bar.
-fn balance_to_window(d: &BalanceData) -> UsageWindow {
-    UsageWindow {
-        label: "Balance".to_string(),
-        used_pct: 0.0,
-        used: None,
-        limit: None,
-        resets_at_ms: None,
-        sub_items: vec![
-            UsageSubItem {
-                label: format!("available: {:.2}", d.available_balance),
-                used: 0,
-            },
-            UsageSubItem {
-                label: format!("cash: {:.2}", d.cash_balance),
-                used: 0,
-            },
-            UsageSubItem {
-                label: format!("voucher: {:.2}", d.voucher_balance),
-                used: 0,
-            },
-        ],
-        is_balance_info: true,
+/// The answer names no currency: the Chinese site (`moonshot.cn`) counts in
+/// CNY, the international one in USD.
+fn account_balance(url: &str, d: &BalanceData) -> AccountBalance {
+    AccountBalance {
+        currency: if url.contains(".cn/") { "CNY" } else { "USD" }.to_string(),
+        amount: d.available_balance,
+        granted: Some(d.voucher_balance).filter(|v| *v > 0.0),
     }
 }
 
@@ -351,8 +339,6 @@ struct BalanceData {
     available_balance: f64,
     #[serde(default)]
     voucher_balance: f64,
-    #[serde(default)]
-    cash_balance: f64,
 }
 
 #[cfg(test)]
@@ -425,7 +411,6 @@ mod tests {
         assert_eq!(weekly.used, Some(0)); // 100 - 100 remaining
         assert!((weekly.used_pct - 0.0).abs() < 1e-6);
         assert!(weekly.resets_at_ms.is_some());
-        assert!(!weekly.is_balance_info);
 
         let five_h = &windows[1];
         assert_eq!(five_h.label, "5h"); // 300 minutes
@@ -473,16 +458,16 @@ mod tests {
     }
 
     #[test]
-    fn window_maps_available_and_is_balance_info() {
-        let data = BalanceData {
+    fn the_site_decides_the_currency() {
+        let data = |voucher_balance| BalanceData {
             available_balance: 49.58,
-            voucher_balance: 46.58,
-            cash_balance: 3.0,
+            voucher_balance,
         };
-        let w = balance_to_window(&data);
-        assert!(w.is_balance_info);
-        assert_eq!(w.label, "Balance");
-        assert_eq!(w.sub_items[0].label, "available: 49.58");
+        let cn = account_balance("https://api.moonshot.cn/v1/users/me/balance", &data(46.58));
+        assert_eq!((cn.currency.as_str(), cn.granted), ("CNY", Some(46.58)));
+        let ai = account_balance("https://api.moonshot.ai/v1/users/me/balance", &data(0.0));
+        assert_eq!((ai.currency.as_str(), ai.granted), ("USD", None));
+        assert_eq!(ai.amount, 49.58);
     }
 
     // --- over HTTP ----------------------------------------------------------
@@ -564,8 +549,8 @@ mod tests {
         }));
         serve(&server, route, reply).await;
         let usage = fetch(base.clone()).await.unwrap().unwrap();
-        assert_eq!(usage.windows.len(), 1);
-        assert!(usage.windows[0].is_balance_info);
+        assert!(usage.windows.is_empty());
+        assert_eq!(usage.billing.unwrap().balances[0].amount, 49.5);
 
         for (reply, expected) in [
             (ResponseTemplate::new(401), "401"),

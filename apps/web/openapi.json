@@ -1656,17 +1656,45 @@
   },
   "components": {
     "schemas": {
-      "AccountBillingDto": {
+      "AccountBalanceDto": {
         "type": "object",
-        "description": "Money on a pay-as-you-go account, as the provider itself counts it.",
+        "required": [
+          "currency",
+          "amount"
+        ],
         "properties": {
-          "balance_usd": {
+          "amount": {
+            "type": "number",
+            "format": "double",
+            "description": "Negative when money is owed."
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code, e.g. \"USD\"."
+          },
+          "granted": {
             "type": [
               "number",
               "null"
             ],
             "format": "double",
-            "description": "What is left to spend; negative when money is owed."
+            "description": "The part of `amount` the provider gave away."
+          }
+        }
+      },
+      "AccountBillingDto": {
+        "type": "object",
+        "description": "Money on a pay-as-you-go account, as the provider itself counts it.",
+        "required": [
+          "balances"
+        ],
+        "properties": {
+          "balances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountBalanceDto"
+            },
+            "description": "What is left to spend, per currency."
           },
           "missing_permission": {
             "type": [
@@ -4198,10 +4226,6 @@
           "sub_items"
         ],
         "properties": {
-          "is_balance_info": {
-            "type": "boolean",
-            "description": "True when this window shows balance info (text) instead of a quota bar."
-          },
           "label": {
             "type": "string"
           },
