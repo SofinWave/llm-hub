@@ -2,12 +2,12 @@ import { type FormEvent, useState } from "react";
 import { errorText, hasStatus } from "@/api/errors";
 import { useChangePassword, useMe } from "@/auth/session";
 import { LanguageCard, ThemeCard } from "@/components/AppearanceCards";
+import { PasswordInput } from "@/components/common/PasswordInput";
 import { notifySaved } from "@/components/notify";
 import { PageHeader } from "@/components/PageHeader";
 import { SectionCard } from "@/components/SectionCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { t } from "@/i18n";
 import { Field } from "./accounts/fields";
 
@@ -113,10 +113,9 @@ function PasswordForm({ username }: { username?: string }) {
         error={wrongCurrent ? t("The current password is wrong") : undefined}
       >
         {(id, describedBy) => (
-          <Input
+          <PasswordInput
             id={id}
             aria-describedby={describedBy}
-            type="password"
             autoComplete="current-password"
             required
             value={current}
@@ -134,10 +133,9 @@ function PasswordForm({ username }: { username?: string }) {
         }
       >
         {(id, describedBy) => (
-          <Input
+          <PasswordInput
             id={id}
             aria-describedby={describedBy}
-            type="password"
             autoComplete="new-password"
             required
             value={next}
@@ -150,10 +148,9 @@ function PasswordForm({ username }: { username?: string }) {
         error={submitted && differs ? t("The two passwords differ") : undefined}
       >
         {(id, describedBy) => (
-          <Input
+          <PasswordInput
             id={id}
             aria-describedby={describedBy}
-            type="password"
             autoComplete="new-password"
             required
             value={repeat}

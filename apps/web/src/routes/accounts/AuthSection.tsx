@@ -1,8 +1,5 @@
-import { Eye, EyeOff } from "lucide-react";
-import { useState } from "react";
+import { PasswordInput } from "@/components/common/PasswordInput";
 import { SecretField } from "@/components/SecretField";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { t } from "@/i18n";
 import {
   type AuthPayload,
@@ -30,7 +27,6 @@ export function AuthSection({
   onChange,
   storedAuth,
 }: AuthSectionProps) {
-  const [showTyped, setShowTyped] = useState(false);
   const sameAsStored = storedAuth?.type === values.authType;
   const options = kind.auth_types.map((t) => ({
     value: t,
@@ -65,29 +61,15 @@ export function AuthSection({
           }
         >
           {(id, describedBy) => (
-            <div className="flex gap-1">
-              <Input
-                id={id}
-                type={showTyped ? "text" : "password"}
-                autoComplete="off"
-                placeholder={sameAsStored ? t("Unchanged") : undefined}
-                aria-describedby={describedBy}
-                aria-invalid={errors.secret ? true : undefined}
-                value={values.secret}
-                onChange={(e) => onChange({ secret: e.target.value })}
-              />
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                aria-label={
-                  showTyped ? t("Hide typed value") : t("Show typed value")
-                }
-                onClick={() => setShowTyped((s) => !s)}
-              >
-                {showTyped ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
-              </Button>
-            </div>
+            <PasswordInput
+              id={id}
+              autoComplete="off"
+              placeholder={sameAsStored ? t("Unchanged") : undefined}
+              aria-describedby={describedBy}
+              aria-invalid={errors.secret ? true : undefined}
+              value={values.secret}
+              onChange={(e) => onChange({ secret: e.target.value })}
+            />
           )}
         </Field>
       )}
