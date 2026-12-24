@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { components } from "@/api/schema";
 import { json } from "@/test/fakeFetch";
-import { renderApp } from "@/test/renderApp";
+import { adminMe, renderApp } from "@/test/renderApp";
 import { chooseOption } from "@/test/select";
 import { config } from "./accounts/fixtures";
 
@@ -11,10 +11,16 @@ type Schemas = components["schemas"];
 type ConfigPayload = Schemas["ConfigPayload"];
 type Section = Schemas["QuotaSectionPayload"];
 
+const noUsage = {
+  "GET /api/admin/quota/status": () =>
+    json<Schemas["QuotaStatusListDto"]>({ quotas: [] }),
+};
+
 function setup(current: ConfigPayload, status = 200, message = "") {
   const user = userEvent.setup();
   const bodies: Section[] = [];
   const view = renderApp("/admin/quota", {
+    ...noUsage,
     "GET /api/admin/config": () => json<ConfigPayload>(current),
     "PUT /api/admin/quota": async (req) => {
       bodies.push((await req.clone().json()) as Section);
@@ -200,6 +206,7 @@ describe("Quota screen", () => {
     let stored = config;
     const user = userEvent.setup();
     const view = renderApp("/admin/quota", {
+      ...noUsage,
       "GET /api/admin/config": () => json<ConfigPayload>(stored),
       "PUT /api/admin/quota": async (req) => {
         const body = (await req.json()) as Section;
@@ -234,6 +241,7 @@ describe("Quota screen", () => {
     let stored = config;
     const user = userEvent.setup();
     renderApp("/admin/quota", {
+      ...noUsage,
       "GET /api/admin/config": () => json<ConfigPayload>(stored),
       "PUT /api/admin/quota": async (req) => {
         const body = (await req.json()) as Section;
@@ -362,6 +370,7 @@ describe("Quota screen", () => {
     const user = userEvent.setup();
     let allowed = false;
     renderApp("/admin/quota", {
+      ...noUsage,
       "GET /api/admin/config": () =>
         allowed
           ? json<ConfigPayload>(config)
@@ -385,5 +394,115 @@ describe("Quota screen", () => {
     expect(
       await screen.findByRole("button", { name: "Add quota rule" }),
     ).toBeInTheDocument();
+  });
+
+  describe("usage", () => {
+    const metric = (
+      over: Partial<Schemas["QuotaMetricDto"]> = {},
+    ): Schemas["QuotaMetricDto"] => ({
+      used: 0,
+      pct: 0,
+      state: "unconfigured",
+      ...over,
+    });
+    const counter = (
+      over: Partial<Schemas["QuotaStatusDto"]> = {},
+    ): Schemas["QuotaStatusDto"] => ({
+      provider: "zai-coder",
+      window: "rolling:1d",
+      window_resets_in_ms: 3_600_000,
+      requests: metric({ used: 90, max: 100, pct: 90, state: "warn" }),
+      input_tokens: metric({
+        used: 120,
+        max: 100,
+        pct: 120,
+        state: "rejecting",
+      }),
+      output_tokens: metric(),
+      ...over,
+    });
+    const rule = { provider: "zai-coder", window: "rolling:24h" };
+
+    function setupUsage(quotas: Schemas["QuotaStatusDto"][], routes = {}) {
+      renderApp("/admin/quota", {
+        "GET /api/admin/config": () =>
+          json<ConfigPayload>({ ...config, quota: [rule] }),
+        "GET /api/admin/quota/status": () => json({ quotas }),
+        ...routes,
+      });
+      return userEvent.setup();
+    }
+
+    it("shows under a rule what it has used, however the window is written", async () => {
+      const user = setupUsage([counter()]);
+      const usage = within(
+        await screen.findByRole("region", {
+          name: "Usage of zai-coder, rolling:1d",
+        }),
+      );
+      expect(usage.getByText(/resets in 1h 0m/)).toBeInTheDocument();
+      expect(usage.getByText("Warning")).toBeInTheDocument();
+      expect(usage.getByText("90 / 100")).toBeInTheDocument();
+      expect(usage.getByText("Exceeded")).toBeInTheDocument();
+      expect(usage.getByText("No limit")).toBeInTheDocument();
+      expect(
+        usage.getByRole("progressbar", { name: "Input quota" }),
+      ).toHaveAttribute("aria-valuenow", "100");
+      expect(screen.queryByText("Enforced until the next restart")).toBeNull();
+
+      // Another window is another counter.
+      const window = screen.getByLabelText("Rolling window, rule 1");
+      await user.clear(window);
+      await user.type(window, "5h");
+      expect(screen.queryByRole("region", { name: /^Usage of/ })).toBeNull();
+    });
+
+    it("keeps showing rules the running proxy still applies", async () => {
+      setupUsage([
+        counter(),
+        counter({
+          window: "calendar:day",
+          requests: metric({ used: 7, max: 9, pct: 77, state: "ok" }),
+        }),
+      ]);
+      const heading = await screen.findByRole("heading", {
+        name: "Enforced until the next restart",
+      });
+      const card = within(heading.closest('[data-slot="card"]') as HTMLElement);
+      expect(card.getByText("7 / 9")).toBeInTheDocument();
+      expect(card.queryByText("90 / 100")).toBeNull();
+    });
+
+    it("says why usage is missing, and keeps the rules editable", async () => {
+      let up = false;
+      const user = setupUsage([], {
+        "GET /api/admin/quota/status": () =>
+          up
+            ? json({ quotas: [counter()] })
+            : json({ error: "database is down" }, { status: 503 }),
+      });
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Usage not loaded",
+      );
+      expect(
+        await screen.findByLabelText("Max requests, rule 1"),
+      ).toBeEnabled();
+      up = true;
+      await user.click(screen.getByRole("button", { name: "Retry" }));
+      expect(await screen.findByText("90 / 100")).toBeInTheDocument();
+    });
+
+    it("asks for no usage without usage.read_all", async () => {
+      renderApp("/admin/quota", {
+        "GET /auth/me": () =>
+          json({ ...adminMe, permissions: ["credentials.read"] }),
+        "GET /api/admin/config": () =>
+          json<ConfigPayload>({ ...config, quota: [rule] }),
+      });
+      expect(
+        await screen.findByLabelText("Max requests, rule 1"),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
   });
 });

@@ -3,11 +3,14 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent,
+  Navigate,
   Outlet,
   type RouterHistory,
   redirect,
 } from "@tanstack/react-router";
 import { AuthGate } from "./auth/AuthGate";
+import { useMe } from "./auth/session";
+import { homePage } from "./components/nav";
 import { RouteError, RoutePending } from "./components/RouteFallbacks";
 import { LoginScreen } from "./routes/login";
 import { StatusScreen } from "./routes/status";
@@ -30,12 +33,16 @@ const appRoute = createRoute({
   component: AuthGate,
 });
 
+/** Which page comes first depends on the user, known once signed in. */
+function Home() {
+  const { data: me } = useMe();
+  return me ? <Navigate to={homePage(me.permissions)} replace /> : null;
+}
+
 const indexRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/",
-  beforeLoad: () => {
-    throw redirect({ to: "/status", replace: true });
-  },
+  component: Home,
 });
 
 const statusRoute = createRoute({
@@ -187,13 +194,22 @@ const localUsageRoute = createRoute({
   ),
 });
 
-const accountRoute = createRoute({
+const balancesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/balances",
+  component: lazyRouteComponent(
+    () => import("./routes/balances"),
+    "BalancesScreen",
+  ),
+});
+
+/** What Balances & limits was called before. */
+const oldAccountRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/account",
-  component: lazyRouteComponent(
-    () => import("./routes/account"),
-    "AccountScreen",
-  ),
+  beforeLoad: () => {
+    throw redirect({ to: "/balances", replace: true });
+  },
 });
 
 /** Where Keys and Users & Roles lived before they moved into Settings. */
@@ -222,7 +238,8 @@ const appRoutes = appRoute.addChildren([
   requestsRoute,
   usageRoute,
   localUsageRoute,
-  accountRoute,
+  balancesRoute,
+  oldAccountRoute,
   proxyRoute,
   settingsRoute.addChildren([
     settingsIndexRoute,

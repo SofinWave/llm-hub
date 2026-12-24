@@ -1,31 +1,9 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import {
-  Activity,
-  ArrowLeftRight,
-  BarChart3,
-  Boxes,
-  ChevronRight,
-  Clapperboard,
-  Gauge,
-  IdCard,
-  KeyRound,
-  KeySquare,
-  Laptop,
-  ListChecks,
-  LogOut,
-  type LucideIcon,
-  Palette,
-  Route,
-  Settings,
-  ShieldCheck,
-  SlidersHorizontal,
-  UserCog,
-  UserRound,
-  Users,
-} from "lucide-react";
+import { ChevronRight, LogOut, Route } from "lucide-react";
 import { useId, useState } from "react";
 import { useLogout, useMe } from "@/auth/session";
 import { SidebarEdgeToggle } from "@/components/common/SidebarEdgeToggle";
+import { allowed, FOLDERS, GROUPS, type NavFolder } from "@/components/nav";
 import { notifySignOutFailed } from "@/components/notify";
 import {
   Sidebar,
@@ -46,153 +24,6 @@ import {
 import { rich, t } from "@/i18n";
 import { cn } from "@/lib/utils";
 
-type NavItem = {
-  to: string;
-  label: string;
-  icon: LucideIcon;
-  /** Shown only to users holding this permission (what the page's data needs). */
-  permission?: string;
-};
-
-const GROUPS: { id: string; label: string; items: NavItem[] }[] = [
-  {
-    id: "overview",
-    label: t("Overview"),
-    items: [
-      {
-        to: "/status",
-        label: t("Status"),
-        icon: Activity,
-        permission: "usage.read",
-      },
-      {
-        to: "/usage",
-        label: t("Usage"),
-        icon: BarChart3,
-        permission: "usage.read",
-      },
-      {
-        to: "/local-usage",
-        label: t("Local usage"),
-        icon: Laptop,
-        permission: "usage.read",
-      },
-      {
-        to: "/requests",
-        label: t("Requests"),
-        icon: ArrowLeftRight,
-        permission: "usage.read",
-      },
-      {
-        to: "/account",
-        label: t("Account"),
-        icon: UserRound,
-        permission: "usage.read_all",
-      },
-    ],
-  },
-  {
-    id: "configure",
-    label: t("Configure"),
-    items: [
-      {
-        to: "/credentials",
-        label: t("Credentials"),
-        icon: KeyRound,
-        permission: "credentials.read",
-      },
-      {
-        to: "/models",
-        label: t("Models"),
-        icon: Boxes,
-        permission: "credentials.read",
-      },
-      {
-        to: "/quota",
-        label: t("Quota"),
-        icon: Gauge,
-        permission: "credentials.read",
-      },
-      {
-        to: "/proxy",
-        label: t("Proxy"),
-        icon: SlidersHorizontal,
-        permission: "credentials.read",
-      },
-      {
-        to: "/muse",
-        label: t("Muse video"),
-        icon: Clapperboard,
-        permission: "settings.write",
-      },
-    ],
-  },
-];
-
-type NavFolder = {
-  id: string;
-  label: string;
-  icon: LucideIcon;
-  items: NavItem[];
-};
-
-/** Items that open in place to show their pages. */
-const FOLDERS: NavFolder[] = [
-  {
-    id: "settings",
-    label: t("Settings"),
-    icon: Settings,
-    items: [
-      { to: "/settings/account", label: t("My account"), icon: UserCog },
-      { to: "/settings/appearance", label: t("Appearance"), icon: Palette },
-      {
-        to: "/settings/keys",
-        label: t("Keys"),
-        icon: KeySquare,
-        permission: "keys.manage",
-      },
-    ],
-  },
-  {
-    id: "access",
-    label: t("Access management"),
-    icon: ShieldCheck,
-    items: [
-      {
-        to: "/settings/users",
-        label: t("Users"),
-        icon: Users,
-        permission: "users.manage",
-      },
-      {
-        to: "/settings/roles",
-        label: t("Roles"),
-        icon: IdCard,
-        permission: "users.manage",
-      },
-      {
-        to: "/settings/permissions",
-        label: t("Permissions"),
-        icon: ListChecks,
-        permission: "users.manage",
-      },
-    ],
-  },
-];
-
-/** Drops the items the user may not open, then the groups left empty. */
-function allowed<T extends { items: NavItem[] }>(
-  groups: T[],
-  held: Set<string>,
-): T[] {
-  return groups
-    .map((group) => ({
-      ...group,
-      items: group.items.filter((i) => !i.permission || held.has(i.permission)),
-    }))
-    .filter((group) => group.items.length > 0);
-}
-
 export function AppSidebar() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { data: me } = useMe();
@@ -203,7 +34,7 @@ export function AppSidebar() {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
-              <Link to="/status" aria-label={t("llm-hub home")}>
+              <Link to="/" aria-label={t("llm-hub home")}>
                 <span className="flex size-8 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground">
                   <Route className="size-4" aria-hidden />
                 </span>
@@ -272,16 +103,21 @@ export function AppSidebar() {
 const isOn = (to: string, pathname: string) =>
   pathname === to || pathname.startsWith(`${to}/`);
 
-/** Open while one of its pages is, until the user opens or closes it. */
+/** Folders the user left open, by id, kept across reloads. */
+const openKey = (id: string) => `llm-hub-nav-${id}`;
+
+/** Open while one of its pages is, or when the user left it open. */
 function Folder({
-  folder: { label, icon: Icon, items },
+  folder: { id, label, icon: Icon, items },
   pathname,
 }: {
   folder: NavFolder;
   pathname: string;
 }) {
   const { state, isMobile, setOpen: setSidebarOpen } = useSidebar();
-  const [chosen, setChosen] = useState<boolean>();
+  const [chosen, setChosen] = useState<boolean | undefined>(
+    () => localStorage.getItem(openKey(id)) !== null || undefined,
+  );
   const listId = useId();
   const active = items.some((i) => isOn(i.to, pathname));
   const iconOnly = state === "collapsed" && !isMobile;
@@ -297,6 +133,8 @@ function Folder({
           // The icon rail has no room for the pages, so widen it first.
           if (iconOnly) setSidebarOpen(true);
           setChosen(!open);
+          if (open) localStorage.removeItem(openKey(id));
+          else localStorage.setItem(openKey(id), "1");
         }}
       >
         <Icon aria-hidden />
