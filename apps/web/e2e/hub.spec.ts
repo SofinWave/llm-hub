@@ -66,7 +66,7 @@ test("from an empty hub to a served, logged and revoked key", async ({
   await model.getByRole("button", { name: "Save" }).click();
   await expect(model).toBeHidden();
   await page.reload();
-  await expect(page.getByRole("button", { name: "Edit smart" })).toBeVisible();
+  await expect(page.getByRole("row", { name: /smart/ })).toBeVisible();
 
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await menu(page, "Keys");

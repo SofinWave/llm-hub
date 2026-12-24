@@ -752,5 +752,6 @@
   "This credential does not exist": "Credential này không tồn tại",
   "This credential is disabled": "Credential này đang tắt",
   "Enter an upstream model, or *": "Nhập model upstream, hoặc *",
-  "This credential does not offer this level": "Credential này không có mức này"
+  "This credential does not offer this level": "Credential này không có mức này",
+  "Targets": "Target"
 }

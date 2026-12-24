@@ -9,7 +9,6 @@ import {
 import { useMemo, useState } from "react";
 import { useConfig, useCredentialKinds, useUpdateModels } from "@/api/queries";
 import { CredentialPicker } from "@/components/CredentialPicker";
-import { EntryCard, EntryGrid } from "@/components/common/EntryCard";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ListEmpty } from "@/components/ListEmpty";
 import { OptionSelect } from "@/components/OptionSelect";
@@ -17,6 +16,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -25,6 +25,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { useEntryEditor } from "@/components/useEntryEditor";
 import { t } from "@/i18n";
 import { CheckboxField, Field, SelectField } from "./accounts/fields";
@@ -117,15 +125,7 @@ export function ModelsScreen() {
         />
       )}
       {models.length > 0 && (
-        <EntryGrid label={t("Models")}>
-          {models.map((model) => (
-            <ModelCard
-              key={model.name}
-              model={model}
-              onOpen={() => editor.open(model)}
-            />
-          ))}
-        </EntryGrid>
+        <ModelsTable models={models} onOpen={editor.open} />
       )}
 
       <TemplateDialog
@@ -227,56 +227,72 @@ function TemplateDialog({
   );
 }
 
-/** Targets a card lists; the dialog has them all. */
-const SHOWN_TARGETS = 3;
-
-function ModelCard({
-  model,
+function ModelsTable({
+  models,
   onOpen,
 }: {
-  model: ModelEntry;
-  onOpen: () => void;
+  models: readonly ModelEntry[];
+  onOpen: (model: ModelEntry) => void;
 }) {
-  const hidden = model.targets.length - SHOWN_TARGETS;
   return (
-    <EntryCard
-      title={model.name}
-      openLabel={t("Edit {name}", { name: model.name })}
-      badge={
-        <Badge variant="secondary">
-          {STRATEGIES.find((s) => s.value === model.strategy)?.label}
+    <Card className="py-0">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{t("Model name")}</TableHead>
+            <TableHead>{t("Strategy")}</TableHead>
+            <TableHead>{t("Targets")}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {models.map((model) => (
+            <TableRow
+              key={model.name}
+              className="cursor-pointer"
+              onClick={() => onOpen(model)}
+            >
+              <TableCell>
+                {/* For the keyboard; its click reaches the row. */}
+                <button
+                  type="button"
+                  className="rounded-sm font-medium font-mono outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {model.name}
+                </button>
+              </TableCell>
+              <TableCell>
+                {/* With one target there is nothing to choose. */}
+                {model.targets.length > 1 ? (
+                  STRATEGIES.find((s) => s.value === model.strategy)?.label
+                ) : (
+                  <span className="text-muted-foreground">-</span>
+                )}
+              </TableCell>
+              <TableCell>
+                <TargetNames targets={model.targets} />
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </Card>
+  );
+}
+
+/** The first target, and how many follow, so that every row is one line. */
+function TargetNames({ targets }: { targets: ModelEntry["targets"] }) {
+  const name = (target: ModelEntry["targets"][number]) =>
+    `${target.credential} → ${target.model === "*" ? t("same name") : target.model}`;
+  const [first, ...others] = targets;
+  return (
+    <span className="flex items-center gap-2 whitespace-nowrap">
+      {first && name(first)}
+      {others.length > 0 && (
+        <Badge variant="outline" title={targets.map(name).join("\n")}>
+          {t("and {n} more", { n: others.length })}
         </Badge>
-      }
-      onOpen={onOpen}
-    >
-      <ol className="space-y-1.5 text-sm">
-        {model.targets.slice(0, SHOWN_TARGETS).map((target, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: targets are ordered and may repeat.
-          <li key={i} className="flex min-w-0 items-baseline gap-2">
-            <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
-              {i + 1}
-            </span>
-            <span
-              className="max-w-[50%] shrink-0 truncate"
-              title={target.credential}
-            >
-              {target.credential}
-            </span>
-            <span
-              className="truncate font-mono text-muted-foreground text-xs"
-              title={target.model}
-            >
-              {target.model === "*" ? t("same name") : target.model}
-            </span>
-          </li>
-        ))}
-      </ol>
-      {hidden > 0 && (
-        <p className="text-muted-foreground text-xs">
-          {t("and {n} more", { n: hidden })}
-        </p>
       )}
-    </EntryCard>
+    </span>
   );
 }
 

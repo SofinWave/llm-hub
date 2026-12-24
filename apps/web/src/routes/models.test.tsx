@@ -77,14 +77,18 @@ const target = (n: number) =>
 const openModel = async (
   user: ReturnType<typeof userEvent.setup>,
   name: string,
-) => user.click(await screen.findByRole("button", { name: `Edit ${name}` }));
+) => user.click(await screen.findByRole("button", { name }));
 
 describe("Models screen", () => {
   it("lists existing models with per-target thinking and format", async () => {
     const { user } = setup(withModel);
-    const card = within(await screen.findByRole("list", { name: "Models" }));
-    expect(card.getByText("Round robin")).toBeInTheDocument();
-    expect(card.getByText("zai-coder")).toBeInTheDocument();
+    const row = await screen.findByRole("row", {
+      name: /^smart Round robin main-anthropic → claude-sonnet-4/,
+    });
+    expect(within(row).getByText("and 1 more")).toHaveAttribute(
+      "title",
+      "main-anthropic → claude-sonnet-4\nzai-coder → glm-5",
+    );
     await openModel(user, "smart");
     expect(dialog().getByLabelText("Model name")).toHaveValue("smart");
     expect(dialog().getByLabelText("Strategy")).toHaveTextContent(
@@ -325,7 +329,7 @@ describe("Models screen", () => {
         },
       ],
     });
-    await screen.findByRole("button", { name: "Edit minimax-*" });
+    await screen.findByRole("button", { name: "minimax-*" });
     await user.click(screen.getByRole("button", { name: "Add from template" }));
     const dialog = within(await screen.findByRole("dialog"));
     expect(
@@ -416,7 +420,7 @@ describe("Models screen", () => {
 
   it("blocks a duplicate model name with a message", async () => {
     const { user, bodies } = setup(withModel);
-    await screen.findByRole("button", { name: "Edit smart" });
+    await screen.findByRole("button", { name: "smart" });
     await user.click(screen.getByRole("button", { name: "Add model" }));
     await user.type(dialog().getByLabelText("Model name"), "smart");
     await user.type(target(1).getByLabelText("Upstream model"), "m");
