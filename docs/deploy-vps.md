@@ -239,15 +239,15 @@ The database itself is in the Docker volume `llm-hub_pg-data`; `vps:down` keeps 
 ## Infrastructure (`infra/`)
 
 DNS and the download bucket are managed with Terragrunt and OpenTofu, one state file per stack
-in the organisation's S3 state bucket under `llm-hub/`:
+in the organisation's private R2 bucket `tf-state` under `llm-hub/`:
 
 | Stack | Manages |
 |---|---|
 | `infra/live/prod/dns` | the `A` record of `llm-hub.kingnnt.org` (never proxied) |
 | `infra/live/prod/downloads` | the R2 bucket `llm-hub-downloads`, public at `download.kingnnt.org` |
 
-It needs the AWS profile named in `infra/mise.toml` (for the state) and a Cloudflare API token
-that can read the zone, edit its DNS and edit R2 storage. Put the token in the gitignored
+It needs one Cloudflare API token that can read the zone, edit its DNS and edit R2 storage; the
+state is read and written with it too. Put the token in the gitignored
 `mise.local.toml` at the root of the repository, which mise also reads inside `infra/`:
 
 ```toml
