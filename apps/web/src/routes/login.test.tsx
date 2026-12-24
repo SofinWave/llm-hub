@@ -43,7 +43,7 @@ describe("Login screen", () => {
     );
     await signIn(user);
     await waitFor(() =>
-      expect(router.history.location.pathname).toBe("/admin/settings"),
+      expect(router.history.location.pathname).toBe("/admin/settings/account"),
     );
     expect(bodies).toEqual([{ username: "admin", password: "hunter22" }]);
   });

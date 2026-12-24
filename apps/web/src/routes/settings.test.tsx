@@ -14,8 +14,8 @@ const viewer: Schemas["MeResponse"] = {
 };
 
 /** Signed in without `credentials.read`: the page is for everyone. */
-function setup(routes: FakeRoutes = {}) {
-  const view = renderApp("/admin/settings", {
+function setup(routes: FakeRoutes = {}, page = "account") {
+  const view = renderApp(`/admin/settings/${page}`, {
     "GET /auth/me": () => json(viewer),
     ...routes,
   });
@@ -42,13 +42,13 @@ afterEach(() => {
 describe("Settings screen", () => {
   it("shows the signed-in user's name and permissions", async () => {
     setup();
-    expect(await screen.findByText("My account")).toBeInTheDocument();
+    expect(await screen.findByText("Profile")).toBeInTheDocument();
     expect(screen.getAllByText("viewer")).not.toHaveLength(0);
     expect(screen.getByText("usage.read")).toBeInTheDocument();
   });
 
   it("applies and remembers the theme", async () => {
-    const { user } = setup();
+    const { user } = setup({}, "appearance");
     const themes = within(
       await screen.findByRole("radiogroup", { name: "Theme" }),
     );
@@ -99,7 +99,7 @@ describe("Settings screen", () => {
     expect(
       await screen.findByText("The current password is wrong"),
     ).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/settings");
+    expect(router.state.location.pathname).toBe("/settings/account");
   });
 
   it.each([
@@ -127,7 +127,7 @@ describe("Settings screen", () => {
   });
 
   it("keeps the theme when the chosen one is pressed again", async () => {
-    const { user } = setup();
+    const { user } = setup({}, "appearance");
     const dark = await screen.findByRole("radio", { name: "Dark" });
     await user.click(dark);
     await user.click(dark);

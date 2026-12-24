@@ -71,7 +71,7 @@ describe("i18n", () => {
       "GET /api/admin/roles": () => json([]),
     });
     expect(
-      await screen.findByRole("link", { name: "Cài đặt" }),
+      await screen.findByRole("button", { name: "Cài đặt" }),
     ).toBeInTheDocument();
     expect(document.documentElement).toHaveAttribute("lang", "vi");
     expect(await screen.findByText("Chưa có key nào")).toBeInTheDocument();

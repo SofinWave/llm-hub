@@ -13,48 +13,49 @@ import { Field } from "./accounts/fields";
 
 const MIN_PASSWORD_LENGTH = 8;
 
-/** What each user sets for themselves; needs no permission. */
-export function SettingsScreen() {
+/** Every signed-in user can open these two; they need no permission. */
+export function AppearanceSettings() {
   return (
     <>
-      <PageHeader
-        title={t("Settings")}
-        description={t("Your account, and how the app looks in this browser.")}
-      />
-      <AccountCard />
+      <PageHeader title={t("Appearance")} />
       <ThemeCard />
       <LanguageCard />
     </>
   );
 }
 
-function AccountCard() {
+export function AccountSettings() {
   const { data: me } = useMe();
   return (
-    <SectionCard
-      title={t("My account")}
-      description={t("Permissions are given by someone who can manage users.")}
-    >
-      <dl className="grid gap-3 text-sm">
-        <div className="grid gap-1">
-          <dt className="text-muted-foreground">{t("Username")}</dt>
-          <dd className="font-medium">{me?.username}</dd>
-        </div>
-        <div className="grid gap-1">
-          <dt className="text-muted-foreground">{t("Permissions")}</dt>
-          <dd className="flex flex-wrap gap-1">
-            {me?.permissions.length
-              ? me.permissions.map((p) => (
-                  <Badge key={p} variant="secondary" className="font-mono">
-                    {p}
-                  </Badge>
-                ))
-              : t("None")}
-          </dd>
-        </div>
-      </dl>
-      <PasswordForm username={me?.username} />
-    </SectionCard>
+    <>
+      <PageHeader title={t("My account")} />
+      <SectionCard
+        title={t("Profile")}
+        description={t(
+          "Permissions are given by someone who can manage users.",
+        )}
+      >
+        <dl className="grid gap-3 text-sm">
+          <div className="grid gap-1">
+            <dt className="text-muted-foreground">{t("Username")}</dt>
+            <dd className="font-medium">{me?.username}</dd>
+          </div>
+          <div className="grid gap-1">
+            <dt className="text-muted-foreground">{t("Permissions")}</dt>
+            <dd className="flex flex-wrap gap-1">
+              {me?.permissions.length
+                ? me.permissions.map((p) => (
+                    <Badge key={p} variant="secondary" className="font-mono">
+                      {p}
+                    </Badge>
+                  ))
+                : t("None")}
+            </dd>
+          </div>
+        </dl>
+        <PasswordForm username={me?.username} />
+      </SectionCard>
+    </>
   );
 }
 

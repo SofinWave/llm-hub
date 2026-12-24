@@ -19,7 +19,7 @@ const menu = (page: Page, name: string) =>
     .click();
 
 test("a wrong password stays on the login page", async ({ page }) => {
-  await page.goto("keys");
+  await page.goto("settings/keys");
   await signIn(page, "wrong");
   await expect(page.getByText("Wrong username or password")).toBeVisible();
   await expect(page).toHaveURL(/\/login/);
@@ -69,11 +69,14 @@ test("from an empty hub to a served, logged and revoked key", async ({
   await page.reload();
   await expect(page.getByLabel("Name, model 1")).toHaveValue("smart");
 
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await menu(page, "Keys");
   await page.getByRole("button", { name: "Create key" }).click();
   const create = page.getByRole("dialog");
   await create.getByLabel("Name", { exact: true }).fill("app");
-  await create.getByLabel("Model glob").fill("smart");
+  await create
+    .getByLabel("Allow only some models", { exact: true })
+    .fill("smart");
   await create.getByRole("button", { name: "Add model" }).click();
   await create.getByRole("button", { name: "Create", exact: true }).click();
   const key =
@@ -102,7 +105,7 @@ test("from an empty hub to a served, logged and revoked key", async ({
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByLabel("Password")).toBeVisible();
-  await page.goto("keys");
+  await page.goto("settings/keys");
   // The session check retries its 401 for about seven seconds first.
   await expect(page).toHaveURL(/\/login/, { timeout: 15_000 });
 });

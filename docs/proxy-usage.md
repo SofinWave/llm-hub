@@ -13,7 +13,7 @@ cargo run -p hub
 ```
 
 Sign in to the web UI (`/admin`) as that admin, add a credential and a model, then
-create a virtual key on the **Keys** page. Clients send that key; the hub uses the
+create a virtual key under **Settings → Keys**. Clients send that key; the hub uses the
 credential's own secret upstream:
 
 ```bash

@@ -29,7 +29,7 @@ send all history again, which is safe but slower.
 
 ## Setup
 
-1. In the web UI, **Keys → New key**, with only the `usage.ingest` permission. Copy the key
+1. In the web UI, **Settings → Keys → Create key**, with only the `usage.ingest` permission. Copy the key
    (shown once). Use a separate key per machine if you want to revoke one machine alone.
 2. Install the binary (macOS or Linux, x64 or arm64; no Rust needed):
 

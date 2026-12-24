@@ -77,9 +77,80 @@ const proxyRoute = createRoute({
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings",
+});
+
+const settingsIndexRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/account", replace: true });
+  },
+});
+
+const settingsAccountRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/account",
   component: lazyRouteComponent(
     () => import("./routes/settings"),
-    "SettingsScreen",
+    "AccountSettings",
+  ),
+});
+
+const settingsAppearanceRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/appearance",
+  component: lazyRouteComponent(
+    () => import("./routes/settings"),
+    "AppearanceSettings",
+  ),
+});
+
+const settingsKeysRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/keys",
+  component: lazyRouteComponent(() => import("./routes/keys"), "KeysScreen"),
+});
+
+const settingsUsersRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/users",
+  component: lazyRouteComponent(() => import("./routes/users"), "UsersScreen"),
+});
+
+const settingsRolesRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/roles",
+  component: lazyRouteComponent(() => import("./routes/roles"), "RolesScreen"),
+});
+
+const settingsRoleRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/roles/$roleId",
+  component: lazyRouteComponent(() => import("./routes/roles"), "RoleScreen"),
+});
+
+const settingsPermissionsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/permissions",
+  component: lazyRouteComponent(
+    () => import("./routes/permissions"),
+    "PermissionsScreen",
+  ),
+});
+
+/** The name is a search value: model globs in it may contain `/` and `*`. */
+const settingsPermissionRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/permissions/detail",
+  validateSearch: (search: Record<string, unknown>): { name: string } => ({
+    name: String(search.name ?? ""),
+  }),
+  beforeLoad: ({ search }) => {
+    if (!search.name) throw redirect({ to: "/settings/permissions" });
+  },
+  component: lazyRouteComponent(
+    () => import("./routes/permissions"),
+    "PermissionScreen",
   ),
 });
 
@@ -125,16 +196,21 @@ const accountRoute = createRoute({
   ),
 });
 
-const keysRoute = createRoute({
+/** Where Keys and Users & Roles lived before they moved into Settings. */
+const oldKeysRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/keys",
-  component: lazyRouteComponent(() => import("./routes/keys"), "KeysScreen"),
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/keys", replace: true });
+  },
 });
 
-const usersRoute = createRoute({
+const oldUsersRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/users",
-  component: lazyRouteComponent(() => import("./routes/users"), "UsersScreen"),
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/users", replace: true });
+  },
 });
 
 const appRoutes = appRoute.addChildren([
@@ -148,10 +224,20 @@ const appRoutes = appRoute.addChildren([
   localUsageRoute,
   accountRoute,
   proxyRoute,
-  settingsRoute,
+  settingsRoute.addChildren([
+    settingsIndexRoute,
+    settingsAccountRoute,
+    settingsAppearanceRoute,
+    settingsKeysRoute,
+    settingsUsersRoute,
+    settingsRolesRoute,
+    settingsRoleRoute,
+    settingsPermissionsRoute,
+    settingsPermissionRoute,
+  ]),
   museRoute,
-  keysRoute,
-  usersRoute,
+  oldKeysRoute,
+  oldUsersRoute,
 ]);
 
 const routeTree = rootRoute.addChildren([loginRoute, appRoutes]);

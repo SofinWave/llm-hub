@@ -340,7 +340,8 @@ describe("Quota screen", () => {
     await user.click(
       await screen.findByRole("button", { name: "Add quota rule" }),
     );
-    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.click(screen.getByRole("link", { name: "My account" }));
     const guard = within(await screen.findByRole("alertdialog"));
     await user.click(guard.getByRole("button", { name: "Cancel" }));
     await waitFor(() =>
@@ -349,12 +350,12 @@ describe("Quota screen", () => {
     expect(router.state.location.pathname).toBe("/quota");
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(screen.getByRole("link", { name: "My account" }));
     await user.click(
       await screen.findByRole("button", { name: "Discard changes" }),
     );
-    expect(await screen.findByText("My account")).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/settings");
+    expect(await screen.findByText("Profile")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/settings/account");
   });
 
   it("offers no editor until the config loads, and retries", async () => {
