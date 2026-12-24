@@ -3,6 +3,7 @@ import { Route } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { errorText, hasStatus } from "@/api/errors";
 import { safeRedirect, useLogin } from "@/auth/session";
+import { PasswordInput } from "@/components/common/PasswordInput";
 import { LanguageSwitch } from "@/components/LanguageSwitch";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -66,9 +67,8 @@ export function LoginScreen() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="login-password">{t("Password")}</Label>
-              <Input
+              <PasswordInput
                 id="login-password"
-                type="password"
                 autoComplete="current-password"
                 required
                 value={password}
