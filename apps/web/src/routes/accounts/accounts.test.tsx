@@ -72,10 +72,27 @@ describe("Credentials screen", () => {
     expect(document.body.innerHTML).not.toContain(ZAI_STORED_VALUE);
   });
 
+  it("opens a credential from its row, but not from the row's own controls", async () => {
+    const { user } = renderAccounts();
+    const row = await rowFor("main-anthropic");
+    await user.click(
+      row.getByRole("button", { name: "Reveal secret for main-anthropic" }),
+    );
+    await user.click(row.getByText(ANTHROPIC_STORED_VALUE));
+    await user.click(row.getByLabelText("Mode for main-anthropic"));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.click(row.getByText("Anthropic"));
+    expect(
+      await screen.findByRole("dialog", { name: "Edit main-anthropic" }),
+    ).toBeInTheDocument();
+  });
+
   it("does not put the stored secret in the edit form", async () => {
     const { user } = renderAccounts();
     const row = await rowFor("main-anthropic");
-    await user.click(row.getByRole("button", { name: "Edit main-anthropic" }));
+    await user.click(row.getByRole("button", { name: "main-anthropic" }));
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText("Name")).toHaveValue("main-anthropic");
@@ -91,7 +108,7 @@ describe("Credentials screen", () => {
       "PUT /api/admin/credentials/main-anthropic": put.handler,
     });
     const row = await rowFor("main-anthropic");
-    await user.click(row.getByRole("button", { name: "Edit main-anthropic" }));
+    await user.click(row.getByRole("button", { name: "main-anthropic" }));
     const dialog = within(await screen.findByRole("dialog"));
 
     await user.type(
@@ -123,7 +140,7 @@ describe("Credentials screen", () => {
       "PUT /api/admin/credentials/main-anthropic": put.handler,
     });
     const row = await rowFor("main-anthropic");
-    await user.click(row.getByRole("button", { name: "Edit main-anthropic" }));
+    await user.click(row.getByRole("button", { name: "main-anthropic" }));
     const dialog = within(await screen.findByRole("dialog"));
 
     await user.type(dialog.getByLabelText("API key"), "sk-new-key");
@@ -279,7 +296,7 @@ describe("Credentials screen", () => {
         json<Schemas["ApiError"]>({ error: "bad url" }, { status: 400 }),
     });
     const row = await rowFor("main-anthropic");
-    await user.click(row.getByRole("button", { name: "Edit main-anthropic" }));
+    await user.click(row.getByRole("button", { name: "main-anthropic" }));
     const dialog = within(await screen.findByRole("dialog"));
 
     await user.type(dialog.getByLabelText("Anthropic base URL"), "nope");
@@ -301,7 +318,10 @@ describe("Credentials screen", () => {
       },
     });
     const row = await rowFor("zai-coder");
-    await user.click(row.getByRole("button", { name: "Delete zai-coder" }));
+    await user.click(row.getByRole("button", { name: "zai-coder" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Delete zai-coder" }),
+    );
 
     const confirm = within(await screen.findByRole("alertdialog"));
     expect(
@@ -311,13 +331,18 @@ describe("Credentials screen", () => {
     await user.click(confirm.getByRole("button", { name: "Cancel" }));
     expect(deletes).toBe(0);
 
-    await user.click(row.getByRole("button", { name: "Delete zai-coder" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Delete zai-coder" }),
+    );
     await user.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", {
         name: "Delete",
       }),
     );
     await waitFor(() => expect(deletes).toBe(1));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
   });
 
   it("shows the server message when a delete is rejected", async () => {
@@ -335,8 +360,9 @@ describe("Credentials screen", () => {
         ),
     });
     const row = await rowFor("main-anthropic");
+    await user.click(row.getByRole("button", { name: "main-anthropic" }));
     await user.click(
-      row.getByRole("button", { name: "Delete main-anthropic" }),
+      await screen.findByRole("button", { name: "Delete main-anthropic" }),
     );
     const confirm = within(await screen.findByRole("alertdialog"));
     await user.click(confirm.getByRole("button", { name: "Delete" }));
@@ -426,8 +452,11 @@ describe("Credentials screen", () => {
       "POST /api/admin/credentials/main-anthropic/test": post.handler,
     });
     const row = await rowFor("main-anthropic");
-    await user.click(row.getByRole("button", { name: "Test main-anthropic" }));
-    const dialog = within(await screen.findByRole("dialog"));
+    await user.click(row.getByRole("button", { name: "main-anthropic" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Test main-anthropic" }),
+    );
+    const dialog = within(await screen.findByRole("dialog", { name: /^Test/ }));
 
     expect(dialog.getByLabelText("Model")).toHaveValue(
       "claude-3-5-haiku-latest",
@@ -449,7 +478,7 @@ describe("Credentials screen", () => {
       "PUT /api/admin/credentials/zai-coder": put.handler,
     });
     const row = await rowFor("zai-coder");
-    await user.click(row.getByRole("button", { name: "Edit zai-coder" }));
+    await user.click(row.getByRole("button", { name: "zai-coder" }));
     const dialog = within(await screen.findByRole("dialog"));
     expect(
       dialog.getByText(/Leave blank to keep the stored value/),
@@ -492,7 +521,7 @@ describe("Credentials screen", () => {
         json<ConfigPayload>({ ...config, credentials: [legacy] }),
     });
     const row = await rowFor("old-one");
-    await user.click(row.getByRole("button", { name: "Edit old-one" }));
+    await user.click(row.getByRole("button", { name: "old-one" }));
     const dialog = within(await screen.findByRole("dialog"));
 
     expect(dialog.getByRole("alert")).toHaveTextContent(
@@ -504,7 +533,7 @@ describe("Credentials screen", () => {
   it("explains a field and its options in a side panel", async () => {
     const { user } = renderAccounts();
     const row = await rowFor("main-anthropic");
-    await user.click(row.getByRole("button", { name: "Edit main-anthropic" }));
+    await user.click(row.getByRole("button", { name: "main-anthropic" }));
     const form = within(await screen.findByRole("dialog"));
 
     await user.click(form.getByRole("button", { name: "Help: Mode" }));
@@ -535,7 +564,7 @@ describe("Credentials screen", () => {
   it("has a help button on every field of the form", async () => {
     const { user } = renderAccounts();
     const row = await rowFor("zai-coder");
-    await user.click(row.getByRole("button", { name: "Edit zai-coder" }));
+    await user.click(row.getByRole("button", { name: "zai-coder" }));
     const form = within(await screen.findByRole("dialog"));
 
     const labels = [...document.querySelectorAll("form label")].map(
@@ -677,7 +706,7 @@ describe("Credentials screen", () => {
     ).toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain("tok-1");
 
-    await user.click(row.getByRole("button", { name: "Edit with-token" }));
+    await user.click(row.getByRole("button", { name: "with-token" }));
     expect(
       await screen.findByText(
         "Stored tokens are kept. Use Sign in to replace them.",
@@ -708,7 +737,7 @@ describe("Credentials screen", () => {
         }),
     });
     const row = await rowFor("main-anthropic");
-    await user.click(row.getByRole("button", { name: "Edit main-anthropic" }));
+    await user.click(row.getByRole("button", { name: "main-anthropic" }));
     const dialog = within(await screen.findByRole("dialog"));
     await user.click(dialog.getByRole("button", { name: "Save" }));
     expect(
@@ -751,8 +780,11 @@ describe("Credentials screen", () => {
     const row = await rowFor("zai-coder");
     // No kind is known, so there is no suggestion and the raw kind is shown.
     expect(row.getByText("zai")).toBeInTheDocument();
-    await user.click(row.getByRole("button", { name: "Test zai-coder" }));
-    const dialog = within(await screen.findByRole("dialog"));
+    await user.click(row.getByRole("button", { name: "zai-coder" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Test zai-coder" }),
+    );
+    const dialog = within(await screen.findByRole("dialog", { name: /^Test/ }));
     expect(dialog.getByRole("button", { name: "Run test" })).toBeDisabled();
     await user.type(dialog.getByLabelText("Model"), " glm-5 ");
     await user.click(dialog.getByRole("button", { name: "Run test" }));
@@ -760,7 +792,7 @@ describe("Credentials screen", () => {
     expect(await dialog.findByText("120 ms")).toBeInTheDocument();
     expect(dialog.getByText("OK")).toBeInTheDocument();
     expect(post.bodies).toEqual([{ model: "glm-5" }]);
-    await user.keyboard("{Escape}");
+    await user.keyboard("{Escape}{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(row.getByText("OK · 120 ms")).toBeInTheDocument();
   });
@@ -779,8 +811,11 @@ describe("Credentials screen", () => {
         ),
     });
     const row = await rowFor("main-anthropic");
-    await user.click(row.getByRole("button", { name: "Test main-anthropic" }));
-    const dialog = within(await screen.findByRole("dialog"));
+    await user.click(row.getByRole("button", { name: "main-anthropic" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Test main-anthropic" }),
+    );
+    const dialog = within(await screen.findByRole("dialog", { name: /^Test/ }));
     await user.click(dialog.getByRole("button", { name: "Run test" }));
     const alert = await dialog.findByRole("alert");
     expect(alert).toHaveTextContent("Test failed");

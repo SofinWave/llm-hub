@@ -48,18 +48,21 @@ const dialogs: Record<string, ComponentType<LoginDialogProps>> = {
   muse_device: MuseLoginDialog,
 };
 
-/** "Sign in" row action; opens the dialog for the kind's `login_flow`. */
+/** "Sign in" button; opens the dialog for the kind's `login_flow`. */
 export function SignInAction({ credential, loginFlow }: SignInActionProps) {
   const [open, setOpen] = useState(false);
   const LoginDialog = dialogs[loginFlow];
   if (!LoginDialog) return null;
   return (
     <>
-      <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+      <Button
+        size="sm"
+        variant="outline"
+        aria-label={t("Sign in {name}", { name: credential.name })}
+        onClick={() => setOpen(true)}
+      >
         <LogIn aria-hidden />
-        <span className="sr-only">
-          {t("Sign in {name}", { name: credential.name })}
-        </span>
+        {t("Sign in")}
       </Button>
       {open && (
         <LoginDialog

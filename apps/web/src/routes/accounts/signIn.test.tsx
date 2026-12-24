@@ -90,45 +90,49 @@ function renderSignIn(extra: FakeRoutes, opts: { fakeTimers?: boolean } = {}) {
   return { user, configFetches: () => configFetches, ...view };
 }
 
+const signInDialog = () => screen.queryByRole("dialog", { name: /^Sign in/ });
+
+async function openCredential(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) {
+  await user.click(await screen.findByRole("button", { name }));
+  return within(await screen.findByRole("dialog", { name: `Edit ${name}` }));
+}
+
 async function clickSignIn(
   user: ReturnType<typeof userEvent.setup>,
   name: string,
 ) {
-  await user.click(
-    await screen.findByRole("button", { name: `Sign in ${name}` }),
-  );
-  return screen.findByRole("dialog");
+  if (!screen.queryByRole("dialog")) await openCredential(user, name);
+  await user.click(screen.getByRole("button", { name: `Sign in ${name}` }));
+  return screen.findByRole("dialog", { name: `Sign in ${name}` });
 }
 
-describe("Sign in row action", () => {
-  it("is shown only for kinds with a login flow", async () => {
-    renderSignIn({});
-    expect(
-      await screen.findByRole("button", { name: "Sign in main-anthropic" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Sign in codex-main" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Sign in muse-main" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Sign in zai-coder" }),
-    ).not.toBeInTheDocument();
+describe("Sign in action", () => {
+  it.each([
+    ["main-anthropic", true],
+    ["codex-main", true],
+    ["muse-main", true],
+    ["zai-coder", false],
+  ])("is offered only for kinds with a login flow: %s", async (name, shown) => {
+    const { user } = renderSignIn({});
+    const dialog = await openCredential(user, name);
+    expect(dialog.queryAllByRole("button", { name: /^Sign in/ })).toHaveLength(
+      shown ? 1 : 0,
+    );
   });
-});
 
-describe("An unknown login flow", () => {
-  it("offers no sign-in", async () => {
-    renderSignIn({
+  it("offers nothing for an unknown login flow", async () => {
+    const { user } = renderSignIn({
       "GET /api/admin/credential-kinds": () =>
         json<Schemas["CredentialKindsResponse"]>({
           kinds: [{ ...museKind, login_flow: "from_the_future" }],
         }),
     });
-    expect(await screen.findByText("Meta Muse Code")).toBeInTheDocument();
+    const dialog = await openCredential(user, "muse-main");
     expect(
-      screen.queryByRole("button", { name: /^Sign in/ }),
+      dialog.queryByRole("button", { name: /^Sign in/ }),
     ).not.toBeInTheDocument();
   });
 });
@@ -218,9 +222,7 @@ describe("Anthropic sign in", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "Sign in" }));
 
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(signInDialog()).not.toBeInTheDocument());
     expect(complete.bodies).toEqual([
       {
         state_id: "state-123",
@@ -324,9 +326,7 @@ describe("OpenAI (Codex) sign in", () => {
       }),
     );
 
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(signInDialog()).not.toBeInTheDocument());
     expect(complete.bodies).toEqual([
       { state_id: "", code: "", credential_name: "codex-main" },
     ]);
@@ -457,9 +457,7 @@ describe("Muse device sign in", () => {
     await act(() => vi.advanceTimersByTimeAsync(MUSE_POLL_MS));
     await waitFor(() => expect(complete.bodies).toHaveLength(3));
 
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(signInDialog()).not.toBeInTheDocument());
     expect(complete.bodies[0]).toEqual({
       state_id: "muse-state",
       code: "",
@@ -498,9 +496,7 @@ describe("Muse device sign in", () => {
     await waitFor(() => expect(complete.bodies).toHaveLength(2));
 
     await user.click(within(dialog).getByRole("button", { name: "Close" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(signInDialog()).not.toBeInTheDocument());
     await act(() => vi.advanceTimersByTimeAsync(MUSE_POLL_MS * 3));
     expect(complete.bodies).toHaveLength(2);
 
@@ -563,9 +559,7 @@ describe("Muse device sign in", () => {
     );
 
     await act(async () => inFlight[0]?.(json<CompleteResponse>(success)));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(signInDialog()).not.toBeInTheDocument());
   });
 
   it("stops and shows the message when the login fails", async () => {
@@ -678,7 +672,7 @@ describe.each([
     ).toBeInTheDocument();
     expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(signInDialog()).not.toBeInTheDocument();
   });
 
   it("cannot be submitted twice", async () => {
@@ -714,8 +708,6 @@ describe.each([
     await user.click(busy);
     expect(calls).toBe(1);
     finish(json<CompleteResponse>({ ...success, config: null }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(signInDialog()).not.toBeInTheDocument());
   });
 });
