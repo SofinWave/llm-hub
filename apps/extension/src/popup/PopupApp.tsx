@@ -12,7 +12,7 @@ interface BridgeState {
 const LABELS: Record<string, string> = {
   connected: "Connected",
   disconnected: "Not connected (retrying)",
-  no_token: "No bridge token — open Settings",
+  no_token: "No key — open Settings",
   error: "Error",
   ready: "Ready",
   loading: "Loading",
@@ -69,7 +69,7 @@ export function PopupApp() {
       </header>
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 rounded-lg border bg-card p-3 text-xs">
-        <dt className="text-muted-foreground">Proxy</dt>
+        <dt className="text-muted-foreground">Hub</dt>
         <dd className="break-words">{labelFor(state.connection)}</dd>
         <dt className="text-muted-foreground">muse.ai tab</dt>
         <dd className="break-words">{labelFor(state.tab)}</dd>

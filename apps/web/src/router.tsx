@@ -161,10 +161,28 @@ const settingsPermissionRoute = createRoute({
   ),
 });
 
-const museRoute = createRoute({
+const extensionRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/extension",
+  component: lazyRouteComponent(
+    () => import("./routes/extension"),
+    "ExtensionScreen",
+  ),
+});
+
+const mcpRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/mcp",
+  component: lazyRouteComponent(() => import("./routes/mcp"), "McpScreen"),
+});
+
+/** What Extension was called when it could only make Muse videos. */
+const oldMuseRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/muse",
-  component: lazyRouteComponent(() => import("./routes/muse"), "MuseScreen"),
+  beforeLoad: () => {
+    throw redirect({ to: "/extension", replace: true });
+  },
 });
 
 const requestsRoute = createRoute({
@@ -252,7 +270,9 @@ const appRoutes = appRoute.addChildren([
     settingsPermissionsRoute,
     settingsPermissionRoute,
   ]),
-  museRoute,
+  extensionRoute,
+  mcpRoute,
+  oldMuseRoute,
   oldKeysRoute,
   oldUsersRoute,
 ]);

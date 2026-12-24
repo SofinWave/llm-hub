@@ -20,54 +20,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/bridge/muse-web": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["info_handler"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/admin/bridge/muse-web/settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put: operations["settings_handler"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/admin/bridge/muse-web/tokens/rotate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["rotate_tokens_handler"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/admin/collected-usage/summary": {
         parameters: {
             query?: never;
@@ -158,6 +110,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["test_credential_handler"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/extension": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["info_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/extension/muse-video/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["settings_handler"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1004,6 +988,11 @@ export interface components {
         ErrorEnvelope: {
             error: components["schemas"]["ErrorDetail"];
         };
+        /** @description `GET /api/admin/extension`: the caller's browser extension. */
+        ExtensionInfo: {
+            muse_video: components["schemas"]["MuseVideoInfo"];
+            status: components["schemas"]["MuseBridgeStatusDto"];
+        };
         /**
          * @description `POST /v1/usage/ingest` — usage rows a local collector read from
          *     OpenCode, Claude Code or Codex. At most 1000 rows per request.
@@ -1153,27 +1142,6 @@ export interface components {
         ModelsSectionPayload: {
             models: components["schemas"]["ModelEntryPayload"][];
         };
-        /** @description `GET /api/admin/bridge/muse-web` */
-        MuseBridgeInfo: {
-            /** @description Token the Chrome extension presents. */
-            bridge_token: string;
-            inputs_dir: string;
-            /** Format: int64 */
-            job_timeout_secs: number;
-            /** @description Bearer token for MCP clients (Claude Desktop). */
-            mcp_token: string;
-            recent: components["schemas"]["MuseVideoJobDto"][];
-            status: components["schemas"]["MuseBridgeStatusDto"];
-            videos_dir: string;
-        };
-        /** @description `PUT /api/admin/bridge/muse-web/settings` */
-        MuseBridgeSettingsRequest: {
-            /**
-             * Format: int64
-             * @description 60–7200 seconds.
-             */
-            job_timeout_secs: number;
-        };
         /** @description Connection state of the llm-hub Muse Chrome extension. */
         MuseBridgeStatusDto: {
             /** @description A video is rendering now. */
@@ -1188,6 +1156,14 @@ export interface components {
             queue_len: number;
             /** @description `ready`, `loading`, `missing` or `signed_out`; absent when not connected. */
             tab?: string | null;
+        };
+        MuseVideoInfo: {
+            inputs_dir: string;
+            /** Format: int64 */
+            job_timeout_secs: number;
+            /** @description The caller's videos since the hub started, newest first. */
+            recent: components["schemas"]["MuseVideoJobDto"][];
+            videos_dir: string;
         };
         /** @description One muse.ai video job (kept in memory; recent ones only). */
         MuseVideoJobDto: {
@@ -1204,6 +1180,14 @@ export interface components {
             reply_text?: string | null;
             /** @description `queued`, `running`, `done` or `failed`. */
             state: string;
+        };
+        /** @description `PUT /api/admin/extension/muse-video/settings` */
+        MuseVideoSettingsRequest: {
+            /**
+             * Format: int64
+             * @description 60–7200 seconds.
+             */
+            job_timeout_secs: number;
         };
         /** @description A single message in an OpenAI chat conversation. */
         OpenAIChatMessage: {
@@ -1585,79 +1569,6 @@ export interface operations {
             };
         };
     };
-    info_handler: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Muse bridge status, tokens and recent video jobs */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MuseBridgeInfo"];
-                };
-            };
-        };
-    };
-    settings_handler: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MuseBridgeSettingsRequest"];
-            };
-        };
-        responses: {
-            /** @description Settings saved */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MuseBridgeInfo"];
-                };
-            };
-            /** @description Timeout out of range */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    rotate_tokens_handler: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description New tokens; the connected extension is dropped */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MuseBridgeInfo"];
-                };
-            };
-        };
-    };
     summary_handler: {
         parameters: {
             query?: {
@@ -1948,6 +1859,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TestProviderResponse"];
+                };
+            };
+        };
+    };
+    info_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's browser extension and what it did recently */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionInfo"];
+                };
+            };
+        };
+    };
+    settings_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MuseVideoSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Settings saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionInfo"];
+                };
+            };
+            /** @description Timeout out of range */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };

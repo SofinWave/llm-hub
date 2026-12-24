@@ -2,5 +2,7 @@
 
 pub mod hub;
 pub mod protocol;
+pub mod registry;
 
 pub use hub::BridgeHub;
+pub use registry::BridgeRegistry;

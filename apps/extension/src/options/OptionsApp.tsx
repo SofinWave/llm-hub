@@ -77,7 +77,7 @@ export function OptionsApp() {
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-1.5">
-              <Label htmlFor="proxyUrl">Proxy URL</Label>
+              <Label htmlFor="proxyUrl">Hub URL</Label>
               <Input
                 id="proxyUrl"
                 placeholder={DEFAULT_PROXY_URL}
@@ -85,13 +85,12 @@ export function OptionsApp() {
                 onChange={(e) => setProxyUrl(e.target.value)}
               />
               <p className="text-muted-foreground text-xs">
-                The LLM Hub address: 8787 for the real service, 8788 for the dev
-                stack.
+                The address you open LLM Hub at.
               </p>
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="token">Bridge token</Label>
+              <Label htmlFor="token">Key</Label>
               <Input
                 id="token"
                 type="password"
@@ -100,8 +99,8 @@ export function OptionsApp() {
                 onChange={(e) => setToken(e.target.value)}
               />
               <p className="text-muted-foreground text-xs">
-                Copy it from the &ldquo;Muse video&rdquo; page of the LLM Hub
-                web UI.
+                Create it in LLM Hub under Settings, Keys, with the
+                extension.connect permission.
               </p>
             </div>
 

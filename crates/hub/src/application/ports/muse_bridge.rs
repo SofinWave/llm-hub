@@ -11,15 +11,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::application::errors::ProxyError;
 
-/// Bridge tokens and the job timeout, kept apart from the proxy config.
+/// The job timeout, kept apart from the proxy config.
 #[async_trait]
 pub trait MuseBridgeSettings: Send + Sync {
-    /// Token the Chrome extension presents; created on first call.
-    async fn bridge_token(&self) -> Result<String, ProxyError>;
-    /// Token MCP clients present as `Authorization: Bearer`; created on first call.
-    async fn mcp_token(&self) -> Result<String, ProxyError>;
-    /// Replace both tokens.
-    async fn rotate_tokens(&self) -> Result<(), ProxyError>;
     /// Seconds a render may take before it is cancelled (default 900).
     async fn job_timeout_secs(&self) -> Result<u64, ProxyError>;
     /// Must be within `MIN_JOB_TIMEOUT_SECS..=MAX_JOB_TIMEOUT_SECS`.
@@ -96,13 +90,14 @@ pub struct BridgeStatus {
     pub last_error: Option<String>,
 }
 
-/// Renders a video in the user's browser. One render runs at a time; others
-/// wait their turn.
+/// Renders videos, each in the browser of the user who asked. One render per
+/// user runs at a time; that user's others wait their turn.
 #[async_trait]
 pub trait VideoBridge: Send + Sync {
-    fn status(&self) -> BridgeStatus;
+    fn status(&self, user_id: i64) -> BridgeStatus;
     async fn render(
         &self,
+        user_id: i64,
         spec: VideoSpec,
         progress: UnboundedSender<String>,
         cancel: CancellationToken,
@@ -119,11 +114,14 @@ pub struct SavedVideo {
 pub trait VideoFiles: Send + Sync {
     fn save(
         &self,
+        user_id: i64,
         job_id: &str,
         created_at_ms: i64,
         video: &RenderedVideo,
         prompt: &str,
     ) -> Result<SavedVideo, ProxyError>;
+    /// Whose video a file in `videos_dir` is; `None` when not recorded.
+    fn owner(&self, file_name: &str) -> Option<i64>;
     fn videos_dir(&self) -> PathBuf;
     fn inputs_dir(&self) -> PathBuf;
 }

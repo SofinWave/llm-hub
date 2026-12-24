@@ -1,5 +1,7 @@
 #![cfg(feature = "pg-tests")]
 
+use hub::application::auth::CATALOGUE;
+
 #[sqlx::test(migrations = "./migrations")]
 async fn migrations_create_every_table(pool: sqlx::PgPool) {
     let tables: Vec<String> = sqlx::query_scalar(
@@ -27,7 +29,7 @@ async fn auth_seed_has_catalogue_and_admin_role(pool: sqlx::PgPool) {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(permissions, 11);
+    assert_eq!(permissions, CATALOGUE.len() as i64);
     let admin: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM role_has_permissions rp
          JOIN roles r ON r.id = rp.role_id WHERE r.name = 'admin'",
@@ -35,5 +37,5 @@ async fn auth_seed_has_catalogue_and_admin_role(pool: sqlx::PgPool) {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(admin, 11);
+    assert_eq!(admin, CATALOGUE.len() as i64);
 }

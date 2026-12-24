@@ -31,7 +31,7 @@ describe("App shell", () => {
       "Quota",
     ]);
     expect(links("Routing")).toEqual(["Models", "Proxy"]);
-    expect(links("Tools")).toEqual(["Muse video"]);
+    expect(links("Integrations")).toEqual(["Extension", "MCP"]);
     expect(within(nav).getByRole("link", { name: "Proxy" })).toHaveAttribute(
       "aria-current",
       "page",

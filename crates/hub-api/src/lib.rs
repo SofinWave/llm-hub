@@ -718,23 +718,25 @@ pub struct MuseVideoJobDto {
     pub error: Option<String>,
 }
 
-/// `GET /api/admin/bridge/muse-web`
+/// `GET /api/admin/extension`: the caller's browser extension.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
-pub struct MuseBridgeInfo {
+pub struct ExtensionInfo {
     pub status: MuseBridgeStatusDto,
-    /// Token the Chrome extension presents.
-    pub bridge_token: String,
-    /// Bearer token for MCP clients (Claude Desktop).
-    pub mcp_token: String,
+    pub muse_video: MuseVideoInfo,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
+pub struct MuseVideoInfo {
     pub job_timeout_secs: u64,
     pub videos_dir: String,
     pub inputs_dir: String,
+    /// The caller's videos since the hub started, newest first.
     pub recent: Vec<MuseVideoJobDto>,
 }
 
-/// `PUT /api/admin/bridge/muse-web/settings`
+/// `PUT /api/admin/extension/muse-video/settings`
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
-pub struct MuseBridgeSettingsRequest {
+pub struct MuseVideoSettingsRequest {
     /// 60–7200 seconds.
     pub job_timeout_secs: u64,
 }

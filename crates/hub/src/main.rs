@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use hub::adapters::bridge::BridgeHub;
+use hub::adapters::bridge::BridgeRegistry;
 use hub::adapters::import_sqlite::import_sqlite;
 use hub::adapters::oauth::OAuthSessionStore;
 use hub::adapters::oauth::muse::{MuseEndpoints, MuseSessionStore};
@@ -409,11 +409,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         });
     let muse_files: Arc<dyn VideoFiles> = Arc::new(FsVideoFiles::new(muse_data_dir));
-    let muse_hub = Arc::new(BridgeHub::new());
+    let bridges = Arc::new(BridgeRegistry::new());
     let muse = MuseState {
-        hub: muse_hub.clone(),
+        bridges: bridges.clone(),
         jobs: Arc::new(MuseVideoJobs::new(
-            muse_hub,
+            bridges,
             muse_files,
             muse_settings.clone(),
             http,
@@ -422,6 +422,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         settings: muse_settings,
         authenticator: admin.authenticator.clone(),
         generate_wait: std::time::Duration::from_secs(45),
+        heartbeat: std::time::Duration::from_secs(20),
     };
     tracing::info!(address = %addr, "proxy listening on {addr}");
     let served = hub::serve(addr, use_case, admin, muse).await;

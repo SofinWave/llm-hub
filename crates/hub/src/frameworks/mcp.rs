@@ -1,8 +1,10 @@
 //! MCP endpoint (`POST /mcp`, Streamable HTTP with plain JSON responses)
-//! serving the muse.ai video tools to Claude Desktop (through `mcp-remote`).
+//! serving the hub's tools to MCP clients. The caller is the owner of the
+//! virtual key, which needs `mcp.use`; tools act for that user only.
 
 use std::time::Duration;
 
+use axum::Extension;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -10,28 +12,21 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::application::auth::Principal;
 use crate::application::errors::ProxyError;
 use crate::application::use_cases::{JobState, JobView, StartVideo};
-use crate::frameworks::muse_bridge::{MuseState, status_dto, token_matches};
+use crate::frameworks::muse_bridge::{MuseState, status_dto};
 
 const PROTOCOL_VERSION: &str = "2025-06-18";
 const SUPPORTED_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_GET_WAIT_SECS: u64 = 50;
 
-pub async fn mcp_handler(State(s): State<MuseState>, headers: HeaderMap, body: Bytes) -> Response {
-    let expected = match s.settings.mcp_token().await {
-        Ok(t) => t,
-        Err(e) => return e.into_response(),
-    };
-    let given = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .unwrap_or("");
-    if !token_matches(given.trim(), &expected) {
-        return (StatusCode::UNAUTHORIZED, "bad MCP token").into_response();
-    }
-
+pub async fn mcp_handler(
+    State(s): State<MuseState>,
+    Extension(caller): Extension<Principal>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
     let msg: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(e) => return rpc_error(Value::Null, -32700, &format!("parse error: {e}")),
@@ -65,7 +60,7 @@ pub async fn mcp_handler(State(s): State<MuseState>, headers: HeaderMap, body: B
                 json!({
                     "protocolVersion": version,
                     "capabilities": { "tools": {} },
-                    "serverInfo": { "name": "llm-hub-muse", "version": env!("CARGO_PKG_VERSION") },
+                    "serverInfo": { "name": "llm-hub", "version": env!("CARGO_PKG_VERSION") },
                     "instructions": "Make videos with muse.ai in the user's Chrome. muse_generate_video waits about 45 seconds; if the video is not ready, keep calling muse_get_video with the job_id until it is done or failed.",
                 }),
             );
@@ -81,7 +76,7 @@ pub async fn mcp_handler(State(s): State<MuseState>, headers: HeaderMap, body: B
                 return rpc_error(id, -32602, "tools/call needs a tool name");
             };
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
-            match call_tool(&s, name, args, &host).await {
+            match call_tool(&s, caller.user_id, name, args, &host).await {
                 Ok(result) => rpc_result(id, result),
                 Err(ToolCallError::Params(m)) => rpc_error(id, -32602, &m),
             }
@@ -142,6 +137,7 @@ struct CancelArgs {
 
 async fn call_tool(
     s: &MuseState,
+    user: i64,
     name: &str,
     arguments: Value,
     host: &str,
@@ -154,17 +150,20 @@ async fn call_tool(
             let began = std::time::Instant::now();
             let started = s
                 .jobs
-                .start(StartVideo {
-                    prompt: a.prompt,
-                    aspect_ratio: a.aspect_ratio,
-                    duration_seconds: a.duration_seconds,
-                    first_frame: a.first_frame,
-                })
+                .start(
+                    user,
+                    StartVideo {
+                        prompt: a.prompt,
+                        aspect_ratio: a.aspect_ratio,
+                        duration_seconds: a.duration_seconds,
+                        first_frame: a.first_frame,
+                    },
+                )
                 .await;
             match started {
                 Ok(job) => {
                     let wait = s.generate_wait.saturating_sub(began.elapsed());
-                    job_result(s.jobs.wait(&job.job_id, wait).await, host)
+                    job_result(s.jobs.wait(user, &job.job_id, wait).await, host)
                 }
                 Err(e) => tool_error(&e),
             }
@@ -176,13 +175,15 @@ async fn call_tool(
                 .unwrap_or(MAX_GET_WAIT_SECS)
                 .min(MAX_GET_WAIT_SECS);
             job_result(
-                s.jobs.wait(&a.job_id, Duration::from_secs(wait)).await,
+                s.jobs
+                    .wait(user, &a.job_id, Duration::from_secs(wait))
+                    .await,
                 host,
             )
         }
         "muse_list_videos" => {
             let a: ListArgs = args(arguments)?;
-            let jobs = s.jobs.list(a.limit.unwrap_or(10).clamp(1, 50));
+            let jobs = s.jobs.list(user, a.limit.unwrap_or(10).clamp(1, 50));
             let lines: Vec<String> = jobs.iter().map(|j| one_line(j, host)).collect();
             let text = if lines.is_empty() {
                 "No muse.ai videos since llm-hub started.".to_string()
@@ -194,7 +195,7 @@ async fn call_tool(
         }
         "muse_cancel_video" => {
             let a: CancelArgs = args(arguments)?;
-            match s.jobs.cancel(&a.job_id) {
+            match s.jobs.cancel(user, &a.job_id) {
                 Ok(job) => tool_ok(
                     format!("Cancelling job {}.", job.job_id),
                     job_json(&job, host),
@@ -203,7 +204,7 @@ async fn call_tool(
             }
         }
         "muse_bridge_status" => {
-            let st = status_dto(s.jobs.bridge_status());
+            let st = status_dto(s.jobs.bridge_status(user));
             let text = if !st.connected {
                 guidance("bridge_unavailable").to_string()
             } else {
@@ -244,9 +245,11 @@ fn tool_error(e: &ProxyError) -> Value {
 }
 
 fn video_url(view: &JobView, host: &str) -> Option<String> {
+    // The gateway hides the scheme; only a public domain comes without a port.
+    let scheme = if host.contains(':') { "http" } else { "https" };
     view.file_name
         .as_ref()
-        .map(|f| format!("http://{host}/muse-videos/{f}"))
+        .map(|f| format!("{scheme}://{host}/muse-videos/{f}"))
 }
 
 fn job_json(view: &JobView, host: &str) -> Value {

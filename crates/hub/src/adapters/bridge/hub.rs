@@ -1,4 +1,4 @@
-//! `BridgeHub`: the one connected Chrome extension session and the render
+//! `BridgeHub`: one user's connected Chrome extension session and the render
 //! queue in front of it.
 //!
 //! The WebSocket handler calls `connect` / `on_message` / `disconnect`; jobs
@@ -8,16 +8,13 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use async_trait::async_trait;
 use base64::Engine;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::protocol::{FrameB64, FromExtension, ToExtension};
-use crate::application::ports::{
-    BridgeStatus, RenderFailure, RenderedVideo, TabState, VideoBridge, VideoSpec,
-};
+use crate::application::ports::{BridgeStatus, RenderFailure, RenderedVideo, TabState, VideoSpec};
 
 /// Largest video accepted from the extension.
 pub const MAX_VIDEO_BYTES: u64 = 300 * 1024 * 1024;
@@ -97,14 +94,6 @@ impl BridgeHub {
         if inner.session.as_ref().is_some_and(|s| s.id == session) {
             inner.session = None;
             fail_active_on(&mut inner, session, "bridge_disconnected");
-        }
-    }
-
-    /// Drop whichever session is connected (after a token rotation).
-    pub fn disconnect_current(&self) {
-        let id = self.lock().session.as_ref().map(|s| s.id);
-        if let Some(id) = id {
-            self.disconnect(id);
         }
     }
 
@@ -305,9 +294,8 @@ fn fail_active_on(inner: &mut Inner, session: u64, code: &'static str) {
     }
 }
 
-#[async_trait]
-impl VideoBridge for BridgeHub {
-    fn status(&self) -> BridgeStatus {
+impl BridgeHub {
+    pub fn status(&self) -> BridgeStatus {
         let inner = self.lock();
         BridgeStatus {
             connected: inner.session.is_some(),
@@ -319,7 +307,7 @@ impl VideoBridge for BridgeHub {
         }
     }
 
-    async fn render(
+    pub async fn render(
         &self,
         spec: VideoSpec,
         progress: UnboundedSender<String>,
