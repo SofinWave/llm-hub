@@ -9,6 +9,7 @@ use crate::adapters::sse::{map_frames, parse_frame};
 use crate::adapters::translation::error::error_object;
 use crate::application::errors::ProxyError;
 use serde_json::{Map, Value, json};
+use std::collections::HashMap;
 
 fn invalid(field: &'static str, reason: impl Into<String>) -> ProxyError {
     ProxyError::TranslationInvalidRequest {
@@ -17,8 +18,44 @@ fn invalid(field: &'static str, reason: impl Into<String>) -> ProxyError {
     }
 }
 
-/// Translate a Responses API request body into a Chat Completions body.
-pub fn translate_request(body: &[u8]) -> Result<Vec<u8>, ProxyError> {
+/// Longest function name Chat Completions accepts.
+const MAX_TOOL_NAME: usize = 64;
+
+/// Chat Completions has no tool namespaces, so `goals.create_goal` is offered
+/// as `goals__create_goal`. This maps those names back to namespace and name.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct NamespacedTools(HashMap<String, (String, String)>);
+
+impl NamespacedTools {
+    fn chat_name(namespace: &str, name: &str) -> String {
+        let full = format!("{namespace}__{name}");
+        // The end tells tools of one namespace apart.
+        let skip = full.chars().count().saturating_sub(MAX_TOOL_NAME);
+        full.chars().skip(skip).collect()
+    }
+
+    fn function_call(&self, id: &str, call_id: &Value, name: &str, arguments: &str) -> Value {
+        let mut item = json!({"type": "function_call", "id": id, "call_id": call_id,
+                              "name": name, "arguments": arguments});
+        if let Some((namespace, name)) = self.0.get(name) {
+            item["namespace"] = json!(namespace);
+            item["name"] = json!(name);
+        }
+        item
+    }
+}
+
+/// The name a chat upstream knows the tool of `item` by.
+fn chat_tool_name(item: &Value) -> Value {
+    match (item["namespace"].as_str(), item["name"].as_str()) {
+        (Some(namespace), Some(name)) => json!(NamespacedTools::chat_name(namespace, name)),
+        _ => item["name"].clone(),
+    }
+}
+
+/// Translate a Responses API request body into a Chat Completions body, with
+/// what is needed to name its tool calls in the response.
+pub fn translate_request(body: &[u8]) -> Result<(Vec<u8>, NamespacedTools), ProxyError> {
     let req: Value =
         serde_json::from_slice(body).map_err(|e| invalid("body", format!("invalid JSON: {e}")))?;
     let req = req
@@ -51,14 +88,18 @@ pub fn translate_request(body: &[u8]) -> Result<Vec<u8>, ProxyError> {
     let mut out = Map::new();
     out.insert("model".into(), json!(model));
     out.insert("messages".into(), Value::Array(messages));
-    if let Some(tools) = req.get("tools").and_then(Value::as_array) {
-        let tools = tools
-            .iter()
-            .map(translate_tool)
-            .collect::<Result<Vec<_>, _>>()?;
+    let mut namespaced = NamespacedTools::default();
+    let requested = req.get("tools").and_then(Value::as_array);
+    let mut tools = Vec::new();
+    for tool in requested.into_iter().flatten() {
+        push_tool(tool, &mut tools, &mut namespaced)?;
+    }
+    // Chat upstreams refuse a `tool_choice` without tools.
+    let all_dropped = tools.is_empty() && requested.is_some_and(|t| !t.is_empty());
+    if requested.is_some() && !all_dropped {
         out.insert("tools".into(), Value::Array(tools));
     }
-    if let Some(choice) = req.get("tool_choice") {
+    if let Some(choice) = req.get("tool_choice").filter(|_| !all_dropped) {
         out.insert("tool_choice".into(), translate_tool_choice(choice));
     }
     if let Some(max) = req.get("max_output_tokens").filter(|v| !v.is_null()) {
@@ -87,7 +128,9 @@ pub fn translate_request(body: &[u8]) -> Result<Vec<u8>, ProxyError> {
     {
         out.insert("response_format".into(), rf);
     }
-    serde_json::to_vec(&Value::Object(out)).map_err(|e| invalid("body", e.to_string()))
+    let body =
+        serde_json::to_vec(&Value::Object(out)).map_err(|e| invalid("body", e.to_string()))?;
+    Ok((body, namespaced))
 }
 
 /// Append chat messages for Responses `input` items. Consecutive assistant
@@ -114,7 +157,7 @@ fn push_items(items: &[Value], messages: &mut Vec<Value>) -> Result<(), ProxyErr
                     "id": item.get("call_id").cloned().unwrap_or(Value::Null),
                     "type": "function",
                     "function": {
-                        "name": item.get("name").cloned().unwrap_or(Value::Null),
+                        "name": chat_tool_name(item),
                         "arguments": item.get("arguments").cloned().unwrap_or(json!("{}")),
                     }
                 });
@@ -208,6 +251,38 @@ fn translate_content(content: Option<&Value>, assistant: bool) -> Result<Value, 
     Ok(Value::Array(parts))
 }
 
+fn push_tool(
+    tool: &Value,
+    tools: &mut Vec<Value>,
+    namespaced: &mut NamespacedTools,
+) -> Result<(), ProxyError> {
+    match tool["type"].as_str() {
+        Some("namespace") => {
+            let namespace = tool["name"]
+                .as_str()
+                .ok_or_else(|| invalid("tools", "a namespace needs a name"))?;
+            for inner in tool["tools"].as_array().into_iter().flatten() {
+                let mut translated = translate_tool(inner)?;
+                if let Some(name) = inner["name"].as_str() {
+                    let chat_name = NamespacedTools::chat_name(namespace, name);
+                    translated["function"]["name"] = json!(chat_name);
+                    namespaced
+                        .0
+                        .insert(chat_name, (namespace.to_string(), name.to_string()));
+                }
+                tools.push(translated);
+            }
+        }
+        // OpenAI runs this one itself; other upstreams have nothing to run it
+        // with, and Codex offers it on every request.
+        Some("web_search") => {
+            tracing::debug!(target: "translation", "web_search is not available through the hub");
+        }
+        _ => tools.push(translate_tool(tool)?),
+    }
+    Ok(())
+}
+
 fn translate_tool(tool: &Value) -> Result<Value, ProxyError> {
     match tool.get("type").and_then(Value::as_str) {
         Some("function") => {
@@ -229,7 +304,7 @@ fn translate_tool(tool: &Value) -> Result<Value, ProxyError> {
 fn translate_tool_choice(choice: &Value) -> Value {
     match choice {
         Value::Object(o) if o.get("type").and_then(Value::as_str) == Some("function") => {
-            json!({"type": "function", "function": {"name": o.get("name").cloned().unwrap_or(Value::Null)}})
+            json!({"type": "function", "function": {"name": chat_tool_name(choice)}})
         }
         other => other.clone(),
     }
@@ -313,7 +388,11 @@ pub(crate) fn response_object(
 }
 
 /// Translate a buffered Chat Completions response into a Responses object.
-pub fn translate_response(chat: &[u8], requested_model: &str) -> Result<Vec<u8>, ProxyError> {
+pub fn translate_response(
+    chat: &[u8],
+    requested_model: &str,
+    tools: &NamespacedTools,
+) -> Result<Vec<u8>, ProxyError> {
     let chat: Value = serde_json::from_slice(chat)
         .map_err(|e| invalid("response", format!("invalid JSON: {e}")))?;
     let choice = &chat["choices"][0];
@@ -332,14 +411,14 @@ pub fn translate_response(chat: &[u8], requested_model: &str) -> Result<Vec<u8>,
         }));
     }
     for call in message["tool_calls"].as_array().into_iter().flatten() {
-        output.push(json!({
-            "type": "function_call",
-            "id": new_id("fc_"),
-            "call_id": call["id"],
-            "name": call["function"]["name"],
-            "arguments": call["function"]["arguments"].as_str().unwrap_or("{}"),
-            "status": "completed",
-        }));
+        let mut item = tools.function_call(
+            &new_id("fc_"),
+            &call["id"],
+            call["function"]["name"].as_str().unwrap_or_default(),
+            call["function"]["arguments"].as_str().unwrap_or("{}"),
+        );
+        item["status"] = json!("completed");
+        output.push(item);
     }
     let created = chat["created"].as_u64().unwrap_or(0);
     let body = response_object(
@@ -378,6 +457,7 @@ enum OpenItem {
 pub struct ResponsesStream {
     response_id: String,
     model: String,
+    tools: NamespacedTools,
     created_at: u64,
     seq: u64,
     started: bool,
@@ -390,10 +470,11 @@ pub struct ResponsesStream {
 }
 
 impl ResponsesStream {
-    pub fn new(requested_model: &str) -> Self {
+    pub fn new(requested_model: &str, tools: NamespacedTools) -> Self {
         Self {
             response_id: new_id("resp_"),
             model: requested_model.to_string(),
+            tools,
             created_at: 0,
             seq: 0,
             started: false,
@@ -469,8 +550,11 @@ impl ResponsesStream {
                     "response.function_call_arguments.done",
                     json!({"item_id": id, "output_index": output_index, "arguments": arguments}),
                 ));
-                json!({"type": "function_call", "id": id, "call_id": call_id, "name": name,
-                       "arguments": arguments, "status": "completed"})
+                let mut item = self
+                    .tools
+                    .function_call(&id, &json!(call_id), &name, &arguments);
+                item["status"] = json!("completed");
+                item
             }
         };
         out.push(self.frame(
@@ -524,10 +608,11 @@ impl ResponsesStream {
                 .unwrap_or_default()
                 .to_string();
             let output_index = self.output_index();
+            let mut item = self.tools.function_call(&id, &json!(call_id), &name, "");
+            item["status"] = json!("in_progress");
             out.push(self.frame(
                 "response.output_item.added",
-                json!({"output_index": output_index, "item": {"type": "function_call", "id": id,
-                       "call_id": call_id, "name": name, "arguments": "", "status": "in_progress"}}),
+                json!({"output_index": output_index, "item": item}),
             ));
             self.open = Some(OpenItem::Call {
                 index,
@@ -619,8 +704,9 @@ impl ResponsesStream {
 pub fn wrap_chat_stream_as_responses(
     upstream: crate::application::ports::BoxedByteStream,
     requested_model: String,
+    tools: NamespacedTools,
 ) -> crate::application::ports::BoxedByteStream {
-    let mut fsm = ResponsesStream::new(&requested_model);
+    let mut fsm = ResponsesStream::new(&requested_model, tools);
     map_frames(upstream, move |frame| {
         let Some(frame) = frame else {
             return fsm.finish();
@@ -644,7 +730,7 @@ mod tests {
     use super::*;
 
     fn req(v: Value) -> Value {
-        let out = translate_request(&serde_json::to_vec(&v).unwrap()).unwrap();
+        let (out, _) = translate_request(&serde_json::to_vec(&v).unwrap()).unwrap();
         serde_json::from_slice(&out).unwrap()
     }
 
@@ -655,7 +741,12 @@ mod tests {
     }
 
     fn resp(chat: Value) -> Value {
-        let out = translate_response(&serde_json::to_vec(&chat).unwrap(), "smart").unwrap();
+        let out = translate_response(
+            &serde_json::to_vec(&chat).unwrap(),
+            "smart",
+            &NamespacedTools::default(),
+        )
+        .unwrap();
         serde_json::from_slice(&out).unwrap()
     }
 
@@ -799,8 +890,8 @@ mod tests {
                 .contains("previous_response_id")
         );
         assert!(
-            req_err(json!({"model": "m", "input": "hi", "tools": [{"type": "web_search"}]}))
-                .contains("web_search")
+            req_err(json!({"model": "m", "input": "hi", "tools": [{"type": "file_search"}]}))
+                .contains("file_search")
         );
         assert!(
             req_err(json!({"model": "m", "input": [{"type": "file_search_call"}]}))
@@ -914,7 +1005,7 @@ mod tests {
     }
 
     fn run(chunks: &[Value]) -> Vec<(String, Value)> {
-        let mut fsm = ResponsesStream::new("smart");
+        let mut fsm = ResponsesStream::new("smart", NamespacedTools::default());
         let mut frames = Vec::new();
         for c in chunks {
             frames.extend(fsm.feed_chunk(c));
@@ -1079,10 +1170,11 @@ mod tests {
         ];
         let upstream: crate::application::ports::BoxedByteStream =
             Box::pin(futures::stream::iter(chunks));
-        let out: Vec<String> = wrap_chat_stream_as_responses(upstream, "smart".into())
-            .map(|c| String::from_utf8(c.unwrap().to_vec()).unwrap())
-            .collect()
-            .await;
+        let out: Vec<String> =
+            wrap_chat_stream_as_responses(upstream, "smart".into(), NamespacedTools::default())
+                .map(|c| String::from_utf8(c.unwrap().to_vec()).unwrap())
+                .collect()
+                .await;
         let evs = events(
             &out.concat()
                 .split_inclusive("\n\n")
@@ -1095,5 +1187,81 @@ mod tests {
             .unwrap();
         assert_eq!(delta.1["delta"], "héllo");
         assert_eq!(evs.last().unwrap().0, "response.completed");
+    }
+
+    /// What Codex sends: tools grouped in namespaces, and a hosted web search.
+    #[test]
+    fn namespaced_tools_are_flattened_and_named_back() {
+        let body = json!({"model": "m", "tool_choice": "auto",
+        "input": [
+            {"type": "function_call", "call_id": "c0", "namespace": "goals",
+             "name": "get_goal", "arguments": "{}"},
+            {"type": "function_call_output", "call_id": "c0", "output": "none"},
+        ],
+        "tools": [
+            {"type": "function", "name": "exec", "parameters": {}},
+            {"type": "namespace", "name": "goals", "description": "d", "tools": [
+                {"type": "function", "name": "get_goal", "parameters": {}},
+            ]},
+            {"type": "web_search", "external_web_access": false},
+        ]});
+        let (chat, tools) = translate_request(&serde_json::to_vec(&body).unwrap()).unwrap();
+        let chat: Value = serde_json::from_slice(&chat).unwrap();
+        let names: Vec<_> = chat["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["function"]["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["exec", "goals__get_goal"]);
+        assert_eq!(
+            chat["messages"][0]["tool_calls"][0]["function"]["name"],
+            "goals__get_goal"
+        );
+
+        let call = |name: &str| {
+            json!({"index": 0, "id": "c1", "type": "function",
+                   "function": {"name": name, "arguments": "{}"}})
+        };
+        let answer = json!({"choices": [{"finish_reason": "tool_calls",
+            "message": {"tool_calls": [call("goals__get_goal"), call("exec")]}}]});
+        let out: Value = serde_json::from_slice(
+            &translate_response(&serde_json::to_vec(&answer).unwrap(), "m", &tools).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(out["output"][0]["namespace"], "goals");
+        assert_eq!(out["output"][0]["name"], "get_goal");
+        assert_eq!(out["output"][1]["name"], "exec");
+        assert!(out["output"][1].get("namespace").is_none());
+
+        let mut stream = ResponsesStream::new("m", tools);
+        let mut frames = stream.feed_chunk(
+            &json!({"choices": [{"delta": {"tool_calls": [call("goals__get_goal")]}}]}),
+        );
+        frames.extend(stream.finish());
+        for event in [
+            "output_item.added",
+            "output_item.done",
+            "response.completed",
+        ] {
+            let frame = frames.iter().find(|f| f.contains(event)).unwrap();
+            assert!(frame.contains(r#""namespace":"goals""#), "{frame}");
+            assert!(frame.contains(r#""name":"get_goal""#), "{frame}");
+        }
+    }
+
+    #[test]
+    fn a_request_with_only_web_search_offers_no_tools() {
+        let out = req(json!({"model": "m", "input": "hi", "tool_choice": "auto",
+                             "tools": [{"type": "web_search"}]}));
+        assert!(out.get("tools").is_none());
+        assert!(out.get("tool_choice").is_none());
+    }
+
+    #[test]
+    fn long_namespaced_names_fit_the_chat_limit() {
+        let name = NamespacedTools::chat_name(&"n".repeat(60), "do_it");
+        assert_eq!(name.len(), MAX_TOOL_NAME);
+        assert!(name.ends_with("__do_it"));
     }
 }

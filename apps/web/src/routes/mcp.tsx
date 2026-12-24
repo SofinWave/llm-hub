@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useMcpCalls, useMcpTools, useSetMcpTool } from "@/api/queries";
 import { useCan } from "@/auth/session";
-import { CopyButton } from "@/components/CopyButton";
 import { ChoiceGroup } from "@/components/common/ChoiceGroup";
+import { CopyBlock } from "@/components/common/CopyBlock";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { KeysLink } from "@/components/KeysLink";
 import { PageHeader } from "@/components/PageHeader";
@@ -49,20 +49,10 @@ function ConnectSection() {
         onChange={setId}
       />
       <p className="text-sm">{WHERE[id]}</p>
-      <div className="flex items-start gap-2">
-        <figure
-          aria-label={t("Config for {app}", { app: client.label })}
-          className="m-0 min-w-0 flex-1"
-        >
-          <pre className="overflow-x-auto rounded-md bg-muted p-3 text-xs">
-            {config}
-          </pre>
-        </figure>
-        <CopyButton
-          value={config}
-          label={t("Copy config for {app}", { app: client.label })}
-        />
-      </div>
+      <CopyBlock
+        label={t("Config for {app}", { app: client.label })}
+        value={config}
+      />
       <p className="text-muted-foreground text-sm">
         {rich(
           "Replace {placeholder} with a key that has the {permission} permission. Tools act for the key's owner, in the owner's browser.",

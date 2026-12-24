@@ -257,14 +257,18 @@ export function describeModel(draft: ModelDraft): string | null {
 }
 
 /** A request an app could send for the model, to paste into a terminal. */
-export function exampleRequest(origin: string, name: string): string {
+export function exampleRequest(
+  origin: string,
+  name: string,
+  key = "YOUR_KEY",
+): string {
   const body = JSON.stringify({
     model: isWildcard(name) ? "MODEL_NAME" : name,
     max_tokens: 100,
     messages: [{ role: "user", content: "Hi" }],
   }).replaceAll("'", "'\\''");
   return `curl ${origin}/v1/messages \\
-  -H "x-api-key: YOUR_KEY" \\
+  -H "x-api-key: ${key}" \\
   -H "content-type: application/json" \\
   -d '${body}'`;
 }

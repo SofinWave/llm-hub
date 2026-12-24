@@ -107,8 +107,8 @@ describe("Sidebar", () => {
   it.each([
     [["usage.read_all", "users.manage"], "/balances"],
     [["credentials.read", "usage.read_all"], "/credentials"],
-    [["keys.manage"], "/settings/account"],
-    [[], "/settings/account"],
+    [["keys.manage"], "/connect"],
+    [[], "/connect"],
   ])("starts a user holding %j on %s", async (permissions, to) => {
     const { router } = await open("/admin/", permissions);
     await waitFor(() => expect(router.state.location.pathname).toBe(to));

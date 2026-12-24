@@ -170,6 +170,15 @@ const extensionRoute = createRoute({
   ),
 });
 
+const connectRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/connect",
+  component: lazyRouteComponent(
+    () => import("./routes/connect"),
+    "ConnectScreen",
+  ),
+});
+
 const mcpRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/mcp",
@@ -271,6 +280,7 @@ const appRoutes = appRoute.addChildren([
     settingsPermissionRoute,
   ]),
   extensionRoute,
+  connectRoute,
   mcpRoute,
   oldMuseRoute,
   oldKeysRoute,

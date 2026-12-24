@@ -24,6 +24,7 @@ export function ChoiceGroup<T extends string>({
     <ToggleGroup
       type="single"
       variant="outline"
+      className="flex-wrap"
       aria-label={label}
       value={value}
       onValueChange={(next) => {
