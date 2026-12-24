@@ -101,8 +101,21 @@ cp .env.example .env &amp;&amp; chmod 600 .env</pre></div>
           <li><div>
             <h3>Connect a tool</h3>
             <p>In the web UI, add a credential and a model, then create a key under <strong>Keys</strong>. Use that key in your tool:</p>
-            <div class="cmd"><pre>ANTHROPIC_BASE_URL=http://127.0.0.1:8787 ANTHROPIC_API_KEY=sk-hub-... claude</pre></div>
-            <p>OpenAI-compatible tools take <code>http://127.0.0.1:8787/v1</code> as the base URL and the same key.</p>
+            <div class="cmd"><pre>ANTHROPIC_BASE_URL=http://127.0.0.1:8787 \
+  ANTHROPIC_AUTH_TOKEN=sk-hub-... \
+  ANTHROPIC_MODEL=smart claude</pre></div>
+            <p>For pi, add this to <code>~/.pi/agent/models.json</code>, with the key in <code>LLM_HUB_API_KEY</code>:</p>
+            <div class="cmd"><pre>{
+  "providers": {
+    "llm-hub": {
+      "baseUrl": "http://127.0.0.1:8787",
+      "api": "anthropic-messages",
+      "apiKey": "$LLM_HUB_API_KEY",
+      "models": [{ "id": "smart" }]
+    }
+  }
+}</pre></div>
+            <p>OpenAI-compatible tools take <code>http://127.0.0.1:8787/v1</code> as the base URL and the same key. For Codex, OpenCode and others, <strong>Integrations → Connect a tool</strong> in the web UI gives you the config with your address and model filled in.</p>
           </div></li>
         </ol>
       </section>

@@ -16,6 +16,7 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  SquareTerminal,
   UserCog,
   Users,
   Wallet,
@@ -107,6 +108,7 @@ export const GROUPS: { id: string; label: string; items: NavItem[] }[] = [
     id: "integrations",
     label: t("Integrations"),
     items: [
+      { to: "/connect", label: t("Connect a tool"), icon: SquareTerminal },
       {
         to: "/extension",
         label: t("Extension"),
