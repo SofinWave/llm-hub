@@ -373,6 +373,9 @@ pub struct RecentRequestItem {
     /// `None` when the request was a passthrough (no translation).
     #[serde(default)]
     pub translation_direction: Option<String>,
+    /// The user the request is billed to.
+    #[serde(default)]
+    pub user_id: Option<i64>,
     /// The virtual key the request came with.
     #[serde(default)]
     pub api_key_id: Option<i64>,

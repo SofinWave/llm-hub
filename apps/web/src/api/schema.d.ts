@@ -260,6 +260,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/my-models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["my_models_handler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/oauth/anthropic/complete": {
         parameters: {
             query?: never;
@@ -525,6 +541,22 @@ export interface paths {
         };
         get?: never;
         put: operations["update_user_handler"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/users/{id}/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_user_keys_handler"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1482,6 +1514,11 @@ export interface components {
              *     tracked.
              */
             upstream_model?: string | null;
+            /**
+             * Format: int64
+             * @description The user the request is billed to.
+             */
+            user_id?: number | null;
         };
         /** @description `GET /api/admin/requests/recent?limit=N&offset=M` */
         RecentRequestsResponse: {
@@ -1748,6 +1785,8 @@ export interface operations {
                 model?: string;
                 /** @description Only this project directory */
                 project?: string;
+                /** @description Only this user id; another user's needs usage.read_all */
+                user?: number;
             };
             header?: never;
             path?: never;
@@ -2168,7 +2207,10 @@ export interface operations {
     };
     calls_handler: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only this user id; another user's needs usage.read_all */
+                user?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2292,6 +2334,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelRoutePayload"];
+                };
+            };
+        };
+    };
+    my_models_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The model names the caller may ask for, patterns included */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
                 };
             };
         };
@@ -2529,6 +2591,8 @@ export interface operations {
                 limit?: number;
                 /** @description Row offset for pagination */
                 offset?: number;
+                /** @description Only this user id; another user's needs usage.read_all */
+                user?: number;
                 /** @description Only requests made with this API key id */
                 key?: number;
             };
@@ -2734,6 +2798,8 @@ export interface operations {
                 from: number;
                 /** @description End timestamp (epoch ms) */
                 to: number;
+                /** @description Only this user id; another user's needs usage.read_all */
+                user?: number;
                 /** @description Only requests made with this API key id */
                 key?: number;
             };
@@ -2843,6 +2909,29 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_user_keys_handler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description That user's API keys, without their secrets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKeyPayload"][];
+                };
             };
         };
     };

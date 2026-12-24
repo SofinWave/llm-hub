@@ -105,8 +105,8 @@ describe("Sidebar", () => {
   });
 
   it.each([
-    [["usage.read_all", "users.manage"], "/balances"],
-    [["credentials.read", "usage.read_all"], "/credentials"],
+    [["usage.read_all", "users.manage"], "/status"],
+    [["credentials.read", "usage.read_all"], "/status"],
     [["keys.manage"], "/connect"],
     [[], "/connect"],
   ])("starts a user holding %j on %s", async (permissions, to) => {
@@ -127,10 +127,11 @@ describe("Sidebar", () => {
   it("shows only the pages a usage.read user can open", async () => {
     renderAs(["usage.read"]);
     expect(await screen.findByText("viewer")).toBeInTheDocument();
-    for (const name of ["Status", "Usage", "Local usage", "Requests"]) {
+    for (const name of ["Usage", "Local usage", "Requests"]) {
       expect(screen.getByRole("link", { name })).toBeInTheDocument();
     }
     for (const name of [
+      "Status",
       "Balances & limits",
       "Credentials",
       "Models",

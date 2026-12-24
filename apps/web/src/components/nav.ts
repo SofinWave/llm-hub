@@ -40,7 +40,7 @@ export const GROUPS: { id: string; label: string; items: NavItem[] }[] = [
         to: "/status",
         label: t("Status"),
         icon: Activity,
-        permission: "usage.read",
+        permission: "usage.read_all",
       },
       {
         to: "/requests",

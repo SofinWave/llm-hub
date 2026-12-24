@@ -69,6 +69,7 @@ pub struct SummaryQuery {
     source: Option<String>,
     model: Option<String>,
     project: Option<String>,
+    user: Option<i64>,
 }
 
 #[utoipa::path(
@@ -81,6 +82,7 @@ pub struct SummaryQuery {
         ("source" = Option<String>, Query, description = "Only this tool: opencode, claude_code or codex"),
         ("model" = Option<String>, Query, description = "Only this model"),
         ("project" = Option<String>, Query, description = "Only this project directory"),
+        ("user" = Option<i64>, Query, description = "Only this user id; another user's needs usage.read_all"),
     ),
     responses(
         (status = 200, description = "Collected usage in total and by day, machine, model and project", body = CollectedUsageSummaryResponse),
@@ -99,7 +101,7 @@ pub async fn summary_handler(
         .to_ms
         .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
     let from = q.from_ms.unwrap_or(to.saturating_sub(30 * DAY_MS));
-    let user = (!caller.permissions.has("usage.read_all")).then_some(caller.user_id);
+    let user = caller.usage_of(q.user)?;
     let source = q
         .source
         .map(|s| {

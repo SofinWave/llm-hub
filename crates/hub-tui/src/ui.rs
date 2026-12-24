@@ -2534,6 +2534,7 @@ mod tests {
             cost_usd: Some(0.01234),
             error_message: None,
             translation_direction: direction.map(str::to_string),
+            user_id: None,
             api_key_id: None,
             upstream_model: None,
         }

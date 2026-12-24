@@ -308,7 +308,22 @@ pub async fn list_keys_handler(
     State(a): State<Arc<Access>>,
     Extension(p): Extension<Principal>,
 ) -> Result<Json<Vec<ApiKeyPayload>>, ProxyError> {
-    let keys = a.list_keys.execute(&p).await?;
+    let keys = a.list_keys.execute(p.user_id).await?;
+    Ok(Json(keys.into_iter().map(key_payload).collect()))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/admin/users/{id}/keys",
+    params(("id" = i64, Path, description = "User id")),
+    responses((status = 200, description = "That user's API keys, without their secrets", body = Vec<ApiKeyPayload>)),
+    tag = "Access"
+)]
+pub async fn list_user_keys_handler(
+    State(a): State<Arc<Access>>,
+    Path(id): Path<i64>,
+) -> Result<Json<Vec<ApiKeyPayload>>, ProxyError> {
+    let keys = a.list_keys.execute(id).await?;
     Ok(Json(keys.into_iter().map(key_payload).collect()))
 }
 
@@ -572,6 +587,7 @@ pub fn build_access_router(access: Arc<Access>, authenticator: Arc<dyn Authentic
                 get(list_users_handler).post(create_user_handler),
             )
             .route("/api/admin/users/:id", put(update_user_handler))
+            .route("/api/admin/users/:id/keys", get(list_user_keys_handler))
             .route(
                 "/api/admin/roles",
                 get(list_roles_handler).post(create_role_handler),

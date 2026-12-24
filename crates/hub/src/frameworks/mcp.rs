@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use axum::Extension;
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, put};
@@ -214,18 +214,25 @@ pub(crate) async fn set_tool_handler(
     Ok(tool_list(&s).await?.into_response())
 }
 
+#[derive(serde::Deserialize)]
+pub(crate) struct CallsQuery {
+    user: Option<i64>,
+}
+
 #[utoipa::path(
     get,
     path = "/api/admin/mcp/calls",
+    params(("user" = Option<i64>, Query, description = "Only this user id; another user's needs usage.read_all")),
     responses((status = 200, description = "The latest tool calls: the caller's own, or everyone's with usage.read_all", body = McpCallList)),
     tag = "MCP"
 )]
 pub(crate) async fn calls_handler(
     State(s): State<MuseState>,
     Extension(caller): Extension<Principal>,
+    Query(q): Query<CallsQuery>,
 ) -> Result<Json<McpCallList>, ProxyError> {
-    let own = (!caller.permissions.has("usage.read_all")).then_some(caller.user_id);
-    let calls = s.mcp.recent_calls(own, SHOWN_CALLS).await?;
+    let user = caller.usage_of(q.user)?;
+    let calls = s.mcp.recent_calls(user, SHOWN_CALLS).await?;
     Ok(Json(McpCallList {
         calls: calls.into_iter().map(call_dto).collect(),
     }))

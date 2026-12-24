@@ -1,6 +1,6 @@
 #![cfg(feature = "pg-tests")]
 
-use hub::application::auth::CATALOGUE;
+use hub::application::auth::{CATALOGUE, USER_ROLE_PERMISSIONS};
 
 #[sqlx::test(migrations = "./migrations")]
 async fn migrations_create_every_table(pool: sqlx::PgPool) {
@@ -38,4 +38,16 @@ async fn auth_seed_has_catalogue_and_admin_role(pool: sqlx::PgPool) {
     .await
     .unwrap();
     assert_eq!(admin, CATALOGUE.len() as i64);
+    let mut user: Vec<String> = sqlx::query_scalar(
+        "SELECT p.name FROM role_has_permissions rp
+         JOIN roles r ON r.id = rp.role_id
+         JOIN permissions p ON p.id = rp.permission_id WHERE r.name = 'user'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    user.sort();
+    let mut expected = USER_ROLE_PERMISSIONS.to_vec();
+    expected.sort();
+    assert_eq!(user, expected);
 }
