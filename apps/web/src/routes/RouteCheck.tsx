@@ -1,6 +1,7 @@
 import { Search } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { useModelRoute } from "@/api/queries";
+import { RequiredMark } from "@/components/common/RequiredMark";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -24,12 +25,16 @@ export function RouteCheck() {
   return (
     <Card className="gap-3 p-4">
       <form className="grid gap-1.5" onSubmit={submit}>
-        <Label htmlFor={id}>{t("Where does a model name go?")}</Label>
+        <div className="flex items-center gap-1">
+          <Label htmlFor={id}>{t("Where does a model name go?")}</Label>
+          <RequiredMark />
+        </div>
         <div className="flex gap-2">
           <Input
             id={id}
             className="max-w-sm font-mono"
             placeholder="smart"
+            aria-required
             value={name}
             onChange={(e) => setName(e.target.value)}
           />

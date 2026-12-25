@@ -5,6 +5,7 @@ import { useCan } from "@/auth/session";
 import { CredentialPicker } from "@/components/CredentialPicker";
 import { EntryCard, EntryGrid } from "@/components/common/EntryCard";
 import { ProgressBar } from "@/components/common/ProgressBar";
+import { RequiredMark } from "@/components/common/RequiredMark";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ListEmpty } from "@/components/ListEmpty";
 import { PageHeader } from "@/components/PageHeader";
@@ -333,6 +334,7 @@ function QuotaDialog({
         <SelectField
           label={t("Window type")}
           help={QUOTA_HELP.windowKind}
+          required
           value={draft.windowKind}
           options={[
             { value: "rolling", label: t("Rolling") },
@@ -346,6 +348,7 @@ function QuotaDialog({
           <SelectField
             label={t("Starts again every")}
             help={QUOTA_HELP.calendar}
+            required
             value={draft.calendar}
             options={CALENDAR_UNITS.map((u) => ({
               value: u,
@@ -359,6 +362,7 @@ function QuotaDialog({
             <SelectField
               label={t("Unit")}
               help={QUOTA_HELP.length}
+              required
               value={draft.rollingUnit}
               options={ROLLING_UNITS.map((u) => ({
                 value: u,
@@ -369,6 +373,9 @@ function QuotaDialog({
           </div>
         )}
       </div>
+      <p className="text-muted-foreground text-xs">
+        {t("Set at least one of the three limits.")} <RequiredMark />
+      </p>
       <div className="grid items-start gap-3 sm:grid-cols-3">
         {numberField(
           t("Max requests"),

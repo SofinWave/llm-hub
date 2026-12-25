@@ -879,5 +879,6 @@
   "Any text. You can change it at any time.": "Nhập gì cũng được, đổi lúc nào cũng được.",
   "What the web UI shows for this account instead of its name. Spaces, accents and symbols are fine.": "Tên mà giao diện web hiện ra thay cho tên của tài khoản. Dùng được dấu cách, chữ có dấu và ký tự đặc biệt.",
   "Only a label: models, quota rules and clients keep using the name, so changing it breaks nothing.": "Chỉ là nhãn: model, quy tắc quota và client vẫn dùng tên, nên đổi nhãn không làm hỏng gì.",
-  "Enter at least one of the two base URLs.": "Nhập ít nhất một trong hai base URL."
+  "Enter at least one of the two base URLs.": "Nhập ít nhất một trong hai base URL.",
+  "Set at least one of the three limits.": "Đặt ít nhất một trong ba giới hạn."
 }

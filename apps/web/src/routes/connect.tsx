@@ -112,6 +112,7 @@ function Guide({
             <SelectField
               label={t("Model")}
               help={CONNECT_HELP.model}
+              required
               value={choice}
               options={[
                 ...names.map((name) => ({ value: name, label: name })),

@@ -36,6 +36,7 @@ export function KindPicker({ id, value, options, onChange }: KindPickerProps) {
           id={id}
           variant="outline"
           role="combobox"
+          aria-required
           aria-expanded={open}
           className="w-full justify-between font-normal"
         >

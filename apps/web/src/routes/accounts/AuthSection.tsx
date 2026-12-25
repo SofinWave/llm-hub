@@ -39,6 +39,7 @@ export function AuthSection({
       <SelectField
         label={t("Auth type")}
         help="authType"
+        required
         value={values.authType}
         options={options}
         onChange={(authType) => onChange({ authType, secret: "" })}
