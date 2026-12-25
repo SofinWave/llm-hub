@@ -67,6 +67,8 @@ export function Field({
 type SelectFieldProps = {
   label: string;
   help?: HelpRef;
+  /** For a choice the user has to make, not a setting that has a default. */
+  required?: boolean;
   value: string;
   options: readonly { value: string; label: string }[];
   onChange: (value: string) => void;
@@ -76,17 +78,19 @@ type SelectFieldProps = {
 export function SelectField({
   label,
   help,
+  required,
   value,
   options,
   onChange,
   hint,
 }: SelectFieldProps) {
   return (
-    <Field label={label} help={help} hint={hint}>
+    <Field label={label} help={help} required={required} hint={hint}>
       {(id, describedBy) => (
         <OptionSelect
           id={id}
           describedBy={describedBy}
+          required={required}
           value={value}
           options={options}
           onChange={onChange}

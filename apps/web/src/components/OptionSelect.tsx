@@ -22,6 +22,7 @@ type OptionSelectProps = {
   describedBy?: string;
   placeholder?: string;
   disabled?: boolean;
+  required?: boolean;
   size?: "sm" | "default";
   className?: string;
 };
@@ -36,6 +37,7 @@ export function OptionSelect({
   describedBy,
   placeholder,
   disabled,
+  required,
   size,
   className,
 }: OptionSelectProps) {
@@ -48,6 +50,7 @@ export function OptionSelect({
       value={value === "" && !hasEmpty ? "" : encode(value)}
       onValueChange={(v) => onChange(v === EMPTY ? "" : v)}
       disabled={disabled}
+      required={required}
     >
       <SelectTrigger
         id={id}

@@ -92,12 +92,21 @@ export function OptionsApp() {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="token">Key</Label>
+              <div className="flex items-center gap-1">
+                <Label htmlFor="token">Key</Label>
+                <span
+                  aria-hidden
+                  className="text-destructive text-sm leading-none"
+                >
+                  *
+                </span>
+              </div>
               <div className="relative">
                 <Input
                   id="token"
                   type={showToken ? "text" : "password"}
                   autoComplete="off"
+                  aria-required
                   className="pr-9"
                   value={token}
                   onChange={(e) => setToken(e.target.value)}

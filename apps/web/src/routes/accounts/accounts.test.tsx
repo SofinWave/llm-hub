@@ -154,7 +154,10 @@ describe("Credentials screen", () => {
     const add = await screen.findByRole("dialog");
     expect(marked(add, "Name")).toBe(true);
     expect(marked(add, "API key")).toBe(true);
+    expect(marked(add, "Kind")).toBe(true);
+    expect(marked(add, "Auth type")).toBe(true);
     expect(marked(add, "Display name")).toBe(false);
+    expect(marked(add, "Mode")).toBe(false);
     await user.keyboard("{Escape}");
 
     // A stored key may be left blank, so it is not required.

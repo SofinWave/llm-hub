@@ -148,7 +148,7 @@ export function AccountForm({
             )}
           </Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field label={t("Kind")} help="kind">
+            <Field label={t("Kind")} help="kind" required>
               {(id) => (
                 <KindPicker
                   id={id}
