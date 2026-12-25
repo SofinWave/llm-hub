@@ -220,8 +220,10 @@ impl UpdateConfig {
     pub async fn execute(&self, payload: ConfigPayload) -> Result<(), ProxyError> {
         let _gate = self.live.config_gate().lock().await;
         let current = self.config.read().expect("config rwlock poisoned").clone();
+        let current = config_to_payload(&current);
+        validate_new_credential_names(&current, &payload)?;
         if self.container_managed {
-            refuse_container_field_changes(&config_to_payload(&current), &payload)?;
+            refuse_container_field_changes(&current, &payload)?;
         }
         commit_gated(
             &self.config,
@@ -376,6 +378,7 @@ impl PatchConfig {
         let current = config_to_payload(&current_cfg);
         let mut payload = current.clone();
         apply_patch(&mut payload, patch)?;
+        validate_new_credential_names(&current, &payload)?;
         if self.container_managed {
             refuse_container_field_changes(&current, &payload)?;
         }
@@ -1116,6 +1119,7 @@ fn credential_to_payload(p: &CredentialConfig) -> CredentialPayload {
         }),
         max_concurrent: p.max_concurrent,
         sanitize_empty_tools: Some(p.sanitize_empty_tools),
+        display_name: p.display_name.clone(),
     }
 }
 
@@ -1142,6 +1146,48 @@ pub(crate) fn wire_format_to_str(f: WireFormat) -> &'static str {
         WireFormat::Anthropic => "anthropic",
         WireFormat::OpenAi => "openai",
         WireFormat::Responses => "responses",
+    }
+}
+
+const MAX_DISPLAY_NAME_CHARS: usize = 100;
+
+/// Trimmed; blank means none.
+fn parse_display_name(name: &str, raw: Option<String>) -> Result<Option<String>, ProxyError> {
+    let Some(text) = raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if text.chars().count() > MAX_DISPLAY_NAME_CHARS || text.chars().any(char::is_control) {
+        return Err(ProxyError::BadRequest(format!(
+            "invalid display_name for credential '{name}': at most {MAX_DISPLAY_NAME_CHARS} characters on one line"
+        )));
+    }
+    Ok(Some(text))
+}
+
+/// Refuse a name that `credential/model` routing or `llm.invoke` globs can't
+/// express. Names already stored are let through, so a config that predates
+/// this check can still be edited.
+fn validate_new_credential_names(
+    current: &ConfigPayload,
+    next: &ConfigPayload,
+) -> Result<(), ProxyError> {
+    let is_stored = |name: &str| current.credentials.iter().any(|c| c.name == name);
+    let is_valid = |name: &str| {
+        !name.is_empty()
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    };
+    match next
+        .credentials
+        .iter()
+        .find(|c| !is_stored(&c.name) && !is_valid(&c.name))
+    {
+        Some(c) => Err(ProxyError::BadRequest(format!(
+            "invalid credential name '{}': use only letters, digits, '-' and '_'",
+            c.name
+        ))),
+        None => Ok(()),
     }
 }
 
@@ -1185,6 +1231,7 @@ fn payload_to_credential(pp: CredentialPayload) -> Result<CredentialConfig, Prox
             ))
         })?,
     };
+    let display_name = parse_display_name(&pp.name, pp.display_name)?;
     Ok(CredentialConfig {
         name: pp.name,
         mode,
@@ -1196,6 +1243,7 @@ fn payload_to_credential(pp: CredentialPayload) -> Result<CredentialConfig, Prox
         thinking_mode,
         max_concurrent: pp.max_concurrent,
         sanitize_empty_tools: pp.sanitize_empty_tools.unwrap_or(false),
+        display_name,
     })
 }
 
@@ -1780,6 +1828,7 @@ mod tests {
             thinking_mode: crate::config::ThinkingMode::SplitOnly,
             max_concurrent: None,
             sanitize_empty_tools: false,
+            display_name: None,
         }
     }
 
@@ -2288,6 +2337,7 @@ mod tests {
                 thinking_mode: crate::config::ThinkingMode::SplitOnly,
                 max_concurrent: None,
                 sanitize_empty_tools: false,
+                display_name: None,
             }
         }
 
@@ -2458,6 +2508,70 @@ mod tests {
             }
             assert_eq!(cfg.credentials[0].max_concurrent, Some(3));
             assert_eq!(repo.save_count(), 1);
+        }
+
+        #[tokio::test]
+        async fn display_name_is_free_text_and_can_change_while_referenced() {
+            let (config, _repo, uc) = patch_fixture();
+            let mut credential = snapshot(&config).credentials[0].clone();
+            credential.display_name = Some("  Tài khoản chính / (Tuấn) ".into());
+            uc.execute(update("a", credential.clone(), true))
+                .await
+                .unwrap();
+            assert_eq!(
+                config.read().unwrap().credentials[0]
+                    .display_name
+                    .as_deref(),
+                Some("Tài khoản chính / (Tuấn)")
+            );
+
+            credential.display_name = Some("  ".into());
+            uc.execute(update("a", credential, true)).await.unwrap();
+            assert_eq!(config.read().unwrap().credentials[0].display_name, None);
+        }
+
+        #[tokio::test]
+        async fn overlong_or_multiline_display_name_is_rejected() {
+            let (config, repo, uc) = patch_fixture();
+            for bad in ["x".repeat(101), "two\nlines".into()] {
+                let mut credential = snapshot(&config).credentials[1].clone();
+                credential.display_name = Some(bad);
+                let err = uc.execute(update("b", credential, true)).await.unwrap_err();
+                assert!(matches!(err, ProxyError::BadRequest(_)), "{err:?}");
+            }
+            assert_eq!(repo.save_count(), 0);
+        }
+
+        #[tokio::test]
+        async fn new_or_renamed_credential_needs_a_routable_name() {
+            let (config, repo, uc) = patch_fixture();
+            for bad in ["", "a/b", "my key", "glm-*", "chính"] {
+                let mut credential = snapshot(&config).credentials[1].clone();
+                credential.name = bad.into();
+                for patch in [
+                    ConfigPatch::CreateCredential(credential.clone()),
+                    update("b", credential, true),
+                ] {
+                    let err = uc.execute(patch).await.unwrap_err();
+                    assert!(matches!(err, ProxyError::BadRequest(_)), "{bad:?}: {err:?}");
+                }
+            }
+            assert_eq!(repo.save_count(), 0);
+        }
+
+        #[tokio::test]
+        async fn credential_stored_with_an_old_style_name_stays_editable() {
+            let (config, _repo, uc) = patch_fixture();
+            config.write().unwrap().credentials[1].name = "old name".into();
+            let mut credential = snapshot(&config).credentials[1].clone();
+            credential.max_concurrent = Some(2);
+            uc.execute(update("old name", credential, true))
+                .await
+                .unwrap();
+            assert_eq!(
+                config.read().unwrap().credentials[1].max_concurrent,
+                Some(2)
+            );
         }
 
         #[tokio::test]

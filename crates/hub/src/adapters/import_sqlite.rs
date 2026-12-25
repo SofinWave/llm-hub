@@ -248,6 +248,7 @@ fn read_credentials(conn: &Connection) -> Result<Vec<CredentialConfig>, ImportEr
             thinking_mode,
             max_concurrent,
             sanitize_empty_tools,
+            display_name: None,
             auth,
         }))
     })?;

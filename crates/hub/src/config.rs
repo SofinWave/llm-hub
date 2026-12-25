@@ -87,6 +87,9 @@ pub struct CredentialConfig {
     /// Kimi wire quirk: drop no-op `bash` tool calls from Anthropic responses.
     #[serde(default)]
     pub sanitize_empty_tools: bool,
+    /// Free text shown instead of `name`; never used for routing.
+    #[serde(default)]
+    pub display_name: Option<String>,
 }
 
 /// A model name clients can request (an exact name or a glob such as
@@ -743,6 +746,7 @@ mod tests {
             thinking_mode: ThinkingMode::SplitOnly,
             max_concurrent: None,
             sanitize_empty_tools: false,
+            display_name: None,
         }
     }
 

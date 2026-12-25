@@ -2723,6 +2723,13 @@
           "auth": {
             "$ref": "#/components/schemas/AuthPayload"
           },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Free text shown instead of `name`. Changing it affects nothing else:\nmodels, quota rules and the request log keep using `name`."
+          },
           "enabled": {
             "type": "boolean",
             "description": "Two-state flag. The daemon writes it as `mode == enabled` and only\nreads it when `mode` is absent."

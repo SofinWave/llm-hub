@@ -39,6 +39,7 @@ fn credential(name: &str, kind: ProviderKind, auth: AuthConfig) -> CredentialCon
         thinking_mode: ThinkingMode::SplitOnly,
         max_concurrent: None,
         sanitize_empty_tools: false,
+        display_name: None,
     }
 }
 
@@ -56,6 +57,7 @@ fn full_config() -> Config {
     zai.thinking_mode = ThinkingMode::StripAll;
     zai.max_concurrent = Some(4);
     zai.sanitize_empty_tools = true;
+    zai.display_name = Some("Tài khoản Z.ai / chính".into());
     zai.mode = ProviderMode::Monitor;
 
     let mut target = ModelTarget {

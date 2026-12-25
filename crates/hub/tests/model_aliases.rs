@@ -70,6 +70,7 @@ fn credential(name: &str, server: &MockServer, mode: ProviderMode) -> Credential
         thinking_mode: hub::config::ThinkingMode::SplitOnly,
         max_concurrent: None,
         sanitize_empty_tools: false,
+        display_name: None,
     }
 }
 

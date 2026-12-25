@@ -76,8 +76,8 @@ impl PgConfigRepository {
                 r#"INSERT INTO credentials (position, name, kind, mode, base_url, openai_base_url,
                        format_mode, thinking_mode, max_concurrent, sanitize_empty_tools, auth_type,
                        auth_api_key, auth_bearer, auth_access_token, auth_refresh_token,
-                       auth_expires_at)
-                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)"#,
+                       auth_expires_at, display_name)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)"#,
                 i as i32,
                 c.name,
                 kind_to_str(c.kind),
@@ -94,6 +94,7 @@ impl PgConfigRepository {
                 self.seal(access_token),
                 self.seal(refresh_token),
                 expires_at_ms.and_then(ms_to_ts),
+                c.display_name,
             )
             .execute(&mut *conn)
             .await
@@ -184,7 +185,7 @@ impl ConfigRepository for PgConfigRepository {
         let credential_rows = sqlx::query!(
             r#"SELECT name, kind, mode, base_url, openai_base_url, format_mode, thinking_mode,
                       max_concurrent, sanitize_empty_tools, auth_type, auth_api_key, auth_bearer,
-                      auth_access_token, auth_refresh_token, auth_expires_at
+                      auth_access_token, auth_refresh_token, auth_expires_at, display_name
                FROM credentials ORDER BY position"#
         )
         .fetch_all(&self.pool)
@@ -210,6 +211,7 @@ impl ConfigRepository for PgConfigRepository {
                 thinking_mode: parse_thinking_mode(&r.thinking_mode),
                 max_concurrent: r.max_concurrent.map(|v| v.max(0) as usize),
                 sanitize_empty_tools: r.sanitize_empty_tools,
+                display_name: r.display_name,
                 auth,
                 name: r.name,
             });

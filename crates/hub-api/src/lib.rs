@@ -254,6 +254,10 @@ pub struct CredentialPayload {
     pub max_concurrent: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sanitize_empty_tools: Option<bool>,
+    /// Free text shown instead of `name`. Changing it affects nothing else:
+    /// models, quota rules and the request log keep using `name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -1011,6 +1015,7 @@ mod config_payload_tests {
                 format_mode: None,
                 max_concurrent: None,
                 sanitize_empty_tools: None,
+                display_name: None,
             }],
             models: vec![ModelEntryPayload {
                 name: "smart".into(),
