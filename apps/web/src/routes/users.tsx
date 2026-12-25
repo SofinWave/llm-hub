@@ -81,6 +81,7 @@ function PasswordField({
     <Field
       label={label}
       help={USER_HELP.password}
+      required
       hint={t("At least {n} characters.", { n: MIN_PASSWORD })}
     >
       {(id, describedBy) => (
@@ -156,7 +157,7 @@ function CreateUserDialog({
       </DialogHeader>
       <FieldHelpProvider>
         <form className="space-y-4" onSubmit={submit}>
-          <Field label={t("Username")} help={USER_HELP.username}>
+          <Field label={t("Username")} help={USER_HELP.username} required>
             {(id) => (
               <Input
                 id={id}

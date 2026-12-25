@@ -27,6 +27,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useCredentialLabel } from "@/components/useCredentialLabel";
 import { useEntryEditor } from "@/components/useEntryEditor";
 import { t } from "@/i18n";
 import { CheckboxField, Field, SelectField } from "./accounts/fields";
@@ -179,6 +180,7 @@ function AddModelDialog({
   taken,
   onPick,
 }: AddModelDialogProps) {
+  const labelOf = useCredentialLabel();
   const usable = selectableCredentials(context.credentials);
   const offers = context.credentials
     .filter((c) => usable.includes(c.name))
@@ -214,7 +216,9 @@ function AddModelDialog({
                   >
                     <span className="font-mono">{suggestion.name}</span>
                     <span className="truncate text-muted-foreground">
-                      {t("via {credential}", { credential })}
+                      {t("via {credential}", {
+                        credential: labelOf(credential),
+                      })}
                     </span>
                   </Button>
                 </li>
@@ -295,11 +299,14 @@ function ModelsTable({
 /** The first target, and how many follow, so that every row is one line. */
 function TargetNames({ targets }: { targets: ModelEntry["targets"] }) {
   const [first, ...others] = targets;
+  const labelOf = useCredentialLabel();
+  const nameOf = ({ credential, model }: ModelEntry["targets"][number]) =>
+    targetLabel({ credential: labelOf(credential), model });
   return (
     <span className="flex items-center gap-2 whitespace-nowrap">
-      {first && targetLabel(first)}
+      {first && nameOf(first)}
       {others.length > 0 && (
-        <Badge variant="outline" title={targets.map(targetLabel).join("\n")}>
+        <Badge variant="outline" title={targets.map(nameOf).join("\n")}>
           {t("and {n} more", { n: others.length })}
         </Badge>
       )}
@@ -335,7 +342,14 @@ function ModelDialog({
   );
   const [showErrors, setShowErrors] = useState(false);
   const errors = showErrors ? validateModel(draft, taken, context) : null;
-  const summary = describeModel(draft);
+  const labelOf = useCredentialLabel();
+  const summary = describeModel({
+    ...draft,
+    targets: draft.targets.map((target) => ({
+      ...target,
+      credential: labelOf(target.credential),
+    })),
+  });
   const setTargets = (targets: TargetDraft[]) =>
     setDraft((d) => ({ ...d, targets }));
 
@@ -372,6 +386,7 @@ function ModelDialog({
         <Field
           label={t("Model name")}
           help={MODEL_HELP.name}
+          required
           error={errors?.name}
         >
           {(id, describedBy) => (
@@ -379,6 +394,7 @@ function ModelDialog({
               id={id}
               className="font-mono"
               placeholder="smart"
+              aria-required
               value={draft.name}
               aria-describedby={describedBy}
               aria-invalid={errors?.name ? true : undefined}
@@ -548,6 +564,7 @@ function TargetFields({
           <Field
             label={t("Credential")}
             help={MODEL_HELP.credential}
+            required
             error={errors.credential}
           >
             {(id, describedBy) => (
@@ -566,6 +583,7 @@ function TargetFields({
           <Field
             label={t("Model at the provider")}
             help={MODEL_HELP.model}
+            required
             error={errors.model}
           >
             {(id, describedBy) => (
@@ -573,6 +591,7 @@ function TargetFields({
                 id={id}
                 className="font-mono"
                 placeholder={t("glm-5, or * for the same name")}
+                aria-required
                 value={target.model}
                 aria-describedby={describedBy}
                 aria-invalid={errors.model ? true : undefined}

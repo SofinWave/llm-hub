@@ -28,6 +28,7 @@ export const MUSE_POLL_MS = 5_000;
  */
 export function MuseLoginDialog({
   credentialName,
+  label,
   replacesAuth,
   onClose,
 }: LoginDialogProps) {
@@ -85,9 +86,7 @@ export function MuseLoginDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>
-            {t("Sign in {name}", { name: credentialName })}
-          </DialogTitle>
+          <DialogTitle>{t("Sign in {name}", { name: label })}</DialogTitle>
           <DialogDescription>
             {t(
               "Approve this proxy with your Meta account. The minted API key is stored on this credential.",

@@ -7,6 +7,7 @@ import { App, createQueryClient } from "@/app";
 import { createAppRouter } from "@/router";
 import { type FakeRoutes, fakeFetch, json } from "./fakeFetch";
 
+type ConfigPayload = components["schemas"]["ConfigPayload"];
 type MeResponse = components["schemas"]["MeResponse"];
 
 export const ALL_PERMISSIONS = [
@@ -33,7 +34,9 @@ export const adminMe: MeResponse = {
 
 /**
  * Renders the full app at `path` (e.g. "/app/admin/status") against faked routes.
- * `GET /auth/me` answers with `adminMe` unless `routes` overrides it.
+ * `GET /auth/me` answers with `adminMe`, and the config (asked for by every
+ * page that shows credential names) with an empty one, unless `routes`
+ * overrides them.
  * Failures are not retried; pass `defaultOptions` to test the app's own policy.
  */
 export function renderApp(
@@ -46,7 +49,12 @@ export function renderApp(
 ) {
   vi.stubGlobal(
     "fetch",
-    fakeFetch({ "GET /auth/me": () => json<MeResponse>(adminMe), ...routes }),
+    fakeFetch({
+      "GET /auth/me": () => json<MeResponse>(adminMe),
+      "GET /api/admin/config": () =>
+        json<ConfigPayload>({ port: 8787, credentials: [], models: [] }),
+      ...routes,
+    }),
   );
   const router = createAppRouter(
     createMemoryHistory({ initialEntries: [path] }),

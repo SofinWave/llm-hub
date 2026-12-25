@@ -1,4 +1,5 @@
 import { type ReactNode, useId } from "react";
+import { RequiredMark } from "@/components/common/RequiredMark";
 import { OptionSelect } from "@/components/OptionSelect";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -22,13 +23,22 @@ type FieldProps = {
   label: string;
   /** Shows a "?" after the label that explains the field. */
   help?: HelpRef;
+  /** Marks the label with "*"; set `required` or `aria-required` on the input too. */
+  required?: boolean;
   hint?: ReactNode;
   error?: string;
   children: (id: string, describedBy: string | undefined) => ReactNode;
 };
 
 /** Label + control + hint/error, wired up for accessibility. */
-export function Field({ label, help, hint, error, children }: FieldProps) {
+export function Field({
+  label,
+  help,
+  required,
+  hint,
+  error,
+  children,
+}: FieldProps) {
   const id = useId();
   const noteId = `${id}-note`;
   const note = error ?? hint;
@@ -36,6 +46,7 @@ export function Field({ label, help, hint, error, children }: FieldProps) {
     <div className="grid gap-1.5">
       <div className="flex items-center gap-1">
         <Label htmlFor={id}>{label}</Label>
+        {required && <RequiredMark />}
         {help && <HelpButton topic={help} label={label} />}
       </div>
       {children(id, note ? noteId : undefined)}

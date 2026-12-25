@@ -41,6 +41,7 @@ import {
   type CredentialKindInfo,
   type CredentialMode,
   type CredentialPayload,
+  credentialLabel,
   credentialMode,
 } from "./accountModel";
 import { SignInAction } from "./SignInAction";
@@ -136,6 +137,7 @@ export function AccountsScreen() {
 
   const loadError = config.error ?? kindsQuery.error;
   const testing = credentials.find((p) => p.name === testTarget);
+  const deleting = credentials.find((p) => p.name === deleteTarget);
 
   return (
     <div className="space-y-6">
@@ -216,7 +218,7 @@ export function AccountsScreen() {
             <DialogHeader>
               <DialogTitle>
                 {editing
-                  ? t("Edit {name}", { name: editing.name })
+                  ? t("Edit {name}", { name: credentialLabel(editing) })
                   : t("Add credential")}
               </DialogTitle>
               <DialogDescription>
@@ -228,7 +230,9 @@ export function AccountsScreen() {
                 <Button
                   size="sm"
                   variant="outline"
-                  aria-label={t("Test {name}", { name: editing.name })}
+                  aria-label={t("Test {name}", {
+                    name: credentialLabel(editing),
+                  })}
                   onClick={() => setTestTarget(editing.name)}
                 >
                   <FlaskConical aria-hidden />
@@ -241,7 +245,9 @@ export function AccountsScreen() {
                   size="sm"
                   variant="outline"
                   className="text-destructive"
-                  aria-label={t("Delete {name}", { name: editing.name })}
+                  aria-label={t("Delete {name}", {
+                    name: credentialLabel(editing),
+                  })}
                   onClick={() => {
                     remove.reset();
                     setDeleteTarget(editing.name);
@@ -270,6 +276,7 @@ export function AccountsScreen() {
       {testing && (
         <TestAccountDialog
           credentialName={testing.name}
+          label={credentialLabel(testing)}
           suggestedModel={kindOf(testing)?.suggested_test_model}
           onOpenChange={(open) => !open && setTestTarget(null)}
           onResult={(result) =>
@@ -281,7 +288,9 @@ export function AccountsScreen() {
       <ConfirmDialog
         open={deleteTarget !== null}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
-        title={t("Delete credential {name}?", { name: deleteTarget ?? "" })}
+        title={t("Delete credential {name}?", {
+          name: deleting ? credentialLabel(deleting) : "",
+        })}
         description={t(
           "The proxy stops using it immediately. This can't be undone.",
         )}
@@ -327,8 +336,11 @@ function AccountRow({
           type="button"
           className="font-medium underline-offset-4 hover:underline"
         >
-          {p.name}
+          {credentialLabel(p)}
         </button>
+        {p.display_name && (
+          <p className="font-mono text-muted-foreground text-xs">{p.name}</p>
+        )}
       </TableCell>
       <TableCell>
         <span className="flex items-center gap-2">
@@ -343,7 +355,7 @@ function AccountRow({
         <OptionSelect
           size="sm"
           className="w-32"
-          label={t("Mode for {name}", { name: p.name })}
+          label={t("Mode for {name}", { name: credentialLabel(p) })}
           value={credentialMode(p)}
           disabled={modeBusy}
           options={CREDENTIAL_MODES.map((m) => ({
@@ -385,7 +397,9 @@ function AuthSummary({ credential }: { credential: CredentialPayload }) {
           <Badge variant="outline">{auth.type}</Badge>
           <SecretField
             value={auth.value}
-            label={t("secret for {name}", { name: credential.name })}
+            label={t("secret for {name}", {
+              name: credentialLabel(credential),
+            })}
           />
         </span>
       );

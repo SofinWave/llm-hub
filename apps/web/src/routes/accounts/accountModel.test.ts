@@ -90,6 +90,7 @@ describe("toCredentialPayload", () => {
     expect(keepStoredAuth).toBe(true);
     expect(credential).toEqual({
       name: "main-anthropic",
+      display_name: null,
       kind: "anthropic",
       mode: "enabled",
       enabled: true,

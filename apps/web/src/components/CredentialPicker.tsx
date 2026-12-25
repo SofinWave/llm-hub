@@ -14,6 +14,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { t } from "@/i18n";
+import { useCredentialLabel } from "./useCredentialLabel";
 
 type CredentialPickerProps = {
   label: string;
@@ -38,6 +39,7 @@ export function CredentialPicker({
   onChange,
 }: CredentialPickerProps) {
   const [open, setOpen] = useState(false);
+  const labelOf = useCredentialLabel();
   const stale = value !== "" && !credentials.includes(value);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -49,6 +51,7 @@ export function CredentialPicker({
           id={id}
           aria-label={label}
           aria-describedby={describedBy}
+          aria-required
           className="w-full justify-between font-normal"
         >
           <span className={value === "" ? "text-muted-foreground" : ""}>
@@ -56,7 +59,7 @@ export function CredentialPicker({
               ? t("Select credential…")
               : stale
                 ? t("{value} (unavailable)", { value })
-                : value}
+                : labelOf(value)}
           </span>
           <ChevronsUpDown className="opacity-50" aria-hidden />
         </Button>
@@ -70,12 +73,18 @@ export function CredentialPicker({
               <CommandItem
                 key={name}
                 value={name}
+                keywords={[labelOf(name)]}
                 onSelect={() => {
                   onChange(name);
                   setOpen(false);
                 }}
               >
-                {name}
+                {labelOf(name)}
+                {labelOf(name) !== name && (
+                  <span className="font-mono text-muted-foreground text-xs">
+                    {name}
+                  </span>
+                )}
                 <Check
                   aria-hidden
                   className={name === value ? "ml-auto" : "ml-auto opacity-0"}

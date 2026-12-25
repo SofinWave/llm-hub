@@ -10,6 +10,7 @@ import {
 
 export type HelpTopic =
   | "name"
+  | "displayName"
   | "kind"
   | "mode"
   | "authType"
@@ -245,12 +246,24 @@ export function fieldHelp(
         title: t("Name"),
         description: [
           t(
-            "A unique name for this account. Models and quota rules refer to the credential by it, and it is shown as the provider in the request log.",
+            "A unique name for this account. Models, quota rules and the request log refer to the credential by it.",
           ),
           t(
             "Clients can also call <name>/<model> to go straight to this credential.",
           ),
           t("Letters, digits, - and _ only. It can't be changed after saving."),
+        ],
+      };
+    case "displayName":
+      return {
+        title: t("Display name"),
+        description: [
+          t(
+            "What the web UI shows for this account instead of its name. Spaces, accents and symbols are fine.",
+          ),
+          t(
+            "Only a label: models, quota rules and clients keep using the name, so changing it breaks nothing.",
+          ),
         ],
       };
     case "kind":

@@ -110,6 +110,7 @@ function PasswordForm({ username }: { username?: string }) {
       />
       <Field
         label={t("Current password")}
+        required
         error={wrongCurrent ? t("The current password is wrong") : undefined}
       >
         {(id, describedBy) => (
@@ -125,6 +126,7 @@ function PasswordForm({ username }: { username?: string }) {
       </Field>
       <Field
         label={t("New password")}
+        required
         hint={t("At least {min} characters.", { min: MIN_PASSWORD_LENGTH })}
         error={
           submitted && tooShort
@@ -145,6 +147,7 @@ function PasswordForm({ username }: { username?: string }) {
       </Field>
       <Field
         label={t("Repeat new password")}
+        required
         error={submitted && differs ? t("The two passwords differ") : undefined}
       >
         {(id, describedBy) => (

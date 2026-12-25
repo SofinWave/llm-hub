@@ -12,6 +12,7 @@ import { PageSkeleton } from "@/components/PageSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useCredentialLabel } from "@/components/useCredentialLabel";
 import { useEntryEditor } from "@/components/useEntryEditor";
 import { t } from "@/i18n";
 import { formatCompact, formatDuration } from "@/lib/format";
@@ -171,11 +172,12 @@ function QuotaCard({
   onOpen: () => void;
 }) {
   const window = describeWindow(rule.window);
+  const labelOf = useCredentialLabel();
   return (
     <EntryCard
-      title={rule.provider}
+      title={labelOf(rule.provider)}
       openLabel={t("Edit quota of {provider}, {window}", {
-        provider: rule.provider,
+        provider: labelOf(rule.provider),
         window,
       })}
       badge={<StateBadge usage={usage} />}
@@ -243,6 +245,7 @@ function QuotaDialog({
     original ? toQuotaDraft(original) : newQuota(credentials[0]),
   );
   const [showErrors, setShowErrors] = useState(false);
+  const labelOf = useCredentialLabel();
   const errors: QuotaErrors = showErrors ? validateQuota(draft) : {};
   const change = (patch: Partial<QuotaDraft>) =>
     setDraft((d) => ({ ...d, ...patch }));
@@ -264,11 +267,17 @@ function QuotaDialog({
     help: FieldHelp,
     placeholder?: string,
   ) => (
-    <Field label={label} help={help} error={errors[field]}>
+    <Field
+      label={label}
+      help={help}
+      required={field === "rollingLength"}
+      error={errors[field]}
+    >
       {(id, describedBy) => (
         <Input
           id={id}
           inputMode="numeric"
+          aria-required={field === "rollingLength"}
           placeholder={placeholder}
           value={draft[field]}
           aria-describedby={describedBy}
@@ -293,7 +302,7 @@ function QuotaDialog({
         original
           ? {
               title: t("Delete the quota of {provider}?", {
-                provider: original.provider,
+                provider: labelOf(original.provider),
               }),
               description: t(
                 "The credential is no longer capped by this rule.",
@@ -306,6 +315,7 @@ function QuotaDialog({
       <Field
         label={t("Credential")}
         help={QUOTA_HELP.credential}
+        required
         error={errors.provider}
       >
         {(id, describedBy) => (

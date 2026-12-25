@@ -96,8 +96,71 @@ describe("Credentials screen", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText("Name")).toHaveValue("main-anthropic");
-    expect(within(dialog).getByLabelText("Name")).toHaveAttribute("readonly");
+    expect(within(dialog).getByLabelText("Name")).toBeDisabled();
     expect(document.body.innerHTML).not.toContain(ANTHROPIC_STORED_VALUE);
+  });
+
+  it("renames only the display name, which takes any text", async () => {
+    const put = capture<Schemas["CredentialUpdateRequest"]>(() =>
+      json<ConfigPayload>(config),
+    );
+    const { user } = renderAccounts({
+      "PUT /api/admin/credentials/main-anthropic": put.handler,
+    });
+    const row = await rowFor("main-anthropic");
+    await user.click(row.getByRole("button", { name: "main-anthropic" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.type(
+      dialog.getByLabelText("Display name"),
+      "Tài khoản chính / (Max)",
+    );
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(put.bodies).toHaveLength(1));
+    expect(put.bodies[0].credential).toMatchObject({
+      name: "main-anthropic",
+      display_name: "Tài khoản chính / (Max)",
+    });
+  });
+
+  it("shows the display name, with the name under it", async () => {
+    const { user } = renderAccounts({
+      "GET /api/admin/config": () =>
+        json<ConfigPayload>({
+          ...config,
+          credentials: [
+            { ...anthropicCredential, display_name: "Tài khoản chính" },
+          ],
+        }),
+    });
+    await user.click(
+      await screen.findByRole("button", { name: "Tài khoản chính" }),
+    );
+    expect(screen.getByText("main-anthropic")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("dialog", { name: "Edit Tài khoản chính" }),
+    ).toBeInTheDocument();
+  });
+
+  it("marks the fields that must be filled in", async () => {
+    const { user } = renderAccounts();
+    const marked = (dialog: HTMLElement, label: string) =>
+      within(dialog).getByText(label, { selector: "label" }).nextElementSibling
+        ?.textContent === "*";
+
+    await user.click(
+      await screen.findByRole("button", { name: "Add credential" }),
+    );
+    const add = await screen.findByRole("dialog");
+    expect(marked(add, "Name")).toBe(true);
+    expect(marked(add, "API key")).toBe(true);
+    expect(marked(add, "Display name")).toBe(false);
+    await user.keyboard("{Escape}");
+
+    // A stored key may be left blank, so it is not required.
+    const row = await rowFor("main-anthropic");
+    await user.click(row.getByRole("button", { name: "main-anthropic" }));
+    expect(marked(await screen.findByRole("dialog"), "API key")).toBe(false);
   });
 
   it("edit without touching secret sends keep_stored_auth true", async () => {
@@ -625,6 +688,7 @@ describe("Credentials screen", () => {
       expect(post.bodies).toEqual([
         {
           name: "mm",
+          display_name: null,
           kind: "minimax",
           mode: "monitor",
           enabled: true,

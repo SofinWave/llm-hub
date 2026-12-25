@@ -4,6 +4,7 @@ import { type FormEvent, useState } from "react";
 import { errorText, hasStatus } from "@/api/errors";
 import { safeRedirect, useLogin } from "@/auth/session";
 import { PasswordInput } from "@/components/common/PasswordInput";
+import { RequiredMark } from "@/components/common/RequiredMark";
 import { LanguageSwitch } from "@/components/LanguageSwitch";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -55,7 +56,10 @@ export function LoginScreen() {
         <CardContent>
           <form className="space-y-4" onSubmit={submit}>
             <div className="space-y-2">
-              <Label htmlFor="login-username">{t("Username")}</Label>
+              <div className="flex items-center gap-1">
+                <Label htmlFor="login-username">{t("Username")}</Label>
+                <RequiredMark />
+              </div>
               <Input
                 id="login-username"
                 autoComplete="username"
@@ -66,7 +70,10 @@ export function LoginScreen() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="login-password">{t("Password")}</Label>
+              <div className="flex items-center gap-1">
+                <Label htmlFor="login-password">{t("Password")}</Label>
+                <RequiredMark />
+              </div>
               <PasswordInput
                 id="login-password"
                 autoComplete="current-password"

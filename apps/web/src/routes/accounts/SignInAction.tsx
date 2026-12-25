@@ -2,7 +2,7 @@ import { LogIn } from "lucide-react";
 import { type ComponentType, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
-import type { CredentialPayload } from "./accountModel";
+import { type CredentialPayload, credentialLabel } from "./accountModel";
 import { MuseLoginDialog } from "./MuseLoginDialog";
 import {
   AnthropicOAuthDialog,
@@ -58,7 +58,7 @@ export function SignInAction({ credential, loginFlow }: SignInActionProps) {
       <Button
         size="sm"
         variant="outline"
-        aria-label={t("Sign in {name}", { name: credential.name })}
+        aria-label={t("Sign in {name}", { name: credentialLabel(credential) })}
         onClick={() => setOpen(true)}
       >
         <LogIn aria-hidden />
@@ -67,6 +67,7 @@ export function SignInAction({ credential, loginFlow }: SignInActionProps) {
       {open && (
         <LoginDialog
           credentialName={credential.name}
+          label={credentialLabel(credential)}
           replacesAuth={replacedAuth(credential, loginFlow)}
           onClose={() => setOpen(false)}
         />

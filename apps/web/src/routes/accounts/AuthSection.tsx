@@ -47,6 +47,7 @@ export function AuthSection({
         <Field
           label={values.authType === "api_key" ? t("API key") : t("Token")}
           help="secret"
+          required={!sameAsStored}
           error={errors.secret}
           hint={
             sameAsStored && storedAuth && "value" in storedAuth ? (
@@ -64,6 +65,7 @@ export function AuthSection({
             <PasswordInput
               id={id}
               autoComplete="off"
+              aria-required={!sameAsStored}
               placeholder={sameAsStored ? t("Unchanged") : undefined}
               aria-describedby={describedBy}
               aria-invalid={errors.secret ? true : undefined}

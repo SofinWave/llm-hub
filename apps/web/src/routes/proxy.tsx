@@ -177,12 +177,18 @@ export function ProxyScreen() {
           }
         >
           <div className="grid max-w-xl gap-4">
-            <Field label={t("Port")} help={PROXY_HELP.port} error={error}>
+            <Field
+              label={t("Port")}
+              help={PROXY_HELP.port}
+              required={!managed}
+              error={error}
+            >
               {(id, describedBy) => (
                 <Input
                   id={id}
                   aria-describedby={describedBy}
                   type="number"
+                  aria-required={!managed}
                   value={draft.port}
                   disabled={managed}
                   onChange={(e) => change({ port: e.target.value })}

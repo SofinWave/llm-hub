@@ -6,6 +6,7 @@ import {
   useStartLogin,
 } from "@/api/queries";
 import type { components } from "@/api/schema";
+import { RequiredMark } from "@/components/common/RequiredMark";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +24,8 @@ type StartOAuthResponse = components["schemas"]["StartOAuthResponse"];
 
 export type LoginDialogProps = {
   credentialName: string;
+  /** What to call the credential on screen. */
+  label: string;
   /** Name of the stored auth a successful sign-in replaces, if any. */
   replacesAuth?: string;
   onClose: () => void;
@@ -79,6 +82,7 @@ export function codeFromPaste(pasted: string): string {
  */
 export function AnthropicOAuthDialog({
   credentialName,
+  label,
   replacesAuth,
   onClose,
 }: LoginDialogProps) {
@@ -115,9 +119,7 @@ export function AnthropicOAuthDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>
-            {t("Sign in {name}", { name: credentialName })}
-          </DialogTitle>
+          <DialogTitle>{t("Sign in {name}", { name: label })}</DialogTitle>
           <DialogDescription>
             {t(
               "Sign in with your Claude account to store OAuth tokens on this credential.",
@@ -150,9 +152,13 @@ export function AnthropicOAuthDialog({
               </a>
             </p>
             <div className="grid gap-1.5">
-              <Label htmlFor="oauth-code">{t("Authorization code")}</Label>
+              <div className="flex items-center gap-1">
+                <Label htmlFor="oauth-code">{t("Authorization code")}</Label>
+                <RequiredMark />
+              </div>
               <Input
                 id="oauth-code"
+                aria-required
                 autoComplete="off"
                 value={pasted}
                 onChange={(e) => setPasted(e.target.value)}
@@ -188,6 +194,7 @@ export function AnthropicOAuthDialog({
  */
 export function OpenAiOAuthDialog({
   credentialName,
+  label,
   replacesAuth,
   onClose,
 }: LoginDialogProps) {
@@ -208,9 +215,7 @@ export function OpenAiOAuthDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>
-            {t("Sign in {name}", { name: credentialName })}
-          </DialogTitle>
+          <DialogTitle>{t("Sign in {name}", { name: label })}</DialogTitle>
           <DialogDescription>
             {rich(
               "Imports the ChatGPT token that {command} caches in {file} on the proxy's machine.",

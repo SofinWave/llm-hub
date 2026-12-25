@@ -3,6 +3,7 @@ import { CircleCheck, TriangleAlert } from "lucide-react";
 import { type FormEvent, useId } from "react";
 import { LanguageCard, ThemeCard } from "@/components/AppearanceCards";
 import { PasswordInput } from "@/components/common/PasswordInput";
+import { RequiredMark } from "@/components/common/RequiredMark";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { PageHeader } from "@/components/PageHeader";
 import { SectionCard } from "@/components/SectionCard";
@@ -77,7 +78,10 @@ function Account({ status }: { status: CollectorStatus }) {
       ))}
       <form className="space-y-4" onSubmit={submit}>
         <div className="space-y-2">
-          <Label htmlFor={`${id}-url`}>{t("Hub URL")}</Label>
+          <div className="flex items-center gap-1">
+            <Label htmlFor={`${id}-url`}>{t("Hub URL")}</Label>
+            <RequiredMark />
+          </div>
           <Input
             id={`${id}-url`}
             name="server_url"
@@ -88,7 +92,10 @@ function Account({ status }: { status: CollectorStatus }) {
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor={`${id}-key`}>{t("Virtual key")}</Label>
+          <div className="flex items-center gap-1">
+            <Label htmlFor={`${id}-key`}>{t("Virtual key")}</Label>
+            {!config && <RequiredMark />}
+          </div>
           <PasswordInput
             id={`${id}-key`}
             name="api_key"
@@ -100,7 +107,10 @@ function Account({ status }: { status: CollectorStatus }) {
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor={`${id}-machine`}>{t("Machine name")}</Label>
+          <div className="flex items-center gap-1">
+            <Label htmlFor={`${id}-machine`}>{t("Machine name")}</Label>
+            <RequiredMark />
+          </div>
           <Input
             id={`${id}-machine`}
             name="machine_name"
