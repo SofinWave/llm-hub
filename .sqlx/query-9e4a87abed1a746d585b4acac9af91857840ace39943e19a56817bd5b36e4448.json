@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO credentials (position, name, kind, mode, base_url, openai_base_url,\n                       format_mode, thinking_mode, max_concurrent, sanitize_empty_tools, auth_type,\n                       auth_api_key, auth_bearer, auth_access_token, auth_refresh_token,\n                       auth_expires_at, display_name)\n                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Bool",
+        "Text",
+        "Bytea",
+        "Bytea",
+        "Bytea",
+        "Bytea",
+        "Timestamptz",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9e4a87abed1a746d585b4acac9af91857840ace39943e19a56817bd5b36e4448"
+}

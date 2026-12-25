@@ -65,6 +65,7 @@ pub fn credential(name: &str, base_url: &str) -> CredentialConfig {
         thinking_mode: ThinkingMode::SplitOnly,
         max_concurrent: None,
         sanitize_empty_tools: false,
+        display_name: None,
     }
 }
 

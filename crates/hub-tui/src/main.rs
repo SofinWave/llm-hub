@@ -1977,6 +1977,7 @@ mod modal_key_tests {
             format_mode: None,
             max_concurrent: None,
             sanitize_empty_tools: None,
+            display_name: None,
         }];
         cfg.models = vec![ModelEntryPayload {
             name: "claude-*".into(),
@@ -2177,6 +2178,7 @@ mod modal_key_tests {
             format_mode: None,
             max_concurrent: None,
             sanitize_empty_tools: None,
+            display_name: None,
         });
         state.credentials_selected = 0;
 
@@ -2202,6 +2204,7 @@ mod modal_key_tests {
             format_mode: None,
             max_concurrent: None,
             sanitize_empty_tools: None,
+            display_name: None,
         };
         let mut m = ProviderFormModal::from_credential(0, &payload);
         m.focused = FormField::Kind;

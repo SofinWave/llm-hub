@@ -183,6 +183,7 @@ export function TimeoutForm({ info }: { info: MuseVideo }) {
             <Field
               label={t("Timeout (seconds)")}
               help={EXTENSION_HELP.timeout}
+              required
               error={error}
             >
               {(id, describedBy) => (
@@ -190,6 +191,7 @@ export function TimeoutForm({ info }: { info: MuseVideo }) {
                   id={id}
                   inputMode="numeric"
                   value={value}
+                  aria-required
                   aria-describedby={describedBy}
                   aria-invalid={error ? true : undefined}
                   onChange={(e) => setValue(e.target.value)}

@@ -23,6 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useCredentialLabel } from "@/components/useCredentialLabel";
 import { rich, t } from "@/i18n";
 import {
   formatCompact,
@@ -249,11 +250,12 @@ function DetailsDialog({
 }) {
   const { billing } = p;
   const models = p.model_usage?.model_breakdown ?? [];
+  const labelOf = useCredentialLabel();
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="break-all">{p.provider}</DialogTitle>
+          <DialogTitle className="break-all">{labelOf(p.provider)}</DialogTitle>
           <DialogDescription>
             {t("What the provider reports, and what went through this hub.")}
           </DialogDescription>
@@ -340,17 +342,18 @@ function CostRow({ p }: { p: ProviderUsage }) {
 function ProviderCard({ p, onOpen }: { p: ProviderUsage; onOpen: () => void }) {
   const { billing } = p;
   const at = level(p);
+  const label = useCredentialLabel()(p.provider);
   return (
     <Card
       size="sm"
       role="article"
-      aria-label={p.provider}
+      aria-label={label}
       className="h-full min-w-0"
     >
       <CardHeader>
         <CardTitle className="flex h-6 min-w-0 items-center gap-2">
-          <h2 className="truncate" title={p.provider}>
-            {p.provider}
+          <h2 className="truncate" title={label}>
+            {label}
           </h2>
           {p.plan && <Badge variant="secondary">{capitalize(p.plan)}</Badge>}
         </CardTitle>
@@ -394,7 +397,7 @@ function ProviderCard({ p, onOpen }: { p: ProviderUsage; onOpen: () => void }) {
             variant="outline"
             size="sm"
             className="w-full"
-            aria-label={t("Details of {name}", { name: p.provider })}
+            aria-label={t("Details of {name}", { name: label })}
             onClick={onOpen}
           >
             {t("Details")}
@@ -410,6 +413,7 @@ export function BalancesScreen() {
     useAccountUsage();
   const [opened, setOpened] = useState<string | null>(null);
   const all = data?.providers ?? [];
+  const labelOf = useCredentialLabel();
   const shown = all.filter(hasData).sort(byUrgency);
   const silent = all.filter((p) => !hasData(p));
   const detailed = shown.find((p) => p.provider === opened);
@@ -468,7 +472,7 @@ export function BalancesScreen() {
             className="mt-0.5 size-4 shrink-0 text-amber-500"
           />
           {t("Needs attention: {names}", {
-            names: urgent.map((p) => p.provider).join(", "),
+            names: urgent.map((p) => labelOf(p.provider)).join(", "),
           })}
         </p>
       )}
@@ -484,7 +488,7 @@ export function BalancesScreen() {
       {silent.length > 0 && (
         <p className="text-muted-foreground text-sm">
           {t("No figures from: {names}", {
-            names: silent.map((p) => p.provider).join(", "),
+            names: silent.map((p) => labelOf(p.provider)).join(", "),
           })}
         </p>
       )}

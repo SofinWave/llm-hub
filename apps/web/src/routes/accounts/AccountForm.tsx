@@ -15,6 +15,7 @@ import {
   emptyFormValues,
   formValuesFromCredential,
   keepableStoredAuth,
+  MAX_DISPLAY_NAME,
   switchKind,
   toCredentialPayload,
   validateAccountForm,
@@ -65,6 +66,10 @@ export function AccountForm({
   const [errors, setErrors] = useState<AccountFormErrors>({});
   const kind = findKind(values.kind);
   const storedAuth = keepableStoredAuth(values, stored);
+  const needsBaseUrl =
+    kind !== undefined &&
+    !kind.default_anthropic_base_url &&
+    !kind.default_openai_base_url;
 
   const onChange = (patch: Partial<AccountFormValues>) =>
     setValues((v) => ({ ...v, ...patch }));
@@ -79,10 +84,7 @@ export function AccountForm({
     const found = validateAccountForm(values, {
       existingNames: credentialNames.filter((n) => n !== stored?.name),
       storedAuthType: storedAuth?.type,
-      needsBaseUrl:
-        kind !== undefined &&
-        !kind.default_anthropic_base_url &&
-        !kind.default_openai_base_url,
+      needsBaseUrl,
     });
     setErrors(found);
     if (kind && Object.keys(found).length === 0) {
@@ -105,16 +107,40 @@ export function AccountForm({
       <form className="grid gap-5" onSubmit={submit} noValidate>
         <fieldset className="grid gap-3">
           <Field
+            label={t("Display name")}
+            help="displayName"
+            hint={t("Any text. You can change it at any time.")}
+          >
+            {(id, describedBy) => (
+              <Input
+                id={id}
+                maxLength={MAX_DISPLAY_NAME}
+                value={values.displayName}
+                placeholder={values.name}
+                aria-describedby={describedBy}
+                onChange={(e) => onChange({ displayName: e.target.value })}
+              />
+            )}
+          </Field>
+          <Field
             label={t("Name")}
             help="name"
+            required
             error={errors.name}
-            hint={stored ? t("Names can't be changed.") : undefined}
+            hint={
+              stored
+                ? t("Names can't be changed.")
+                : t(
+                    "Letters, digits, - and _ only. It can't be changed after saving.",
+                  )
+            }
           >
             {(id, describedBy) => (
               <Input
                 id={id}
                 value={values.name}
-                readOnly={stored !== undefined}
+                disabled={stored !== undefined}
+                aria-required
                 aria-describedby={describedBy}
                 aria-invalid={errors.name ? true : undefined}
                 onChange={(e) => onChange({ name: e.target.value })}
@@ -158,6 +184,7 @@ export function AccountForm({
               kind={kind}
               errors={errors}
               onChange={onChange}
+              needsBaseUrl={needsBaseUrl}
             />
           </>
         ) : (

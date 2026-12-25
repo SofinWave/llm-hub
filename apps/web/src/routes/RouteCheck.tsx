@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useCredentialLabel } from "@/components/useCredentialLabel";
 import { t } from "@/i18n";
 import { describeTargets } from "./modelsModel";
 
@@ -14,6 +15,7 @@ export function RouteCheck() {
   const id = useId();
   const [name, setName] = useState("");
   const [asked, setAsked] = useState("");
+  const labelOf = useCredentialLabel();
   const { data, error, refetch } = useModelRoute(asked);
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -39,7 +41,14 @@ export function RouteCheck() {
       </form>
       {error && <ErrorBanner error={error} onRetry={() => void refetch()} />}
       <p role="status" className="text-sm empty:hidden">
-        {data && routeText(asked, data)}
+        {data &&
+          routeText(asked, {
+            ...data,
+            targets: data.targets.map((target) => ({
+              ...target,
+              credential: labelOf(target.credential),
+            })),
+          })}
       </p>
     </Card>
   );

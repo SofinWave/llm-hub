@@ -142,6 +142,11 @@ pub fn validate_provider_form(
         } else {
             None
         },
+        // The form has no field for it; an edit must not clear it.
+        display_name: input
+            .editing_index
+            .and_then(|i| cfg.credentials.get(i))
+            .and_then(|c| c.display_name.clone()),
     })
 }
 
@@ -203,6 +208,7 @@ mod tests {
             format_mode: None,
             max_concurrent: None,
             sanitize_empty_tools: None,
+            display_name: None,
         }
     }
 
@@ -249,6 +255,20 @@ mod tests {
             sanitize_empty_tools: false,
             mode: ProviderModeInput::Enabled,
         }
+    }
+
+    #[test]
+    fn an_edit_keeps_the_display_name_the_form_cannot_show() {
+        let auth = AuthPayload::ApiKey { value: "k".into() };
+        let mut cfg = empty_cfg();
+        let mut stored = validate_provider_form(&inputs("a", &auth), &cfg).unwrap();
+        stored.display_name = Some("Main account".into());
+        cfg.credentials = vec![stored];
+        let mut input = inputs("a", &auth);
+        input.editing_index = Some(0);
+        input.original_name = Some("a");
+        let saved = validate_provider_form(&input, &cfg).unwrap();
+        assert_eq!(saved.display_name.as_deref(), Some("Main account"));
     }
 
     #[test]

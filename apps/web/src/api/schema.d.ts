@@ -1071,6 +1071,11 @@ export interface components {
             anthropic_base_url?: string | null;
             auth: components["schemas"]["AuthPayload"];
             /**
+             * @description Free text shown instead of `name`. Changing it affects nothing else:
+             *     models, quota rules and the request log keep using `name`.
+             */
+            display_name?: string | null;
+            /**
              * @description Two-state flag. The daemon writes it as `mode == enabled` and only
              *     reads it when `mode` is absent.
              */

@@ -379,6 +379,7 @@ mod tests {
                 format_mode: crate::config::FormatMode::Both,
                 max_concurrent: None,
                 sanitize_empty_tools: false,
+                display_name: None,
                 mode: crate::config::ProviderMode::Enabled,
             }],
             affinity: Default::default(),

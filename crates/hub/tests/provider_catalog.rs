@@ -26,6 +26,7 @@ fn router(kind: &str, base_url: String) -> Arc<dyn Provider> {
         thinking_mode: Default::default(),
         max_concurrent: None,
         sanitize_empty_tools: false,
+        display_name: None,
     };
     let model = ModelEntry {
         name: "*".into(),

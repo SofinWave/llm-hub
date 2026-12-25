@@ -174,7 +174,6 @@
   "Default for {label}: {url}": "Mặc định của {label}: {url}",
   "{label} has no default for this field.": "{label} không có giá trị mặc định cho trường này.",
   "This kind": "Loại này",
-  "A unique name for this account. Models and quota rules refer to the credential by it, and it is shown as the provider in the request log.": "Tên riêng cho tài khoản này, không được trùng. Model và quy tắc quota dùng tên này để trỏ tới credential, và nó hiện ở cột provider trong log request.",
   "Clients can also call <name>/<model> to go straight to this credential.": "Client cũng có thể gọi <tên>/<model> để đi thẳng tới credential này.",
   "Letters, digits, - and _ only. It can't be changed after saving.": "Chỉ dùng chữ không dấu, số, - và _. Lưu rồi thì không đổi được.",
   "The provider this account belongs to. It sets the default base URLs, the auth types on offer and how requests are adapted for the provider.": "Provider của tài khoản này. Nó quyết định base URL mặc định, các kiểu xác thực được chọn và cách điều chỉnh request cho provider.",
@@ -874,5 +873,11 @@
   "The requests made with your keys, newest first.": "Các request dùng key của bạn, mới nhất trước.",
   "Your requests, tokens and estimated cost.": "Request, token và chi phí ước tính của bạn.",
   "View usage": "Xem mức dùng",
-  "Last used {when}": "Dùng lần cuối {when}"
+  "Last used {when}": "Dùng lần cuối {when}",
+  "A unique name for this account. Models, quota rules and the request log refer to the credential by it.": "Tên duy nhất của tài khoản này. Model, quy tắc quota và nhật ký request đều gọi credential bằng tên này.",
+  "Display name": "Tên hiển thị",
+  "Any text. You can change it at any time.": "Nhập gì cũng được, đổi lúc nào cũng được.",
+  "What the web UI shows for this account instead of its name. Spaces, accents and symbols are fine.": "Tên mà giao diện web hiện ra thay cho tên của tài khoản. Dùng được dấu cách, chữ có dấu và ký tự đặc biệt.",
+  "Only a label: models, quota rules and clients keep using the name, so changing it breaks nothing.": "Chỉ là nhãn: model, quy tắc quota và client vẫn dùng tên, nên đổi nhãn không làm hỏng gì.",
+  "Enter at least one of the two base URLs.": "Nhập ít nhất một trong hai base URL."
 }

@@ -35,6 +35,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useCredentialLabel } from "@/components/useCredentialLabel";
 import { rich, t } from "@/i18n";
 import {
   formatCompact,
@@ -168,6 +169,7 @@ function SortHead({
 }
 
 function ModelTable({ models }: { models: ModelRow[] }) {
+  const labelOf = useCredentialLabel();
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({
     key: "cost",
     desc: true,
@@ -211,7 +213,7 @@ function ModelTable({ models }: { models: ModelRow[] }) {
         {rows.map((m) => (
           <TableRow key={`${m.provider}/${m.model}`}>
             <TableCell className="font-mono text-xs">{m.model}</TableCell>
-            <TableCell>{m.provider}</TableCell>
+            <TableCell>{labelOf(m.provider)}</TableCell>
             <TableCell className="text-right tabular-nums">
               {formatNumber(m.requests)}
             </TableCell>

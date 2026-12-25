@@ -82,7 +82,8 @@ Ràng buộc validate (`Config::validate` → `validate_model_list`):
 
 | Field | Kiểu | Bắt buộc | Default | Áp dụng cho kind | Ý nghĩa |
 |-------|------|:---:|---------|------------------|---------|
-| `name` | `string` | ✅ | — | mọi kind | Định danh duy nhất. Dùng trong `targets[].credential`, quota rule và namespace (`<name>/<model>`). Được ghi vào cột `requests.provider` của log. |
+| `name` | `string` | ✅ | — | mọi kind | Định danh duy nhất, chỉ gồm chữ không dấu, số, `-` và `_`. Dùng trong `targets[].credential`, quota rule và namespace (`<name>/<model>`). Được ghi vào cột `requests.provider` của log. |
+| `display_name` | `string?` | ❌ | `null` | mọi kind | Tên hiển thị trên web UI thay cho `name`: chữ tự do (tối đa 100 ký tự, một dòng), đổi lúc nào cũng được và không ảnh hưởng routing, quota hay log. |
 | `kind` | `string` | ✅ | — | — | Loại upstream, quyết định endpoint mặc định + cách xử lý format/auth. Xem §3. |
 | `mode` | `string?` | ❌ | `"enabled"` | mọi kind | `enabled`, `monitor`, `disabled`. Xem §5e. |
 | `enabled` | `bool?` | ❌ | `true` | mọi kind | **Legacy.** Chỉ được đọc khi `mode` vắng mặt. Daemon luôn ghi ra `mode != disabled`. |

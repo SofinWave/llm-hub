@@ -1,3 +1,4 @@
+import { RequiredMark } from "@/components/common/RequiredMark";
 import { Input } from "@/components/ui/input";
 import { t } from "@/i18n";
 import { FORMAT_MODES, THINKING_MODES } from "./accountModel";
@@ -19,10 +20,19 @@ export function EndpointSection({
   kind,
   errors,
   onChange,
-}: SectionProps) {
+  needsBaseUrl,
+}: SectionProps & {
+  /** The kind has no default URL, so one of the two must be entered. */
+  needsBaseUrl: boolean;
+}) {
   return (
     <fieldset className="grid gap-3">
       <legend className="mb-1 font-medium">{t("Endpoints")}</legend>
+      {needsBaseUrl && (
+        <p className="text-muted-foreground text-xs">
+          {t("Enter at least one of the two base URLs.")} <RequiredMark />
+        </p>
+      )}
       <Field label={t("Anthropic base URL")} help="anthropicBaseUrl">
         {(id) => (
           <Input

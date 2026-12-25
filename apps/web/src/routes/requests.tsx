@@ -34,6 +34,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useCredentialLabel } from "@/components/useCredentialLabel";
 import { t } from "@/i18n";
 import { formatCost, formatDateTime, formatNumber } from "@/lib/format";
 
@@ -79,13 +80,14 @@ function RequestRow({
   userName?: string;
   onOpen: () => void;
 }) {
+  const labelOf = useCredentialLabel();
   return (
     <TableRow className="cursor-pointer" onClick={onOpen}>
       <TableCell className="whitespace-nowrap">
         {formatDateTime(item.started_at_ms)}
       </TableCell>
       {userName !== undefined && <TableCell>{userName}</TableCell>}
-      <TableCell>{item.provider}</TableCell>
+      <TableCell>{labelOf(item.provider)}</TableCell>
       <TableCell className="font-mono text-xs">{modelLabel(item)}</TableCell>
       <TableCell>
         <div className="flex flex-col items-start gap-1">
@@ -149,6 +151,7 @@ function RequestDetails({
   item: Item | undefined;
   onClose: () => void;
 }) {
+  const labelOf = useCredentialLabel();
   return (
     <Sheet
       open={item !== undefined}
@@ -180,7 +183,7 @@ function RequestDetails({
                     : formatDateTime(item.finished_at_ms)
                 }
               />
-              <DetailRow label={t("Provider")} value={item.provider} />
+              <DetailRow label={t("Provider")} value={labelOf(item.provider)} />
               <DetailRow
                 label={t("Model")}
                 value={<span className="font-mono">{item.model}</span>}
@@ -299,6 +302,7 @@ function Requests({
   const navigate = useNavigate();
   const [offset, setOffset] = useState(0);
   const [provider, setProvider] = useState("");
+  const labelOf = useCredentialLabel();
   const [status, setStatus] = useState("");
   const [model, setModel] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -408,7 +412,7 @@ function Requests({
               value={provider}
               options={[
                 { value: "", label: t("All providers") },
-                ...providers.map((p) => ({ value: p, label: p })),
+                ...providers.map((p) => ({ value: p, label: labelOf(p) })),
               ]}
               onChange={setProvider}
             />

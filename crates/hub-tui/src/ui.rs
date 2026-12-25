@@ -1844,6 +1844,7 @@ mod tests {
                 format_mode: None,
                 max_concurrent: None,
                 sanitize_empty_tools: None,
+                display_name: None,
             },
             CredentialPayload {
                 name: "openai".into(),
@@ -1859,6 +1860,7 @@ mod tests {
                 format_mode: None,
                 max_concurrent: None,
                 sanitize_empty_tools: None,
+                display_name: None,
             },
         ];
         let mut state = config_state(config);
@@ -1898,6 +1900,7 @@ mod tests {
                 format_mode: None,
                 max_concurrent: None,
                 sanitize_empty_tools: None,
+                display_name: None,
             },
             CredentialPayload {
                 name: "live".into(),
@@ -1911,6 +1914,7 @@ mod tests {
                 format_mode: None,
                 max_concurrent: None,
                 sanitize_empty_tools: None,
+                display_name: None,
             },
         ];
         let mut state = config_state(config);
@@ -2401,6 +2405,7 @@ mod tests {
             format_mode: None,
             max_concurrent: None,
             sanitize_empty_tools: None,
+            display_name: None,
         };
         let tokens = || ("at".to_string(), "rt".to_string());
         let with = |name: &str, auth| CredentialPayload {

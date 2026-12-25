@@ -148,6 +148,7 @@ fn hot_reload_preserves_quota_enforcement() {
             format_mode: hub::config::FormatMode::Both,
             max_concurrent: None,
             sanitize_empty_tools: false,
+            display_name: None,
             mode: ProviderMode::Enabled,
         }],
         models: vec![ModelEntry {

@@ -62,6 +62,31 @@ function setup(total: number, firstPage: Item[] = []) {
 }
 
 describe("Requests screen", () => {
+  it("shows a credential's display name as the provider", async () => {
+    renderApp("/app/requests", {
+      "GET /api/admin/keys": () => json<Schemas["ApiKeyPayload"][]>(keys),
+      "GET /api/admin/requests/recent": () =>
+        json<Page>({ items: [item(1)], total_count: 1 }),
+      "GET /api/admin/config": () =>
+        json<Schemas["ConfigPayload"]>({
+          port: 8787,
+          credentials: [
+            {
+              name: "anthropic",
+              display_name: "Tài khoản chính",
+              kind: "anthropic",
+              enabled: true,
+              auth: { type: "api_key", value: "" },
+            },
+          ],
+          models: [],
+        }),
+    });
+    expect(
+      await screen.findByRole("cell", { name: "Tài khoản chính" }),
+    ).toBeInTheDocument();
+  });
+
   it("shows an empty state when nothing was logged", async () => {
     setup(0);
     expect(await screen.findByText(/No requests yet/)).toBeInTheDocument();

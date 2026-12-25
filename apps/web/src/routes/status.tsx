@@ -59,6 +59,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useCredentialLabel } from "@/components/useCredentialLabel";
 import { dateLocale, t } from "@/i18n";
 import {
   formatCompact,
@@ -550,6 +551,7 @@ function RequestsByProviderCard({
 }: {
   counts: Record<string, number>;
 }) {
+  const labelOf = useCredentialLabel();
   const rows = sortEntries(counts);
   const total = rows.reduce((sum, [, count]) => sum + count, 0);
 
@@ -587,7 +589,7 @@ function RequestsByProviderCard({
                 <div key={provider} className="space-y-1.5">
                   <div className="flex items-center justify-between gap-4">
                     <dt className="truncate font-medium font-mono text-xs">
-                      {provider}
+                      {labelOf(provider)}
                     </dt>
                     <dd className="flex shrink-0 items-center gap-3 tabular-nums">
                       <span className="text-muted-foreground text-xs">
@@ -967,6 +969,7 @@ function RecentActivityCard({
   error: unknown;
   onRetry: () => void;
 }) {
+  const labelOf = useCredentialLabel();
   return (
     <Card size="sm">
       <CardHeader className="border-b">
@@ -1053,7 +1056,7 @@ function RecentActivityCard({
                       </div>
                     </TableCell>
                     <TableCell className="font-mono text-xs">
-                      {item.provider}
+                      {labelOf(item.provider)}
                     </TableCell>
                     <TableCell className="max-w-xs truncate font-mono text-xs">
                       <Link

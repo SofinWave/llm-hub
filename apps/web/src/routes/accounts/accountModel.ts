@@ -17,6 +17,7 @@ export const OAUTH_AUTH_TYPES = ["anthropic_oauth", "openai_oauth"];
 
 export type AccountFormValues = {
   name: string;
+  displayName: string;
   kind: string;
   mode: CredentialMode;
   authType: string;
@@ -43,6 +44,7 @@ export function credentialMode(p: CredentialPayload): CredentialMode {
 export function emptyFormValues(kind: CredentialKindInfo): AccountFormValues {
   return {
     name: "",
+    displayName: "",
     kind: kind.kind,
     mode: "enabled",
     authType: kind.auth_types[0] ?? "api_key",
@@ -61,6 +63,7 @@ export function formValuesFromCredential(
 ): AccountFormValues {
   return {
     name: p.name,
+    displayName: p.display_name ?? "",
     kind: p.kind,
     mode: credentialMode(p),
     authType: p.auth?.type ?? kind?.auth_types[0] ?? "api_key",
@@ -105,6 +108,13 @@ export function switchKind(
       : values.openaiBaseUrl,
   };
 }
+
+/** What to show for a credential. */
+export const credentialLabel = (p: CredentialPayload) =>
+  p.display_name || p.name;
+
+/** Same limit as the hub. */
+export const MAX_DISPLAY_NAME = 100;
 
 type ValidationContext = {
   /** Names already taken (exclude the credential being edited). */
@@ -236,6 +246,7 @@ export function toCredentialPayload(
     values.secret === "";
   const credential: CredentialPayload = {
     name: values.name.trim(),
+    display_name: orNull(values.displayName),
     kind: values.kind,
     mode: values.mode,
     enabled: values.mode !== "disabled",

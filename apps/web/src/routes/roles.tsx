@@ -71,7 +71,7 @@ function CreateRoleDialog({ onClose }: { onClose: () => void }) {
       </DialogHeader>
       <FieldHelpProvider>
         <form className="space-y-4" onSubmit={submit}>
-          <Field label={t("Name")} help={ROLE_HELP.name}>
+          <Field label={t("Name")} help={ROLE_HELP.name} required>
             {(id) => (
               <Input
                 id={id}

@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { useTestCredential } from "@/api/queries";
 import type { components } from "@/api/schema";
+import { RequiredMark } from "@/components/common/RequiredMark";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,8 @@ export type TestAccountResponse = components["schemas"]["TestProviderResponse"];
 
 type TestAccountDialogProps = {
   credentialName: string;
+  /** What to call the credential on screen. */
+  label: string;
   suggestedModel: string | null | undefined;
   onOpenChange: (open: boolean) => void;
   onResult: (result: TestAccountResponse) => void;
@@ -27,6 +30,7 @@ type TestAccountDialogProps = {
 /** One-shot connectivity test against a credential. Mounted only while open. */
 export function TestAccountDialog({
   credentialName,
+  label,
   suggestedModel,
   onOpenChange,
   onResult,
@@ -46,18 +50,20 @@ export function TestAccountDialog({
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>
-            {t("Test {name}", { name: credentialName })}
-          </DialogTitle>
+          <DialogTitle>{t("Test {name}", { name: label })}</DialogTitle>
           <DialogDescription>
             {t("Sends one small request through this credential.")}
           </DialogDescription>
         </DialogHeader>
         <form className="flex items-end gap-2" onSubmit={run}>
           <div className="grid flex-1 gap-1.5">
-            <Label htmlFor="test-model">{t("Model")}</Label>
+            <div className="flex items-center gap-1">
+              <Label htmlFor="test-model">{t("Model")}</Label>
+              <RequiredMark />
+            </div>
             <Input
               id="test-model"
+              aria-required
               value={model}
               onChange={(e) => setModel(e.target.value)}
             />

@@ -449,6 +449,7 @@ async fn admin_config_put_hot_reloads_routing_to_new_upstream() {
             format_mode: hub::config::FormatMode::Both,
             max_concurrent: None,
             sanitize_empty_tools: false,
+            display_name: None,
             mode: ProviderMode::Enabled,
         }],
         models: vec![ModelEntry {
@@ -995,6 +996,7 @@ fn opencode_go_router(server: &MockServer) -> Arc<dyn Provider> {
         thinking_mode: ThinkingMode::SplitOnly,
         max_concurrent: None,
         sanitize_empty_tools: false,
+        display_name: None,
     };
     let entry = |name: &str, format: Option<WireFormat>| ModelEntry {
         name: name.into(),

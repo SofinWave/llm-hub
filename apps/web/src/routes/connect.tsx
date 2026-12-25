@@ -124,6 +124,7 @@ function Guide({
             <Field
               label={t("Model name")}
               help={CONNECT_HELP.modelName}
+              required
               hint={t(
                 "A name from the Models screen, or credential/model to use one account directly.",
               )}
@@ -132,6 +133,7 @@ function Guide({
                 <Input
                   id={id}
                   aria-describedby={describedBy}
+                  aria-required
                   className="font-mono"
                   placeholder="smart"
                   value={typed}

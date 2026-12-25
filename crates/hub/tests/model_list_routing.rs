@@ -80,6 +80,7 @@ fn credential(name: &str, server: &MockServer, mode: ProviderMode) -> Credential
         thinking_mode: ThinkingMode::SplitOnly,
         max_concurrent: None,
         sanitize_empty_tools: false,
+        display_name: None,
     }
 }
 

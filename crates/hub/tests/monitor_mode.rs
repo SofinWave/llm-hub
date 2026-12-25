@@ -43,6 +43,7 @@ fn credential(name: &str, url: String, mode: ProviderMode) -> CredentialConfig {
         thinking_mode: hub::config::ThinkingMode::SplitOnly,
         max_concurrent: None,
         sanitize_empty_tools: false,
+        display_name: None,
     }
 }
 

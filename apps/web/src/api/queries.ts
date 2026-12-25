@@ -56,9 +56,10 @@ export function useStatus(live = true) {
   });
 }
 
-export function useConfig() {
+export function useConfig(enabled = true) {
   return useQuery({
     queryKey: queryKeys.config,
+    enabled,
     queryFn: async () => unwrap(await api.GET("/api/admin/config")),
   });
 }

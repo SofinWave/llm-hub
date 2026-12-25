@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT name, kind, mode, base_url, openai_base_url, format_mode, thinking_mode,\n                      max_concurrent, sanitize_empty_tools, auth_type, auth_api_key, auth_bearer,\n                      auth_access_token, auth_refresh_token, auth_expires_at\n               FROM credentials ORDER BY position",
+  "query": "SELECT name, kind, mode, base_url, openai_base_url, format_mode, thinking_mode,\n                      max_concurrent, sanitize_empty_tools, auth_type, auth_api_key, auth_bearer,\n                      auth_access_token, auth_refresh_token, auth_expires_at, display_name\n               FROM credentials ORDER BY position",
   "describe": {
     "columns": [
       {
@@ -77,6 +77,11 @@
         "ordinal": 14,
         "name": "auth_expires_at",
         "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 15,
+        "name": "display_name",
+        "type_info": "Text"
       }
     ],
     "parameters": {
@@ -97,8 +102,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "6363db76f9160639c1d507202ddb6ed9713d750e03018e58f8f07ff0b6b0a91a"
+  "hash": "2309c3087fd346400838be03e660182700a8d4ebb54fc604360de76266b2ef52"
 }
